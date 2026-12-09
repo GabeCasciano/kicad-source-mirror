@@ -30,6 +30,8 @@
 #include <length_delay_calculation/length_delay_calculation.h>
 #include <length_delay_calculation/length_delay_calculation_item.h>
 #include <net_chain_bridging.h>
+#include <xsignals/net_chain_totals.h>
+#include <xsignals/net_chains.h>
 #include <pad.h>
 #include <pcb_edit_frame.h>
 #include <pcb_painter.h>
@@ -421,6 +423,17 @@ void PCB_NET_INSPECTOR_PANEL::adjustListColumnSizes( PANEL_NET_INSPECTOR_SETTING
 
             m_netsList->GetColumn( ii )->SetWidth( std::max( newWidth, minWidth ) );
             m_netsList->GetColumn( ii )->SetHidden( cfg->col_hidden[ii] );
+        }
+    }
+
+    // kicad-custom xSignals: the chain columns only show on a board with chains; their saved
+    // visibility is kept for when it has some (see SaveSettings()).
+    if( m_board->GetNetChains().Empty() )
+    {
+        for( unsigned int ii = 0; ii < m_netsList->GetColumnCount(); ++ii )
+        {
+            if( isNetChainColumn( (int) m_netsList->GetColumn( ii )->GetModelColumn() ) )
+                m_netsList->GetColumn( ii )->SetHidden( true );
         }
     }
 
@@ -834,55 +847,13 @@ PCB_NET_INSPECTOR_PANEL::calculateNets( const std::vector<NETINFO_ITEM*>& aNetCo
         }
     }
 
-    // Cache per-chain delay-per-mm so we only sample the chain tracks once.
-    std::map<wxString, double> chainDelayPerIU;
-
-    auto delayPerIUFor = [&]( const wxString& aChain ) -> double
+    // kicad-custom xSignals: a chain the board built shows its one total (ComputeNetChainTotals,
+    // as DRC and the tuner see it), from one pass over every chain per rebuild.  The sums above
+    // stay for chains tagged by hand.
+    for( const auto& [chainName, totals] : ComputeAllNetChainTotals( *m_board ) )
     {
-        auto it = chainDelayPerIU.find( aChain );
-
-        if( it != chainDelayPerIU.end() )
-            return it->second;
-
-        double perIU = ChainBridgingDelayPerMm( m_board, aChain ) / pcbIUScale.IU_PER_MM;
-        chainDelayPerIU.emplace( aChain, perIU );
-        return perIU;
-    };
-
-    for( FOOTPRINT* fp : m_board->Footprints() )
-    {
-        std::vector<PAD*> chainPads;
-
-        for( PAD* pad : fp->Pads() )
-        {
-            if( pad->GetNet() && !pad->GetNet()->GetNetChain().IsEmpty() )
-                chainPads.push_back( pad );
-        }
-
-        for( size_t i = 0; i < chainPads.size(); ++i )
-        {
-            for( size_t j = i + 1; j < chainPads.size(); ++j )
-            {
-                NETINFO_ITEM* netA = chainPads[i]->GetNet();
-                NETINFO_ITEM* netB = chainPads[j]->GetNet();
-
-                if( netA->GetNetChain() == netB->GetNetChain()
-                        && netA->GetNetCode() != netB->GetNetCode() )
-                {
-                    VECTOR2I p1 = chainPads[i]->GetPosition();
-                    VECTOR2I p2 = chainPads[j]->GetPosition();
-                    int64_t dx = p1.x - p2.x;
-                    int64_t dy = p1.y - p2.y;
-                    int64_t dist = KiROUND( std::hypot( (double) dx, (double) dy ) );
-                    const wxString& chain = netA->GetNetChain();
-
-                    netChainLengths[chain] += dist;
-
-                    if( m_showTimeDomainDetails )
-                        netChainDelays[chain] += KiROUND( delayPerIUFor( chain ) * (double) dist );
-                }
-            }
-        }
+        netChainLengths[chainName] = totals.length;
+        netChainDelays[chainName] = totals.delay;
     }
 
     for( std::unique_ptr<LIST_ITEM>& item : results )
@@ -2031,6 +2002,12 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
     cfg.sort_order_asc = sortingCol ? sortingCol->IsSortOrderAscending() : true;
 
     // Column arrangement / sizes
+    // kicad-custom xSignals: on a board without chains the chain columns are hidden by
+    // buildColumns(), not by the user; keep their saved visibility.
+    const bool             keepChainColumns = m_board->GetNetChains().Empty();
+    const std::vector<int> prevOrder = cfg.col_order;
+    const auto             prevHidden = cfg.col_hidden;
+
     cfg.col_order.resize( m_dataModel->columnCount() );
     cfg.col_widths.resize( m_dataModel->columnCount() );
     cfg.col_hidden.resize( m_dataModel->columnCount() );
@@ -2040,6 +2017,17 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
         cfg.col_order[ii] = (int) m_netsList->GetColumn( ii )->GetModelColumn();
         cfg.col_widths[ii] = m_netsList->GetColumn( ii )->GetWidth();
         cfg.col_hidden[ii] = m_netsList->GetColumn( ii )->IsHidden();
+
+        if( keepChainColumns && isNetChainColumn( cfg.col_order[ii] ) )
+        {
+            cfg.col_hidden[ii] = false;
+
+            for( size_t jj = 0; jj < prevOrder.size() && jj < prevHidden.size(); ++jj )
+            {
+                if( prevOrder[jj] == cfg.col_order[ii] )
+                    cfg.col_hidden[ii] = prevHidden[jj];
+            }
+        }
     }
 
     // Expanded rows

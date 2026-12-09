@@ -233,8 +233,16 @@ bool PCB_SELECTION_TOOL::Init()
         if( aSel.GetSize() != 1 )
             return false;
         BOARD_ITEM* item = static_cast<BOARD_ITEM*>( *aSel.begin() );
-        return item->Type() == PCB_PAD_T || item->Type() == PCB_VIA_T || item->Type() == PCB_TRACE_T
-               || item->Type() == PCB_ARC_T;
+
+        if( !( item->Type() == PCB_PAD_T || item->Type() == PCB_VIA_T || item->Type() == PCB_TRACE_T
+               || item->Type() == PCB_ARC_T ) )
+        {
+            return false;
+        }
+
+        // kicad-custom xSignals: only offer the chain menu on a net that is in a chain.
+        NETINFO_ITEM* net = static_cast<BOARD_CONNECTED_ITEM*>( item )->GetNet();
+        return net && !net->GetNetChain().IsEmpty();
     };
 
     if( frame && frame->IsType( FRAME_PCB_EDITOR ) )

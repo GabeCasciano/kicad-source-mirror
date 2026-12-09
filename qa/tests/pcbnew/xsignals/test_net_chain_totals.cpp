@@ -25,6 +25,9 @@
 
 #include "xsignals_test_board.h"
 
+#include <pcbnew_utils/board_test_utils.h>
+#include <settings/settings_manager.h>
+
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
@@ -204,6 +207,34 @@ BOOST_AUTO_TEST_CASE( NoEndsFallsBackToSum )
     BOOST_CHECK( totals.status == CHAIN_TOPOLOGY::STATUS::NO_TERMINAL_PADS );
     CHECK_IU( totals.length, XsMm( 65.0 ) );
     CHECK_IU( totals.bridgeLength, XsMm( 2.0 ) );
+}
+
+
+// The net inspector's chain columns come from one ComputeAllNetChainTotals() per rebuild: the
+// saved byte lane (project mode auto) gives its nine chains.  kicad-custom: centre-measured
+// (Task 5 ruling), DQ5 39.2 mm and the others 40.0 mm (the plan's 38.2 / 39.0).
+BOOST_AUTO_TEST_CASE( AllTotalsForInspector )
+{
+    SETTINGS_MANAGER       settings;
+    std::unique_ptr<BOARD> board;
+
+    KI_TEST::LoadBoard( settings, wxS( "xsignals/byte_lane" ), board );
+
+    std::map<wxString, NET_CHAIN_TOTALS> totals = ComputeAllNetChainTotals( *board );
+
+    BOOST_CHECK_EQUAL( totals.size(), 9u );
+
+    for( const wxString& name : { wxS( "DQ0" ), wxS( "DQ1" ), wxS( "DQ2" ), wxS( "DQ3" ), wxS( "DQ4" ),
+                                  wxS( "DQ6" ), wxS( "DQ7" ), wxS( "DM0" ) } )
+    {
+        BOOST_REQUIRE_MESSAGE( totals.count( name ), name );
+        CHECK_IU( totals[name].length, XsMm( 40.0 ) );
+    }
+
+    BOOST_REQUIRE( totals.count( wxS( "DQ5" ) ) );
+    CHECK_IU( totals[wxS( "DQ5" )].length, XsMm( 39.2 ) );
+
+    board->SetProject( nullptr );
 }
 
 

@@ -320,6 +320,12 @@ private:
         COLUMN_LAST_STATIC_COL = COLUMN_PAD_COUNT
     };
 
+    /// kicad-custom xSignals: the Net Chain and Net Chain Length/Delay columns.
+    static bool isNetChainColumn( int aModelColumn )
+    {
+        return aModelColumn == COLUMN_NET_CHAIN || aModelColumn == COLUMN_NET_CHAIN_LENGTH;
+    }
+
     /// Popup menu item IDs
     enum POPUP_MENU_OPTIONS
     {
