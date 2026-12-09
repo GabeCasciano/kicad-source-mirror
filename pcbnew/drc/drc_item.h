@@ -120,7 +120,11 @@ enum PCB_DRC_CODE
 
     DRCE_SCHEMATIC_FIELDS_PARITY, // Mismatch with schematic fields
 
-    DRCE_LAST = DRCE_SCHEMATIC_FIELDS_PARITY
+    // kicad-custom (return_path custom-rule constraint)
+    DRCE_RETURN_PATH_GAP,         // track not over its reference-plane fill (with margin)
+    DRCE_RETURN_PATH_STITCHING,   // layer change that changes the reference plane, no stitch nearby
+
+    DRCE_LAST = DRCE_RETURN_PATH_STITCHING
 };
 
 
@@ -265,6 +269,8 @@ private:
     static DRC_ITEM trackOnPostMachinedLayer;
     static DRC_ITEM trackNotCenteredOnVia;
     static DRC_ITEM schematicFieldsParity;
+    static DRC_ITEM returnPathGap;
+    static DRC_ITEM returnPathStitching;
 
 private:
     DRC_RULE*          m_violatingRule = nullptr;

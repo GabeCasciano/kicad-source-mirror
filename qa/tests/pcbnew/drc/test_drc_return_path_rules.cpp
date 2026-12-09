@@ -25,7 +25,10 @@
 #include <qa_utils/wx_utils/unit_test_utils.h>
 
 #include <base_units.h>
+#include <board.h>
+#include <board_design_settings.h>
 #include <reporter.h>
+#include <drc/drc_item.h>
 #include <drc/drc_rule.h>
 #include <drc/drc_rule_parser.h>
 #include <drc/rule_editor/drc_re_rule_loader.h>
@@ -186,6 +189,49 @@ BOOST_AUTO_TEST_CASE( RuleEditorKeepsText )
 
     BOOST_CHECK_MESSAGE( saved.Contains( wxS( "(margin_factor 2.5)" ) ), saved );
     BOOST_CHECK_MESSAGE( saved.Contains( wxS( "(stitch_distance 1mm)" ) ), saved );
+}
+
+
+BOOST_AUTO_TEST_CASE( ItemsRegistered )
+{
+    std::shared_ptr<DRC_ITEM> gap = DRC_ITEM::Create( DRCE_RETURN_PATH_GAP );
+
+    BOOST_REQUIRE( gap );
+    BOOST_CHECK_EQUAL( gap->GetSettingsKey(), wxS( "return_path_gap" ) );
+    BOOST_CHECK_EQUAL( gap->GetErrorText( false ), wxS( "Return path gap" ) );
+
+    std::shared_ptr<DRC_ITEM> stitch = DRC_ITEM::Create( wxS( "return_path_stitching" ) );
+
+    BOOST_REQUIRE( stitch );
+    BOOST_CHECK_EQUAL( stitch->GetErrorCode(), DRCE_RETURN_PATH_STITCHING );
+    BOOST_CHECK_EQUAL( stitch->GetErrorText( false ), wxS( "Missing return-path stitching" ) );
+}
+
+
+// Q4: warnings by default.
+BOOST_AUTO_TEST_CASE( DefaultSeverityWarning )
+{
+    BOARD board;
+
+    BOOST_CHECK_EQUAL( board.GetDesignSettings().GetSeverity( DRCE_RETURN_PATH_GAP ), RPT_SEVERITY_WARNING );
+    BOOST_CHECK_EQUAL( board.GetDesignSettings().GetSeverity( DRCE_RETURN_PATH_STITCHING ),
+                       RPT_SEVERITY_WARNING );
+}
+
+
+BOOST_AUTO_TEST_CASE( ItemsHaveSeverityControls )
+{
+    bool haveGap = false;
+    bool haveStitch = false;
+
+    for( const RC_ITEM& item : DRC_ITEM::GetItemsWithSeverities() )
+    {
+        haveGap |= item.GetErrorCode() == DRCE_RETURN_PATH_GAP;
+        haveStitch |= item.GetErrorCode() == DRCE_RETURN_PATH_STITCHING;
+    }
+
+    BOOST_CHECK( haveGap );
+    BOOST_CHECK( haveStitch );
 }
 
 

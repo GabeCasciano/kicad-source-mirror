@@ -491,6 +491,7 @@ void PANEL_SETUP_RULES::onScintillaCharAdded( wxStyledTextEvent &aEvent )
                     || token == wxT( "min_resolved_spokes" )
                     || token == wxT( "physical_clearance" )
                     || token == wxT( "physical_hole_clearance" )
+                    || token == wxT( "return_path" )
                     || token == wxT( "silk_clearance" )
                     || token == wxT( "skew" )
                     || token == wxT( "solder_mask_expansion" )
@@ -683,6 +684,8 @@ void PANEL_SETUP_RULES::onScintillaCharAdded( wxStyledTextEvent &aEvent )
         {
             if( constraintType == wxT( "skew" ) )
                 tokens = wxT( "max|min|opt|within_diff_pairs" );
+            else if( constraintType == wxT( "return_path" ) )
+                tokens = wxT( "layer|margin|margin_factor|net|stitch_distance" );
             else
                 tokens = wxT( "max|min|opt" );
         }
@@ -713,6 +716,7 @@ void PANEL_SETUP_RULES::onScintillaCharAdded( wxStyledTextEvent &aEvent )
                           "min_resolved_spokes|"
                           "physical_clearance|"
                           "physical_hole_clearance|"
+                          "return_path|"
                           "silk_clearance|"
                           "skew|"
                           "solder_mask_expansion|"
