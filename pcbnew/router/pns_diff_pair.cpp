@@ -415,11 +415,25 @@ bool DP_GATEWAYS::FitGateways( DP_GATEWAYS& aEntry, DP_GATEWAYS& aTarget, bool a
 }
 
 
+// Pads of a rotated footprint routed in a rotated-grid frame (see PNS::FRAME) can sit a nanometre
+// or two off the exact horizontal/vertical/diagonal after rounding; allow for that.
+static constexpr int DP_ALIGNMENT_TOLERANCE = 2;
+
+
+static bool nearlyCollinear( const SEG& aA, const SEG& aB )
+{
+    return aA.LineDistance( aB.A ) <= DP_ALIGNMENT_TOLERANCE
+           && aA.LineDistance( aB.B ) <= DP_ALIGNMENT_TOLERANCE;
+}
+
+
 bool DP_GATEWAYS::checkDiagonalAlignment( const VECTOR2I& a, const VECTOR2I& b ) const
 {
-    VECTOR2I dir( std::abs (a.x - b.x), std::abs ( a.y - b.y ) );
+    VECTOR2I  dir( std::abs (a.x - b.x), std::abs ( a.y - b.y ) );
+    const int tol = DP_ALIGNMENT_TOLERANCE;
 
-    return (dir.x == 0 && dir.y != 0) || (dir.x == dir.y) || (dir.y == 0 && dir.x != 0);
+    return ( dir.x <= tol && dir.y > tol ) || ( std::abs( dir.x - dir.y ) <= tol )
+           || ( dir.y <= tol && dir.x > tol );
 }
 
 
@@ -702,8 +716,8 @@ void DP_GATEWAYS::BuildGeneric( const VECTOR2I& p0_p, const VECTOR2I& p0_n, bool
     // midpoint exit & side-by exits
     for( int i = 0; i < 2; i++ )
     {
-        bool straightColl = st_p[i].Collinear( st_n[i] );
-        bool diagColl = d_p[i].Collinear( d_n[i] );
+        bool straightColl = nearlyCollinear( st_p[i], st_n[i] );
+        bool diagColl = nearlyCollinear( d_p[i], d_n[i] );
 
         if( straightColl || diagColl )
         {
@@ -734,10 +748,10 @@ void DP_GATEWAYS::BuildGeneric( const VECTOR2I& p0_p, const VECTOR2I& p0_n, bool
             ips[0] = d_n[i].IntersectLines( d_p[j] );
             ips[1] = st_p[i].IntersectLines( st_n[j] );
 
-            if( d_n[i].Collinear( d_p[j] ) )
+            if( nearlyCollinear( d_n[i], d_p[j] ) )
                 ips[0] = OPT_VECTOR2I();
 
-            if( st_p[i].Collinear( st_p[j] ) )
+            if( nearlyCollinear( st_p[i], st_p[j] ) )
                 ips[1] = OPT_VECTOR2I();
 
             // diagonal-diagonal and straight-straight cases - the most typical case if the pads
