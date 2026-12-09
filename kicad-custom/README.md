@@ -56,9 +56,14 @@ kicad-custom/scripts/build.sh --desktop-only           # redo desktop entries / 
 ```
 
 - Build deps: `build.sh` prints the `apt install` line if anything is missing.
-- The install refuses, before building: while kicad-custom is running from
-  the prefix; into `~/opt/kicad-rotgrid`; from a build folder configured for
-  another build (`build.sh --check-only` runs just these checks).
+- Installs come from the `custom/10.0` checkout only: the install (and
+  `--desktop-only`) refuses, before building, in a checkout on any other branch,
+  since it would replace the daily kicad-custom and point `kicad-custom` on PATH
+  at that checkout (`--force` overrides). Building without installing
+  (`--no-install`, `--target`) works on any branch.
+- It also refuses while kicad-custom is running from the prefix; into
+  `~/opt/kicad-rotgrid`; from a build folder configured for another build
+  (`build.sh --check-only` runs just these checks).
 - `kicad-custom/scripts/install-libraries.sh` fetches the libraries on their
   own (e.g. on a machine without the flatpak).
 - Plugins: run the KiCAD-Plugins repo's `install.sh` after the first start;

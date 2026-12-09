@@ -57,15 +57,16 @@ untouched: boards still say `(generator "pcbnew") (generator_version "10.0")`.
 | `CMakeLists.txt` | `KICAD_CONFIG_DIR` defaults to `kicad-custom`; new cache vars `KICAD_USER_DIR_NAME` (`kicad-custom`) and `KICAD_PRODUCT_NAME` (`KiCad Custom`), passed to C++ as compile definitions |
 | `common/CMakeLists.txt` | `KICAD_VERSION_EXTRA` defaults to `custom` → full version `10.0.8-<n>-g<sha>-custom` |
 | `include/paths.h` | Linux data/cache folder name (`KICAD_PATH_STR`) comes from `KICAD_USER_DIR_NAME` → `~/.local/share/kicad-custom`, `~/.cache/kicad-custom` |
-| `include/build_version.h`, `common/build_version.cpp` | `GetProductName()`, `BrandAboutTitle()` (leading "KiCad" → "KiCad Custom"; titles not starting with "KiCad " untouched), `BrandWindowTitle()` (appends " — KiCad Custom" unless already present or empty) |
-| `include/eda_base_frame.h`, `common/eda_base_frame.cpp` | every frame's About title goes through `BrandAboutTitle`; `SetTitle()` override brands window titles |
+| `include/build_version.h`, `common/build_version.cpp` | `GetProductName()`, `BrandAboutTitle()` (every standalone word "KiCad" → "KiCad Custom", also in translations; "KiCadette"/"KiCadu" untouched), `BrandWindowTitle()` (appends " — KiCad Custom" unless empty, the product name, or already ending with " — KiCad Custom" [+ version]) |
+| `include/eda_base_frame.h`, `common/eda_base_frame.cpp` | every frame's About title goes through `BrandAboutTitle`; the constructor and a `SetTitle()` override brand window titles (so frames that never call `SetTitle()` — 3D viewer, CvPcb — are branded too) |
+| `common/tool/tool_action.cpp` | Help > "About KiCad" shows "About KiCad Custom" (msgid unchanged, translations kept) |
 | `kicad/kicad_manager_frame.cpp`, `kicad/kicad.cpp` | project manager title and app display name use the product name |
 | `cmake/KiCadAppNames.cmake` | non-flatpak builds use app id / icon / MIME prefixes `org.kicad.kicad-custom` |
 | `resources/CMakeLists.txt` | icons are renamed whenever `KICAD_ICON_PREFIX` is set (was flatpak only); product name passed to the metainfo step |
 | `resources/linux/launchers/*.desktop.in` (6), `resources/linux/metainfo/org.kicad.kicad.metainfo.xml.in` | `Name=`/`<name>` use `@KICAD_PRODUCT_NAME@` |
 | `qa/tests/common/test_custom_build_identity.cpp` | suite `CustomBuildIdentity` (folders, env overrides, version suffix, product name, About/window titles, shared instance checker) |
 | `kicad/cli/command_version.cpp` | `kicad-cli version` / `--version` / `--format plain` print the full build version (`10.0.8-…-custom`) |
-| `kicad-custom/scripts/` | `build.sh` (configure/build/test/install to `~/opt/kicad-custom`; refuses before building to install into `~/opt/kicad-rotgrid`, from another build's folder or over a running instance — `--check-only`; registers desktop entries, KiCad file types + icons for the user, and kicad-custom as default app), `install-libraries.sh` (official libraries → `~/opt/kicad-libraries/10.0`), `kicad-custom` launcher (one-time settings import from `~/.config/kicad/10.0`, libraries from `~/opt/kicad-libraries/10.0`), `link-fixups.cmake`, tests (`tests/test_*.sh`) |
+| `kicad-custom/scripts/` | `build.sh` (configure/build/test/install to `~/opt/kicad-custom`; refuses before building to install from a checkout not on `custom/10.0` (`--force`), into `~/opt/kicad-rotgrid`, from another build's folder or over a running instance — `--check-only`; registers desktop entries, KiCad file types + icons for the user, and kicad-custom as default app), `install-libraries.sh` (official libraries → `~/opt/kicad-libraries/10.0`), `kicad-custom` launcher (one-time settings import from `~/.config/kicad/10.0` into kicad-custom's settings folder, `$KICAD_CONFIG_HOME/10.0` if set; libraries from `~/opt/kicad-libraries/10.0`), `link-fixups.cmake`, tests (`tests/test_*.sh`) |
 | KiCAD-Plugins `install.sh` | also links plugins into `~/.local/share/kicad-custom/10.0/plugins` |
 | KiCAD-Plugins `kicad-build/kicad-rotgrid` | legacy launcher prefers `~/opt/kicad-libraries/10.0` over the flatpak's libraries |
 
@@ -149,8 +150,9 @@ works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
     old board-aligned axis lock also bent rotated arrow-key moves). Router drag
     (D, click-drag, footprint drag) already went through the frame. Patches: 12.
   - Next: Gabriel's manual GUI check (checklist in `kicad-build/README.md`),
-    then fix what he finds. Not covered by tests yet: drag in a rotated frame
-    (only routing is), Cairo grid drawing, diff pairs at odd angles.
+    then fix what he finds. Not covered by tests yet: Cairo grid drawing.
+    (Drag and diff pairs in a 21° frame: covered since feature/polish,
+    `PnsRotatedRouting`, boards `rotated_track` / `rotated_diff_pair`.)
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 
