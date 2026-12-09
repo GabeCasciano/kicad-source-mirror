@@ -448,4 +448,62 @@ BOOST_AUTO_TEST_CASE( NoRewriteWhenUnchanged )
 }
 
 
+/**
+ * Rotated grid: the per-board grid angle is read from, and saved to, its own top-level key in
+ * the .kicad_pro, and defaults to zero when the key is absent.
+ */
+BOOST_AUTO_TEST_CASE( RotatedGridAngleRoundTrip )
+{
+    fs::path projectDir = m_tempDir / "rot_grid";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "rot_grid.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "rot_grid.kicad_pro", "version": 3 },
+                        "rotated_grid": { "angle_deg": 21.0 } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        PROJECT_FILE& projectFile = settingsManager.Prj().GetProjectFile();
+
+        BOOST_CHECK_CLOSE( projectFile.m_GridRotationDeg, 21.0, 1e-9 );
+
+        projectFile.m_GridRotationDeg = 69.0;
+        settingsManager.SaveProject();
+    }
+
+    {
+        std::ifstream in( proPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        BOOST_CHECK_CLOSE( saved["rotated_grid"]["angle_deg"].get<double>(), 69.0, 1e-9 );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        BOOST_CHECK_CLOSE( settingsManager.Prj().GetProjectFile().m_GridRotationDeg, 69.0, 1e-9 );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridAngleDefaultsToZero )
+{
+    fs::path projectDir = m_tempDir / "plain";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "plain.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "plain.kicad_pro", "version": 3 } })";
+    }
+
+    SETTINGS_MANAGER settingsManager;
+    settingsManager.LoadProject( wxString( proPath.string() ) );
+    BOOST_CHECK_EQUAL( settingsManager.Prj().GetProjectFile().m_GridRotationDeg, 0.0 );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

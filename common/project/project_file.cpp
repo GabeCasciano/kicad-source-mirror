@@ -206,6 +206,11 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
     m_params.emplace_back( new PARAM<wxString>( "board.ipc2581.sch_revision",
             &m_IP2581Bom.schRevision, wxEmptyString ) );
 
+    // Per-board grid rotation.  A top-level key of its own (and no schema-version bump), so a
+    // stock KiCad keeps it untouched when it re-saves the project.
+    m_params.emplace_back( new PARAM<double>( "rotated_grid.angle_deg", &m_GridRotationDeg, 0.0,
+                                              -3600.0, 3600.0 ) );
+
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );
     registerMigration( 2, 3, std::bind( &PROJECT_FILE::migrateSchema2To3, this ) );

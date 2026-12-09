@@ -73,6 +73,8 @@
 #include <wx/filename.h>
 #include <zone.h>
 #include <confirm.h>
+#include <dialogs/dialog_text_entry.h>
+#include <project/project_file.h>
 #include <kidialog.h>
 #include <connectivity/connectivity_data.h>
 #include <core/kicad_algo.h>
@@ -812,6 +814,91 @@ int PCB_CONTROL::GridResetOrigin( const TOOL_EVENT& aEvent )
 {
     m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
     DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( 0, 0 ) );
+    return 0;
+}
+
+
+void PCB_CONTROL::DoSetGridRotation( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
+                                     const EDA_ANGLE& aAngle )
+{
+    EDA_ANGLE angle = aAngle.Normalized();
+
+    aView->GetGAL()->SetGridRotation( angle );
+
+    // The angle belongs to the board, so it lives in the project file; the footprint
+    // editor's grid isn't saved anywhere.
+    if( aFrame->IsType( FRAME_PCB_EDITOR ) )
+    {
+        aFrame->Prj().GetProjectFile().m_GridRotationDeg = angle.AsDegrees();
+        aFrame->OnModify();
+    }
+
+    aView->MarkTargetDirty( KIGFX::TARGET_NONCACHED );
+    aView->MarkDirty();
+    aFrame->DisplayGridMsg();
+    aFrame->GetCanvas()->Refresh();
+}
+
+
+int PCB_CONTROL::GridSetAngle( const TOOL_EVENT& aEvent )
+{
+    EDA_ANGLE current = getView()->GetGAL()->GetGridRotation();
+
+    WX_TEXT_ENTRY_DIALOG dlg( m_frame, _( "Angle in degrees, counter-clockwise (0 = board axes):" ),
+                              _( "Grid Angle" ),
+                              wxString::FromCDouble( current.AsDegrees() ) );
+
+    if( dlg.ShowModal() != wxID_OK )
+        return 0;
+
+    wxString text = dlg.GetValue();
+    text.Trim( true ).Trim( false );
+    text.Replace( wxS( "°" ), wxEmptyString );
+
+    double degrees = 0.0;
+
+    if( !text.ToCDouble( &degrees ) && !text.ToDouble( &degrees ) )
+    {
+        DisplayErrorMessage( m_frame, wxString::Format( _( "'%s' is not an angle." ), text ) );
+        return 0;
+    }
+
+    DoSetGridRotation( getView(), m_frame, EDA_ANGLE( degrees, DEGREES_T ) );
+    return 0;
+}
+
+
+int PCB_CONTROL::GridAlignToFootprint( const TOOL_EVENT& aEvent )
+{
+    FOOTPRINT* footprint = nullptr;
+
+    for( EDA_ITEM* item : m_toolMgr->GetTool<PCB_SELECTION_TOOL>()->GetSelection() )
+    {
+        if( item->Type() == PCB_FOOTPRINT_T )
+            footprint = static_cast<FOOTPRINT*>( item );
+        else if( BOARD_ITEM* boardItem = dynamic_cast<BOARD_ITEM*>( item ) )
+            footprint = boardItem->GetParentFootprint();
+
+        if( footprint )
+            break;
+    }
+
+    if( !footprint )
+    {
+        m_frame->ShowInfoBarMsg( _( "Select a footprint (or one of its pads) first." ) );
+        return 0;
+    }
+
+    m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
+    DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( footprint->GetPosition() ) );
+    DoSetGridRotation( getView(), m_frame, footprint->GetOrientation() );
+    return 0;
+}
+
+
+int PCB_CONTROL::GridResetAngle( const TOOL_EVENT& aEvent )
+{
+    DoSetGridRotation( getView(), m_frame, ANGLE_0 );
     return 0;
 }
 
@@ -3171,6 +3258,9 @@ void PCB_CONTROL::setTransitions()
     // Grid control
     Go( &PCB_CONTROL::GridPlaceOrigin,      ACTIONS::gridSetOrigin.MakeEvent() );
     Go( &PCB_CONTROL::GridResetOrigin,      ACTIONS::gridResetOrigin.MakeEvent() );
+    Go( &PCB_CONTROL::GridSetAngle,         PCB_ACTIONS::gridSetAngle.MakeEvent() );
+    Go( &PCB_CONTROL::GridAlignToFootprint, PCB_ACTIONS::gridAlignToFootprint.MakeEvent() );
+    Go( &PCB_CONTROL::GridResetAngle,       PCB_ACTIONS::gridResetAngle.MakeEvent() );
 
     Go( &PCB_CONTROL::Undo,                 ACTIONS::undo.MakeEvent() );
     Go( &PCB_CONTROL::Redo,                 ACTIONS::redo.MakeEvent() );

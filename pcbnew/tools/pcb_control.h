@@ -91,9 +91,19 @@ public:
     int GridPlaceOrigin( const TOOL_EVENT& aEvent );
     int GridResetOrigin( const TOOL_EVENT& aEvent );
 
+    // Rotated grid
+    int GridSetAngle( const TOOL_EVENT& aEvent );
+    int GridAlignToFootprint( const TOOL_EVENT& aEvent );
+    int GridResetAngle( const TOOL_EVENT& aEvent );
+
     // Low-level access (below undo) to setting the grid origin
     static void DoSetGridOrigin( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
                                  EDA_ITEM* originViewItem, const VECTOR2D& aPoint );
+
+    /// Set the grid rotation on the canvas and, in the board editor, store it in the project
+    /// file (per board).  Zero returns to the stock axis-aligned grid.
+    static void DoSetGridRotation( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
+                                   const EDA_ANGLE& aAngle );
 
     int Undo( const TOOL_EVENT& aEvent );
     int Redo( const TOOL_EVENT& aEvent );

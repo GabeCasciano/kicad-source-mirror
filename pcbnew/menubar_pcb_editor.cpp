@@ -334,6 +334,9 @@ void PCB_EDIT_FRAME::doReCreateMenuBar()
     placeMenu->Add( PCB_ACTIONS::drillResetOrigin );
     placeMenu->Add( ACTIONS::gridSetOrigin );
     placeMenu->Add( ACTIONS::gridResetOrigin );
+    placeMenu->Add( PCB_ACTIONS::gridSetAngle );
+    placeMenu->Add( PCB_ACTIONS::gridAlignToFootprint );
+    placeMenu->Add( PCB_ACTIONS::gridResetAngle );
 
     placeMenu->AppendSeparator();
     ACTION_MENU* autoplaceSubmenu = new ACTION_MENU( false, selTool );

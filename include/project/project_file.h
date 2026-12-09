@@ -257,6 +257,10 @@ public:
 
     struct IP2581_BOM             m_IP2581Bom;      /// IPC-2581 BOM settings
 
+    /// Board editor grid rotation, degrees counter-clockwise about the grid origin.
+    /// Stored under its own top-level key ("rotated_grid"), which stock KiCad keeps untouched.
+    double                        m_GridRotationDeg = 0.0;
+
 private:
     /**
      * Schema version 2: Bump for KiCad 9 layer numbering changes.

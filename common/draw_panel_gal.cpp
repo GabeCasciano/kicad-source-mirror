@@ -760,8 +760,10 @@ bool EDA_DRAW_PANEL_GAL::SwitchBackend( GAL_TYPE aGalType )
     if( aGalType == m_backend && m_gal != nullptr )
         return true;
 
-    VECTOR2D grid_size = m_gal ? m_gal->GetGridSize() : VECTOR2D();
-    bool     grid_visibility = m_gal ? m_gal->GetGridVisibility() : true;
+    VECTOR2D  grid_size = m_gal ? m_gal->GetGridSize() : VECTOR2D();
+    bool      grid_visibility = m_gal ? m_gal->GetGridVisibility() : true;
+    VECTOR2D  grid_origin = m_gal ? m_gal->GetGridOrigin() : VECTOR2D();
+    EDA_ANGLE grid_rotation = m_gal ? m_gal->GetGridRotation() : ANGLE_0;
     bool     result = true; // assume everything will be fine
 
     // Prevent refreshing canvas during backend switch
@@ -845,6 +847,8 @@ bool EDA_DRAW_PANEL_GAL::SwitchBackend( GAL_TYPE aGalType )
         m_gal->SetGridSize( grid_size );
 
     m_gal->SetGridVisibility( grid_visibility );
+    m_gal->SetGridOrigin( grid_origin );
+    m_gal->SetGridRotation( grid_rotation );
 
     // Make sure the cursor is set on the new canvas
     SetCurrentCursor( KICURSOR::ARROW );

@@ -38,6 +38,7 @@
 #include <widgets/panel_selection_filter.h>
 #include <project/net_settings.h>
 #include <project/project_file.h>
+#include <gal/graphics_abstraction_layer.h>
 #include <project/project_local_settings.h>
 
 
@@ -106,6 +107,9 @@ bool PCB_EDIT_FRAME::LoadProjectSettings()
 
     m_appearancePanel->SetUserLayerPresets( project.m_LayerPresets );
     m_appearancePanel->SetUserViewports( project.m_Viewports );
+
+    // Per-board grid rotation (rotated grid)
+    GetCanvas()->GetGAL()->SetGridRotation( EDA_ANGLE( project.m_GridRotationDeg, DEGREES_T ) );
 
     PCB_SELECTION_TOOL*       selTool = GetToolManager()->GetTool<PCB_SELECTION_TOOL>();
     PCB_SELECTION_FILTER_OPTIONS& filterOpts = selTool->GetFilter();

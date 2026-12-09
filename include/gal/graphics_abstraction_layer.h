@@ -844,6 +844,37 @@ public:
     }
 
     /**
+     * Set the grid rotation: the whole grid is turned by this angle about the grid origin,
+     * counter-clockwise on screen (the same convention as a footprint orientation).
+     * Zero gives the stock, axis-aligned grid.
+     */
+    inline void SetGridRotation( const EDA_ANGLE& aRotation )
+    {
+        m_gridRotation = aRotation;
+        m_gridRotation.Normalize();
+    }
+
+    inline const EDA_ANGLE& GetGridRotation() const
+    {
+        return m_gridRotation;
+    }
+
+    /// True when the grid is rotated by anything other than zero.
+    inline bool IsGridRotated() const
+    {
+        return !m_gridRotation.IsZero();
+    }
+
+    /**
+     * Express a world point in the rotated grid's own frame: relative to the grid origin,
+     * with the grid rotation undone.  GridFrameToWorld() is the inverse.
+     */
+    VECTOR2D WorldToGridFrame( const VECTOR2D& aPoint ) const;
+
+    /// Map a point given in the rotated grid's frame back to world coordinates.
+    VECTOR2D GridFrameToWorld( const VECTOR2D& aLocal ) const;
+
+    /**
      * Set the grid size.
      *
      * @param aGridSize is a vector containing the grid size in x and y direction.
@@ -1176,6 +1207,7 @@ protected:
     VECTOR2D             m_gridSize;           ///< The grid size
     VECTOR2D             m_gridOrigin;         ///< The grid origin
     VECTOR2D             m_gridOffset;         ///< The grid offset to compensate cursor position
+    EDA_ANGLE            m_gridRotation = ANGLE_0; ///< Grid rotation about m_gridOrigin
     COLOR4D              m_gridColor;          ///< Color of the grid
     COLOR4D              m_axesColor;          ///< Color of the axes
     bool                 m_axesEnabled;        ///< Should the axes be drawn

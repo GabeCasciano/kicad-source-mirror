@@ -223,8 +223,43 @@ double GAL::computeMinGridSpacing() const
 }
 
 
+VECTOR2D GAL::WorldToGridFrame( const VECTOR2D& aPoint ) const
+{
+    // Inverse of GridFrameToWorld(): undo the rotation (turn by -angle about the origin).
+    const double   c = m_gridRotation.Cos();
+    const double   s = m_gridRotation.Sin();
+    const VECTOR2D d = aPoint - m_gridOrigin;
+
+    return VECTOR2D( d.x * c - d.y * s, d.x * s + d.y * c );
+}
+
+
+VECTOR2D GAL::GridFrameToWorld( const VECTOR2D& aLocal ) const
+{
+    // Same convention as RotatePoint(): positive angles turn counter-clockwise on screen.
+    const double c = m_gridRotation.Cos();
+    const double s = m_gridRotation.Sin();
+
+    return m_gridOrigin + VECTOR2D( aLocal.x * c + aLocal.y * s, -aLocal.x * s + aLocal.y * c );
+}
+
+
 VECTOR2D GAL::GetGridPoint( const VECTOR2D& aPoint ) const
 {
+    if( IsGridRotated() )
+    {
+        // Snap in the rotated grid's own frame, then map back to the world.
+        VECTOR2D local = WorldToGridFrame( aPoint );
+
+        if( m_gridSize.x > 0.0 )
+            local.x = KiROUND( local.x / m_gridSize.x ) * m_gridSize.x;
+
+        if( m_gridSize.y > 0.0 )
+            local.y = KiROUND( local.y / m_gridSize.y ) * m_gridSize.y;
+
+        return GridFrameToWorld( local );
+    }
+
 #if 0
     // This old code expects a non zero grid size, which can be wrong here.
     return VECTOR2D( KiROUND( ( aPoint.x - m_gridOffset.x ) / m_gridSize.x ) *

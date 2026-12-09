@@ -1488,6 +1488,26 @@ TOOL_ACTION PCB_ACTIONS::drillSetOrigin( TOOL_ACTION_ARGS()
         .Scope( AS_CONTEXT )
         .Parameter( VECTOR2I() ) );
 
+TOOL_ACTION PCB_ACTIONS::gridSetAngle( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.gridSetAngle" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Grid Angle..." ) )
+        .Tooltip( _( "Rotate the grid about the grid origin; the router follows the rotated "
+                     "grid" ) ) );
+
+TOOL_ACTION PCB_ACTIONS::gridAlignToFootprint( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.gridAlignToFootprint" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Align Grid to Footprint" ) )
+        .Tooltip( _( "Move the grid origin to the selected footprint and rotate the grid to "
+                     "its orientation" ) ) );
+
+TOOL_ACTION PCB_ACTIONS::gridResetAngle( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.gridResetAngle" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Reset Grid Angle" ) )
+        .Tooltip( _( "Return the grid to the board axes" ) ) );
+
 TOOL_ACTION PCB_ACTIONS::toggleLock( TOOL_ACTION_ARGS()
         .Name( "pcbnew.EditorControl.toggleLock" )
         .Scope( AS_GLOBAL )

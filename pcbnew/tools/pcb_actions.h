@@ -576,6 +576,11 @@ public:
     static TOOL_ACTION drillOrigin;
     static TOOL_ACTION drillResetOrigin;
     static TOOL_ACTION drillSetOrigin;
+
+    // Rotated grid
+    static TOOL_ACTION gridSetAngle;
+    static TOOL_ACTION gridAlignToFootprint;
+    static TOOL_ACTION gridResetAngle;
     static TOOL_ACTION showEeschema;
     static TOOL_ACTION boardStatistics;
     static TOOL_ACTION boardReannotate;

@@ -762,6 +762,9 @@ void EDA_DRAW_FRAME::DisplayGridMsg()
 
     msg.Printf( _( "grid %s" ), gridSettings.grids[currentIdx].UserUnitsMessageText( this, false ) );
 
+    if( GetCanvas() && GetCanvas()->GetGAL() && GetCanvas()->GetGAL()->IsGridRotated() )
+        msg << wxString::Format( wxS( " @ %g°" ), GetCanvas()->GetGAL()->GetGridRotation().AsDegrees() );
+
     SetStatusText( msg, 4 );
 }
 
