@@ -734,7 +734,8 @@ VECTOR2I PCB_GRID_HELPER::BestSnapAnchor( const VECTOR2I& aOrigin, const LSET& a
             wxLogTrace( traceSnap, "    Checking snap lines..." );
 
             OPT_VECTOR2I snapLineSnap = snapLineManager.GetNearestSnapLinePoint(
-                    aOrigin, nearestGrid, snapDist, snapRange, gridSize, GetOrigin() );
+                    aOrigin, nearestGrid, snapDist, snapRange, gridSize, GetOrigin(),
+                    GetGridRotation() );
 
             if( !snapLineSnap )
             {

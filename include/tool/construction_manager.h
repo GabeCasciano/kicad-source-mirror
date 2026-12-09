@@ -29,6 +29,7 @@
 #include <mutex>
 #include <vector>
 
+#include <geometry/eda_angle.h>
 #include <preview_items/construction_geom.h>
 
 template <typename T>
@@ -125,7 +126,8 @@ public:
     OPT_VECTOR2I GetNearestSnapLinePoint( const VECTOR2I& aCursor, const VECTOR2I& aNearestGrid,
                                           std::optional<int> aDistToNearest, int snapRange,
                                           const VECTOR2D& aGridSize = VECTOR2D( 0, 0 ),
-                                          const VECTOR2I& aGridOrigin = VECTOR2I( 0, 0 ) ) const;
+                                          const VECTOR2I& aGridOrigin = VECTOR2I( 0, 0 ),
+                                          const EDA_ANGLE& aGridRotation = ANGLE_0 ) const;
 
     void SetDirections( const std::vector<VECTOR2I>& aDirections );
 

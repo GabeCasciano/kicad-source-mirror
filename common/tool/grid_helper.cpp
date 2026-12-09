@@ -236,7 +236,11 @@ std::optional<VECTOR2I> GRID_HELPER::SnapToConstructionLines( const VECTOR2I& aP
 
         if( canUseGrid() )
         {
-            if( dir.x == 0 && dir.y != 0 )
+            // The vertical/horizontal shortcuts assume a board-aligned grid; a rotated grid takes
+            // the general search below.
+            const bool rotatedGrid = !GetGridRotation().IsZero();
+
+            if( !rotatedGrid && dir.x == 0 && dir.y != 0 )
             {
                 // Vertical construction line: snap to grid intersection
                 candidate.x = origin.x;
@@ -244,7 +248,7 @@ std::optional<VECTOR2I> GRID_HELPER::SnapToConstructionLines( const VECTOR2I& aP
                 wxLogTrace( traceSnap, "      Vertical snap: candidate=(%d, %d)",
                             (int)candidate.x, (int)candidate.y );
             }
-            else if( dir.y == 0 && dir.x != 0 )
+            else if( !rotatedGrid && dir.y == 0 && dir.x != 0 )
             {
                 // Horizontal construction line: snap to grid intersection
                 candidate.x = aNearestGrid.x;
@@ -261,8 +265,8 @@ std::optional<VECTOR2I> GRID_HELPER::SnapToConstructionLines( const VECTOR2I& aP
                 // Get the grid origin for proper alignment
                 VECTOR2D gridOrigin( GetOrigin() );
 
-                // Calculate the projection point relative to grid
-                VECTOR2D relProjection = projection - gridOrigin;
+                // Calculate the projection point relative to grid, in the grid's own frame
+                VECTOR2D relProjection = WorldDirectionToGrid( projection - gridOrigin );
 
                 // Find nearby grid points (check 9 points in a 3x3 grid around the projection)
                 std::vector<VECTOR2D> gridPoints;
@@ -272,7 +276,8 @@ std::optional<VECTOR2I> GRID_HELPER::SnapToConstructionLines( const VECTOR2I& aP
                     {
                         double gridX = std::round( relProjection.x / aGrid.x ) * aGrid.x + dx * aGrid.x;
                         double gridY = std::round( relProjection.y / aGrid.y ) * aGrid.y + dy * aGrid.y;
-                        gridPoints.push_back( VECTOR2D( gridX + gridOrigin.x, gridY + gridOrigin.y ) );
+                        const VECTOR2D world = GridDirectionToWorld( VECTOR2D( gridX, gridY ) );
+                        gridPoints.push_back( VECTOR2D( world.x + gridOrigin.x, world.y + gridOrigin.y ) );
                     }
                 }
 

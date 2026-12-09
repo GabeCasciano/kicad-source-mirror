@@ -563,8 +563,14 @@ OPT_VECTOR2I SNAP_LINE_MANAGER::GetNearestSnapLinePoint( const VECTOR2I&    aCur
                                                         std::optional<int> aDistToNearest,
                                                         int                aSnapRange,
                                                         const VECTOR2D&    aGridSize,
-                                                        const VECTOR2I&    aGridOrigin ) const
+                                                        const VECTOR2I&    aGridOrigin,
+                                                        const EDA_ANGLE&   aGridRotation ) const
 {
+    // Rotated grid: grid points are aGridOrigin + R(rotation) * local (RotatePoint convention).
+    const bool   rotatedGrid = !aGridRotation.IsZero();
+    const double gridCos = aGridRotation.Cos();
+    const double gridSin = aGridRotation.Sin();
+
     wxLogTrace( traceSnap, "GetNearestSnapLinePoint: cursor=(%d, %d), nearestGrid=(%d, %d), distToNearest=%s, snapRange=%d",
                 aCursor.x, aCursor.y, aNearestGrid.x, aNearestGrid.y,
                 aDistToNearest ? wxString::Format( "%d", *aDistToNearest ) : wxString( "none" ), aSnapRange );
@@ -657,8 +663,9 @@ OPT_VECTOR2I SNAP_LINE_MANAGER::GetNearestSnapLinePoint( const VECTOR2I&    aCur
 
         if( gridActive )
         {
-            // For horizontal/vertical lines, snap to grid intersections
-            if( direction.x == 0 && direction.y != 0 )
+            // For horizontal/vertical lines, snap to grid intersections (board-aligned grid only;
+            // a rotated grid takes the general search below)
+            if( !rotatedGrid && direction.x == 0 && direction.y != 0 )
             {
                 // Vertical line: keep origin X, snap Y to grid
                 snapPoint.x = origin.x;
@@ -666,7 +673,7 @@ OPT_VECTOR2I SNAP_LINE_MANAGER::GetNearestSnapLinePoint( const VECTOR2I&    aCur
                 wxLogTrace( traceSnap, "      Vertical line: snapping to grid Y, snapPoint=(%.1f, %.1f)",
                             snapPoint.x, snapPoint.y );
             }
-            else if( direction.y == 0 && direction.x != 0 )
+            else if( !rotatedGrid && direction.y == 0 && direction.x != 0 )
             {
                 // Horizontal line: snap X to grid, keep origin Y
                 snapPoint.x = aNearestGrid.x;
@@ -680,6 +687,13 @@ OPT_VECTOR2I SNAP_LINE_MANAGER::GetNearestSnapLinePoint( const VECTOR2I&    aCur
                 VECTOR2D gridOriginD( aGridOrigin );
                 VECTOR2D relProjection = projection - gridOriginD;
 
+                // Work in the grid's own frame (identity when the grid isn't rotated)
+                if( rotatedGrid )
+                {
+                    relProjection = VECTOR2D( relProjection.x * gridCos - relProjection.y * gridSin,
+                                              relProjection.x * gridSin + relProjection.y * gridCos );
+                }
+
                 // Find nearby grid points (check 3x3 grid around projection)
                 double   bestGridScore = std::numeric_limits<double>::max();
                 VECTOR2D bestGridPoint = projection;
@@ -690,6 +704,14 @@ OPT_VECTOR2I SNAP_LINE_MANAGER::GetNearestSnapLinePoint( const VECTOR2I&    aCur
                     {
                         double gridX = std::round( relProjection.x / aGridSize.x ) * aGridSize.x + dx * aGridSize.x;
                         double gridY = std::round( relProjection.y / aGridSize.y ) * aGridSize.y + dy * aGridSize.y;
+
+                        if( rotatedGrid )
+                        {
+                            const double localX = gridX;
+                            gridX = localX * gridCos + gridY * gridSin;
+                            gridY = -localX * gridSin + gridY * gridCos;
+                        }
+
                         VECTOR2D gridPt( gridX + gridOriginD.x, gridY + gridOriginD.y );
 
                         // Calculate perpendicular distance from grid point to construction line
