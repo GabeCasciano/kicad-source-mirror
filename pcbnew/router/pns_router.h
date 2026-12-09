@@ -138,6 +138,10 @@ enum DRAG_MODE
      * objects the router does not model, such as zones.
      */
     virtual void RemoveBoardConnected( const std::vector<const ITEM*>& aJoined, std::set<ITEM*>& aItems ) const {}
+    virtual bool GetSignalAggregate( NET_HANDLE aNetP, NET_HANDLE aNetN,
+                                     long long& aExtraLength, long long& aExtraDelay ) const = 0;
+
+    virtual long long GetNetBoardLength( NET_HANDLE aNet ) const { return 0; }
 };
 
 class ROUTER
