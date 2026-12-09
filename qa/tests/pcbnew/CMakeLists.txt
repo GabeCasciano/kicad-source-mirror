@@ -121,6 +121,7 @@ set( QA_PCBNEW_SRCS
     test_zone_filler.cpp
     test_poly_simplify.cpp
 
+    net_chains/test_net_chain_terminal_pad_assignment.cpp
     net_chains/test_update_pcb_legacy_fpid_dnp.cpp
 
     drc/test_custom_rule_severities.cpp

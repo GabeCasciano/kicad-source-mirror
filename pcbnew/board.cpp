@@ -2813,6 +2813,18 @@ FOOTPRINT* BOARD::FindFootprintByPath( const KIID_PATH& aPath ) const
 }
 
 
+PAD* BOARD::FindPadByUuid( const KIID& aUuid ) const
+{
+    for( FOOTPRINT* footprint : m_footprints )
+    {
+        if( PAD* pad = footprint->FindPadByUuid( aUuid ) )
+            return pad;
+    }
+
+    return nullptr;
+}
+
+
 std::set<wxString> BOARD::GetNetClassAssignmentCandidates() const
 {
     std::set<wxString> names;

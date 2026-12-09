@@ -1185,6 +1185,8 @@ public:
      */
     FOOTPRINT* FindFootprintByPath( const KIID_PATH& aPath ) const;
 
+    PAD* FindPadByUuid( const KIID& aUuid ) const;
+
     /**
      * Return the set of netname candidates for netclass assignment.
      */
