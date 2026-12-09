@@ -31,6 +31,7 @@
 #include "xsignals_test_board.h"
 
 #include <board.h>
+#include <core/minoptmax.h>
 #include <drc/drc_item.h>
 #include <netinfo.h>
 #include <pcb_track.h>
@@ -207,6 +208,69 @@ BOOST_AUTO_TEST_CASE( DiffPairPlacerUsesMeanChainExtras )
     BOOST_REQUIRE( placer.Start( VECTOR2I( (int) XsMm( 5.0 ), 0 ), startItem ) );
 
     CHECK_IU( placer.Extras(), XsMm( ( 30.0 + 28.6 ) / 2 ) );
+}
+
+
+namespace
+{
+MINOPTMAX<int> Target( std::optional<double> aMin, std::optional<double> aOpt, std::optional<double> aMax,
+                       int64_t ( *aUnit )( double ) = XsMm )
+{
+    MINOPTMAX<int> target;
+
+    if( aMin )
+        target.SetMin( (int) aUnit( *aMin ) );
+
+    if( aOpt )
+        target.SetOpt( (int) aUnit( *aOpt ) );
+
+    if( aMax )
+        target.SetMax( (int) aUnit( *aMax ) );
+
+    return target;
+}
+} // namespace
+
+
+// Remaining = target − chain total; the target is opt, else the midpoint of min and max; with one
+// bound only, the distance back inside it (0 when inside); no bounds, no row.
+BOOST_AUTO_TEST_CASE( ChainRemainingArithmetic )
+{
+    std::optional<int64_t> r;
+
+    r = ChainRemaining( XsMm( 60.5 ), Target( 60, 61, 62 ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsMm( 0.5 ) );
+
+    r = ChainRemaining( XsMm( 61.25 ), Target( 60, 61, 62 ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsMm( -0.25 ) );
+
+    r = ChainRemaining( XsMm( 60.5 ), Target( 60, std::nullopt, 62 ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsMm( 0.5 ) );
+
+    r = ChainRemaining( XsMm( 63 ), Target( std::nullopt, std::nullopt, 62 ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsMm( -1.0 ) );
+
+    r = ChainRemaining( XsMm( 61 ), Target( std::nullopt, std::nullopt, 62 ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, 0 );
+
+    r = ChainRemaining( XsMm( 59 ), Target( 60, std::nullopt, std::nullopt ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsMm( 1.0 ) );
+
+    r = ChainRemaining( XsMm( 61 ), Target( 60, std::nullopt, std::nullopt ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, 0 );
+
+    BOOST_CHECK( !ChainRemaining( XsMm( 61 ), MINOPTMAX<int>() ) );
+
+    r = ChainRemaining( XsPs( 360 ), Target( std::nullopt, 363, std::nullopt, XsPs ) );
+    BOOST_REQUIRE( r );
+    CHECK_IU( *r, XsPs( 3 ) );
 }
 
 

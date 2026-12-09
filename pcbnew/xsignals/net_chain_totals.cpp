@@ -196,3 +196,21 @@ std::map<wxString, NET_CHAIN_TOTALS> ComputeAllNetChainTotals( BOARD& aBoard )
 
     return all;
 }
+
+
+std::optional<int64_t> ChainRemaining( int64_t aTotal, const MINOPTMAX<int>& aTarget )
+{
+    if( aTarget.HasOpt() )
+        return static_cast<int64_t>( aTarget.Opt() ) - aTotal;
+
+    if( aTarget.HasMin() && aTarget.HasMax() )
+        return ( static_cast<int64_t>( aTarget.Min() ) + aTarget.Max() ) / 2 - aTotal;
+
+    if( aTarget.HasMax() )
+        return aTotal > aTarget.Max() ? aTarget.Max() - aTotal : 0;
+
+    if( aTarget.HasMin() )
+        return aTotal < aTarget.Min() ? aTarget.Min() - aTotal : 0;
+
+    return std::nullopt;
+}

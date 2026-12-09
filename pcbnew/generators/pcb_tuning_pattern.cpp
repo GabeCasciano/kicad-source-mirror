@@ -83,6 +83,8 @@
 
 #include <generators/pcb_tuning_pattern.h>
 #include <net_chain_bridging.h>
+#include <xsignals/net_chain_totals.h>
+#include <xsignals/net_chains.h>
 #include <project/project_file.h>
 #include <project/tuning_profiles.h>
 #include <properties/property.h>
@@ -176,6 +178,21 @@ void TUNING_STATUS_VIEW_ITEM::SetIsTimeDomain( const bool aIsTimeDomain )
 }
 
 
+void TUNING_STATUS_VIEW_ITEM::SetChainRemaining( std::optional<double> aRemaining, double aChainTotal )
+{
+    m_hasRemaining = aRemaining.has_value();
+
+    if( !m_hasRemaining )
+        return;
+
+    const EDA_DATA_TYPE unitType = m_isTimeDomain ? EDA_DATA_TYPE::TIME : EDA_DATA_TYPE::DISTANCE;
+    const wxString      value = m_frame->MessageTextFromValue( *aRemaining, true, unitType );
+
+    m_remainingText = wxString::Format( _( "Remaining: %s" ), *aRemaining > 0 ? wxS( "+" ) + value : value );
+    m_remainingInside = aChainTotal >= m_chainMin && aChainTotal <= m_chainMax;
+}
+
+
 const BOX2I TUNING_STATUS_VIEW_ITEM::ViewBBox() const
 {
     BOX2I tmp;
@@ -211,7 +228,7 @@ void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     int      glyphWidth = textDims.GlyphSize.x;
     VECTOR2I margin( KiROUND( glyphWidth * 0.4 ), glyphWidth );
     int scopeLines = m_scopeLine.IsEmpty() ? 0 : 1;
-    int valueLines = 1 + ( m_hasSignalValue ? 1 : 0 );
+    int valueLines = 1 + ( m_hasSignalValue ? 1 : 0 ) + ( m_hasSignalValue && m_hasRemaining ? 1 : 0 );
     int totalHeaderLines = scopeLines + 1;
     int totalLines = totalHeaderLines + valueLines;
     VECTOR2I size( glyphWidth * 38 + margin.x * 2,
@@ -314,6 +331,20 @@ void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
         font->Draw( gal, m_chainMinText, textPos, textAttrs, fontMetrics );
         textPos.x += glyphWidth * 7 + margin.x;
         font->Draw( gal, m_chainMaxText, textPos, textAttrs, fontMetrics );
+
+        // kicad-custom xSignals: what the chain still needs to reach its target.
+        if( m_hasRemaining )
+        {
+            textPos = GetPosition() + offset;
+
+            if( scopeLines )
+                textPos.y += KiROUND( headerDims.LinePitch * 1.1 );
+
+            textPos.y += KiROUND( headerDims.LinePitch * 3.3 );
+            gal->SetStrokeColor( m_remainingInside ? green : red );
+            font->Draw( gal, m_remainingText, textPos, textAttrs, KIFONT::METRICS::Default() );
+            gal->SetStrokeColor( normal );
+        }
     }
 
     gal->Restore();
@@ -2280,6 +2311,9 @@ std::vector<EDA_ITEM*> PCB_TUNING_PATTERN::GetPreviewItems( GENERATOR_TOOL* aToo
                 statusItem->ClearMinMax();
         }
 
+        // kicad-custom xSignals: the chain constraint, kept for the Remaining row.
+        std::optional<DRC_CONSTRAINT> chainConstraint;
+
         // Set chain-level min/max from raw chain constraint
         if( !netChainName.IsEmpty() && board && board->GetDesignSettings().m_DRCEngine )
         {
@@ -2307,6 +2341,7 @@ std::vector<EDA_ITEM*> PCB_TUNING_PATTERN::GetPreviewItems( GENERATOR_TOOL* aToo
 
                 if( !chainC.IsNull() && chainC.GetSeverity() != RPT_SEVERITY_IGNORE )
                 {
+                    chainConstraint = chainC;
                     statusItem->SetChainMinMax(
                             static_cast<double>( chainC.GetValue().Min() ),
                             static_cast<double>( chainC.GetValue().Max() ) );
@@ -2344,7 +2379,42 @@ std::vector<EDA_ITEM*> PCB_TUNING_PATTERN::GetPreviewItems( GENERATOR_TOOL* aToo
         // Chain total from board state (GetTrackLength for every net) plus live tuning delta.
         wxString sigStr;
         bool hasSignal = false;
-        if( !netChainName.IsEmpty() && board )
+
+        // kicad-custom xSignals: a chain the board built is shown with its one total
+        // (ComputeNetChainTotals, as DRC and the net inspector see it) plus the live delta.
+        const NET_CHAIN* builtChain = board && !netChainName.IsEmpty() ? board->GetNetChains().Find( netChainName )
+                                                                       : nullptr;
+
+        if( builtChain )
+        {
+            NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *board, *builtChain );
+            double           tuningDelta = 0.0;
+
+            if( placer->HasBaseline() )
+            {
+                tuningDelta = m_settings.m_isTimeDomain ? static_cast<double>( placer->TuningDelayDelta() )
+                                                        : static_cast<double>( placer->TuningLengthDelta() );
+            }
+
+            double sigVal = static_cast<double>( m_settings.m_isTimeDomain ? totals.delay : totals.length )
+                            + tuningDelta;
+
+            sigStr = wxString::Format( _( "Chain: %s" ), aFrame->MessageTextFromValue( sigVal, true, unitType ) );
+            hasSignal = true;
+
+            // Remaining only when the chain rule is in the units being tuned.
+            if( chainConstraint
+                && chainConstraint->GetOption( DRC_CONSTRAINT::OPTIONS::TIME_DOMAIN ) == m_settings.m_isTimeDomain )
+            {
+                std::optional<int64_t> remaining =
+                        ChainRemaining( KiROUND<double, int64_t>( sigVal ), chainConstraint->GetValue() );
+
+                statusItem->SetChainRemaining( remaining ? std::optional<double>( static_cast<double>( *remaining ) )
+                                                         : std::nullopt,
+                                               sigVal );
+            }
+        }
+        else if( !netChainName.IsEmpty() && board )
         {
             double chainBoardLen = 0.0;
             double chainBoardDelay = 0.0;
@@ -2547,8 +2617,28 @@ void PCB_TUNING_PATTERN::GetMsgPanelInfo( EDA_DRAW_FRAME* aFrame,
             aList.emplace_back( _( "Full Delay" ), msg );
         }
 
+        // kicad-custom xSignals: a chain the board built shows its one total (ComputeNetChainTotals).
+        const NET_CHAIN* builtChain = board && primaryNet ? board->GetNetChains().ForNet( primaryNet->GetNetCode() )
+                                                          : nullptr;
+
+        if( builtChain )
+        {
+            NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *board, *builtChain );
+
+            if( trackDelay == 0.0 )
+            {
+                aList.emplace_back( _( "Net Chain Full Length" ),
+                                    aFrame->MessageTextFromValue( static_cast<double>( totals.length ) ) );
+            }
+            else
+            {
+                aList.emplace_back( _( "Net Chain Full Delay" ),
+                                    aFrame->MessageTextFromValue( static_cast<double>( totals.delay ), true,
+                                                                  EDA_DATA_TYPE::TIME ) );
+            }
+        }
         // If part of a chain, display aggregate full chain length/delay (with bridging like overlay).
-        if( primaryNet && !primaryNet->GetNetChain().IsEmpty() )
+        else if( primaryNet && !primaryNet->GetNetChain().IsEmpty() )
         {
             wxString chainName = primaryNet->GetNetChain();
             double   totalOtherLen = 0.0;

@@ -22,10 +22,12 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 
 #include <wx/string.h>
 
+#include <core/minoptmax.h>
 #include <drc/drc_chain_topology.h>
 
 class BOARD;
@@ -64,5 +66,12 @@ std::set<BOARD_CONNECTED_ITEM*> NetChainItems( BOARD& aBoard, const NET_CHAIN& a
  * via and pad of the net, vias optimised, tracks merged and clipped in pads.
  */
 int64_t NetRoutedLength( BOARD& aBoard, int aNetCode, int64_t* aDelay = nullptr );
+
+/**
+ * What a chain still needs to reach its target, target − @a aTotal (same units as the target).
+ * The target is opt, else the midpoint of min and max; with one bound only, the distance back
+ * inside that bound (0 when inside).  No bounds: nullopt.
+ */
+std::optional<int64_t> ChainRemaining( int64_t aTotal, const MINOPTMAX<int>& aTarget );
 
 #endif // PCBNEW_XSIGNALS_NET_CHAIN_TOTALS_H

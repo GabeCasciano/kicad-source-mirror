@@ -22,6 +22,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA
  */
 
+#include <optional>
 #include <eda_item.h>
 #include <geometry/geometry_utils.h>
 #include <pcb_base_edit_frame.h>
@@ -69,6 +70,13 @@ public:
 
     void SetIsTimeDomain( const bool aIsTimeDomain );
 
+    /**
+     * kicad-custom xSignals: a "Remaining" row under the chain row, @a aRemaining = target −
+     * chain total (signed; nullopt hides the row).  Green while @a aChainTotal is inside the
+     * chain min/max, red outside.
+     */
+    void SetChainRemaining( std::optional<double> aRemaining, double aChainTotal );
+
     const BOX2I ViewBBox() const override;
 
     std::vector<int> ViewGetLayers() const override;
@@ -94,6 +102,9 @@ protected:
     wxString        m_netValue;
     wxString        m_chainValue;
     bool            m_hasSignalValue = false;
+    bool            m_hasRemaining = false;      ///< kicad-custom xSignals
+    bool            m_remainingInside = false;
+    wxString        m_remainingText;
 public:
     void SetScopeLine( const wxString& aLine ) { m_scopeLine = aLine; }
     void SetNetAndSignalValues( const wxString& aNetVal, const wxString& aSignalVal, bool aHasSignal )
