@@ -291,6 +291,7 @@ set( PCBNEW_GENERATORS_SRCS
     )
 
 set( PCBNEW_DRC_SRCS
+    drc/drc_chain_topology.cpp
     drc/drc_interactive_courtyard_clearance.cpp
     drc/drc_creepage_utils.cpp
     drc/drc_report.cpp
@@ -415,6 +416,7 @@ set( PCBNEW_CLASS_SRCS
     initpcb.cpp
     layer_pairs.cpp
     load_select_footprint.cpp
+    net_chain_bridging.cpp
     menubar_footprint_editor.cpp
     menubar_pcb_editor.cpp
     padstack.cpp
