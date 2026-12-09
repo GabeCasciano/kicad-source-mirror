@@ -98,7 +98,10 @@ elseif( UNIX )
                       )
 
 
-    # Copy icons to binary dir, where they can be renamed for flatpak, if needed
+    # Copy icons to binary dir, where they can be renamed for flatpak, if needed.
+    # Start from a clean copy: renaming icons already renamed by an earlier configure would
+    # prefix them twice (kicad-custom renames on every configure of a long-lived build dir).
+    file( REMOVE_RECURSE ${PROJECT_BINARY_DIR}/resources/linux/icons )
     file( COPY ${PROJECT_SOURCE_DIR}/resources/linux/icons/
           DESTINATION ${PROJECT_BINARY_DIR}/resources/linux/icons
           FILES_MATCHING

@@ -29,7 +29,8 @@ which upstream release it is built on.
 - No renaming of the executables inside the install (kicad, pcbnew, …): KiWay
   loads `_pcbnew.kiface` etc. by name and the IPC plugin runner expects them.
   The separate prefix + a `kicad-custom` launcher give the side-by-side split.
-- Not the default handler for KiCad files (the flatpak stays default).
+- ~~Not the default handler for KiCad files (the flatpak stays default).~~
+  Superseded 2026-12-09 — see "Change: kicad-custom replaces the flatpak".
 - Nothing installed over `~/opt/kicad-rotgrid`; it stays until Gabriel removes it.
 
 ## Approaches considered
@@ -66,6 +67,25 @@ which upstream release it is built on.
   integration branch `custom/10.0`; every later feature branches from
   `custom/10.0` in its own git worktree + build dir (shared ccache).
 - Deliverable includes a list of every place changed.
+
+## Change: kicad-custom replaces the flatpak (Gabriel, 2026-12-09)
+
+Asked mid-implementation: "Can we drop the flatpak version of kicad, the source
+version is so much nicer". Chosen: replace it fully.
+
+- Libraries move out of the flatpak: `kicad-custom/scripts/install-libraries.sh`
+  puts the official 10.0.8 libraries in `~/opt/kicad-libraries/10.0/{symbols,
+  footprints,3dmodels,template}` — copied from the flatpak's library packages
+  while installed, else cloned from KiCad's GitLab at tag `10.0.8`. Both
+  launchers (kicad-custom and the legacy kicad-rotgrid) look there first.
+- kicad-custom is the default app for every KiCad file type (`.kicad_pro`,
+  `.kicad_pcb`, `.kicad_sch`, gerbers), pinned explicitly in `mimeapps.list`.
+- KiCad's file types (`*.kicad_pcb` …) were defined on this machine only by the
+  flatpak; kicad-custom's MIME definitions and file icons are installed into the
+  user's MIME database and icon theme.
+- The flatpak itself (`org.kicad.KiCad` + its 4 library packages) is uninstalled
+  only after Gabriel has tried kicad-custom, and with his go-ahead at that time.
+  Its settings folder (`~/.var/app/org.kicad.KiCad`) is left in place.
 
 ## Left to the builder
 

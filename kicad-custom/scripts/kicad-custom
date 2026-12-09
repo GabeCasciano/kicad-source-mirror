@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start kicad-custom (Gabriel's patched KiCad 10). It keeps its own settings
-# (~/.config/kicad-custom/10.0) apart from any upstream KiCad, and uses the stock flatpak's
-# libraries.
+# (~/.config/kicad-custom/10.0) apart from any upstream KiCad, and uses KiCad's official
+# libraries from ~/opt/kicad-libraries/10.0 (see install-libraries.sh; the flatpak's library
+# packages are a fallback while they are still installed).
 #
 #   kicad-custom [file]                    project manager (or open a .kicad_pro)
 #   kicad-custom pcbnew|eeschema|gerbview|pcb_calculator|bitmap2component|pl_editor|kicad-cli [args]
@@ -23,36 +24,42 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-# The stock libraries come from the flatpak (system-wide or per-user install).
-lib() {
-  local d
-  for root in /var/lib/flatpak/runtime "$HOME/.local/share/flatpak/runtime"; do
-    d="$root/org.kicad.KiCad.Library.$1/x86_64/stable/active/files/$2"
-    if [[ -d "$d" ]]; then echo "$d"; return; fi
+# The stock libraries: ~/opt/kicad-libraries/10.0, else the flatpak's library packages.
+LIBRARIES="${KICAD_LIBRARIES:-$HOME/opt/kicad-libraries/10.0}"
+FLATPAK_RUNTIMES="${KICAD_FLATPAK_RUNTIMES:-/var/lib/flatpak/runtime:$HOME/.local/share/flatpak/runtime}"
+lib() {  # lib <VAR> <flatpak package> <folder>: export VAR unless already set; never empty
+  local var="KICAD10_$1_DIR" d root roots
+  [[ -n "${!var:-}" ]] && { export "$var"; return; }
+  IFS=: read -r -a roots <<< "$FLATPAK_RUNTIMES"
+  for d in "$LIBRARIES/$3" "${roots[@]/%//org.kicad.KiCad.Library.$2/x86_64/stable/active/files/$3}"; do
+    if [[ -d "$d" ]]; then export "$var=$d"; return; fi
   done
-  echo "kicad-custom: flatpak library $1 not found (install org.kicad.KiCad.Library.$1, or set KICAD10_*_DIR)" >&2
+  echo "kicad-custom: no $3 library in $LIBRARIES (run kicad-custom/scripts/install-libraries.sh, or set $var)" >&2
 }
-export KICAD10_SYMBOL_DIR="${KICAD10_SYMBOL_DIR:-$(lib Symbols symbols)}"
-export KICAD10_FOOTPRINT_DIR="${KICAD10_FOOTPRINT_DIR:-$(lib Footprints footprints)}"
-export KICAD10_3DMODEL_DIR="${KICAD10_3DMODEL_DIR:-$(lib Packages3D 3dmodels)}"
-export KICAD10_TEMPLATE_DIR="${KICAD10_TEMPLATE_DIR:-$(lib Templates template)}"
+lib SYMBOL Symbols symbols
+lib FOOTPRINT Footprints footprints
+lib 3DMODEL Packages3D 3dmodels
+lib TEMPLATE Templates template
 
 # First start: take over the current native settings (the rotated-grid build's), or failing
-# that the flatpak's library tables. Never touch an existing kicad-custom settings folder.
+# that the flatpak's library tables. The import happens once (marker file); a settings folder
+# the GUI has already used (it has library tables) is never imported over. A kicad-custom
+# program run before the launcher (kicad-cli) only leaves defaults, so it doesn't count.
 cfg_root="${XDG_CONFIG_HOME:-$HOME/.config}"
 cfg="$cfg_root/kicad-custom/10.0"
+marker="$cfg/.kicad-custom-imported"
 native_cfg="$cfg_root/kicad/10.0"
 flat_cfg="$HOME/.var/app/org.kicad.KiCad/config/kicad/10.0"
-if [[ ! -e "$cfg" ]]; then
-  mkdir -p "$(dirname "$cfg")"
+if [[ ! -e "$marker" ]] && ! compgen -G "$cfg/*-lib-table" >/dev/null; then
+  mkdir -p "$cfg"
   if [[ -d "$native_cfg" ]]; then
-    cp -a "$native_cfg" "$cfg"
+    cp -a "$native_cfg/." "$cfg/"
   else
-    mkdir -p "$cfg"
     for t in sym-lib-table fp-lib-table design-block-lib-table; do
       if [[ -e "$flat_cfg/$t" ]]; then cp "$flat_cfg/$t" "$cfg/$t"; fi
     done
   fi
+  touch "$marker"
 fi
 
 # Which program: a known app name first, otherwise the project manager.
@@ -75,7 +82,7 @@ else
 fi
 
 if [[ $DRY_RUN == 1 ]]; then
-  env | grep -E '^(KICAD10_[A-Z0-9_]+_DIR|KICAD_RUN_FROM_BUILD_DIR)=' | sort
+  { env | grep -E '^(KICAD10_[A-Z0-9_]+_DIR|KICAD_RUN_FROM_BUILD_DIR)=' || true; } | sort
   echo "exec: $exe $*"
   exit 0
 fi

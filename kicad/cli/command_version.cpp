@@ -48,14 +48,15 @@ int CLI::VERSION_COMMAND::doPerform( KIWAY& aKiway )
         // m_argParser override for bool() returns false if we didnt parse any args normally
         // we need to exit here early because it'll exception in the later arg handling code
         // if we don't no arg provided also ends up here on the version command
-        wxPrintf( "%s\n", GetMajorMinorPatchVersion() );
+        // kicad-custom: the full build version, so the custom build identifies itself
+        wxPrintf( "%s\n", GetBuildVersion() );
         return EXIT_CODES::OK;
     }
 
     wxString format = From_UTF8( m_argParser.get<std::string>( ARG_FORMAT ).c_str() );
     if( format == wxS( "plain" ) )
     {
-        wxPrintf( "%s\n", GetMajorMinorPatchVersion() );
+        wxPrintf( "%s\n", GetBuildVersion() );
     }
     else if( format == wxS( "commit" ) )
     {

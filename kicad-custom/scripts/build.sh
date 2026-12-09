@@ -7,7 +7,8 @@
 #   build.sh --target T       build one target, no install (e.g. pcbnew_kiface, qa_common)
 #   build.sh --tests          also build and run the router/DRC/rotated-grid/identity tests
 #   build.sh --reconfigure    re-run cmake
-#   build.sh --desktop-only   only (re)register desktop entries, MIME pins and the PATH link
+#   build.sh --desktop-only   only (re)register desktop entries, file types and the PATH link
+#   build.sh --check-only     only run the install safety checks (prefix, build folder, running)
 #
 # Overrides: KICAD_SRC (default: this checkout), KICAD_BUILD (default $KICAD_SRC/build),
 # KICAD_PREFIX (default ~/opt/kicad-custom), JOBS.
@@ -28,7 +29,7 @@ export CCACHE_BASEDIR
 export CCACHE_NOHASHDIR=1
 export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-80G}"
 
-INSTALL=1 TESTS=0 RECONF=0 TARGET="" DESKTOP_ONLY=0
+INSTALL=1 TESTS=0 RECONF=0 TARGET="" DESKTOP_ONLY=0 CHECK_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-install) INSTALL=0 ;;
@@ -36,38 +37,71 @@ while [[ $# -gt 0 ]]; do
     --reconfigure) RECONF=1 ;;
     --target) TARGET="$2"; INSTALL=0; shift ;;
     --desktop-only) DESKTOP_ONLY=1 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    --check-only) CHECK_ONLY=1 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
-# Register the installed desktop entries for this user: they start the kicad-custom launcher
-# (on PATH via ~/.local/bin) with absolute icon paths. kicad-custom is offered for KiCad files
-# but never becomes their default: each type's current default is pinned before ours appear.
+# Refuse, before anything is built, to install where kicad-custom must not go.
+not_running() {
+  if pgrep -f "^$PREFIX/bin/" >/dev/null; then
+    echo "kicad-custom is running from $PREFIX; close it before installing over it." >&2
+    return 1
+  fi
+}
+preflight() {
+  local real_prefix cache cprefix ccfg
+  real_prefix="$(readlink -m "$PREFIX")"
+  if [[ "$real_prefix" == "$(readlink -m "$HOME/opt/kicad-rotgrid")" ]]; then
+    echo "refusing: $PREFIX is the kicad-rotgrid install; kicad-custom never installs there." >&2
+    return 1
+  fi
+  cache="$BUILD/CMakeCache.txt"
+  if [[ -f "$cache" ]]; then
+    ccfg="$(sed -n 's/^KICAD_CONFIG_DIR:[A-Z]*=//p' "$cache")"
+    cprefix="$(sed -n 's/^CMAKE_INSTALL_PREFIX:[A-Z]*=//p' "$cache")"
+    if [[ "$ccfg" != kicad-custom ]]; then
+      echo "refusing: $BUILD belongs to another build (settings folder '${ccfg:-?}', installs to" \
+           "${cprefix:-?}). Point KICAD_BUILD at kicad-custom's own build folder." >&2
+      return 1
+    fi
+    if [[ $INSTALL == 1 && $RECONF == 0 && "$(readlink -m "$cprefix")" != "$real_prefix" ]]; then
+      echo "refusing: $BUILD installs to $cprefix, not $PREFIX (use --reconfigure to change it)." >&2
+      return 1
+    fi
+  fi
+  if [[ $INSTALL == 1 ]]; then not_running; fi
+}
+
+# Register kicad-custom as this user's KiCad (it replaces the flatpak): desktop entries that
+# start the launcher (on PATH via ~/.local/bin) with absolute icon paths; KiCad's file types in
+# the user's MIME database, with their icons, so *.kicad_pcb etc. are known without the
+# flatpak; and kicad-custom as the default app for every type its entries list.
 desktop_install() {
-  local data="${XDG_DATA_HOME:-$HOME/.local/share}" bindir="$HOME/.local/bin"
-  local apps="$data/applications" src="$PREFIX/share/applications"
-  local icons="$PREFIX/share/icons/hicolor" launcher="$bindir/kicad-custom"
-  local f id t name icon cur flat dirs d
-  declare -A before=() owner=()
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}" cfgdir="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local share="$PREFIX/share" bindir="$HOME/.local/bin"
+  local apps="$data/applications" icons="$PREFIX/share/icons/hicolor" launcher="$bindir/kicad-custom"
+  local f id t name icon d
 
   shopt -s nullglob
-  local entries=( "$src"/org.kicad.kicad-custom*.desktop )
+  local entries=( "$share/applications"/org.kicad.kicad-custom*.desktop )
   if [[ ${#entries[@]} -eq 0 ]]; then
-    echo "no kicad-custom desktop entries under $src (install first)" >&2; return 1
+    echo "no kicad-custom desktop entries under $share/applications (install first)" >&2; return 1
   fi
-  mkdir -p "$apps" "$bindir"
+  mkdir -p "$apps" "$bindir" "$data/mime/packages" "$cfgdir"
   ln -sfn "$HERE/kicad-custom" "$launcher"
 
-  for f in "${entries[@]}"; do
-    id="$(basename "$f")"
-    for t in $(sed -n 's/^MimeType=//p' "$f" | tr ';' ' '); do
-      if [[ -z "${owner[$t]+x}" ]]; then
-        owner[$t]="$id"
-        before[$t]="$(xdg-mime query default "$t" 2>/dev/null || true)"
-      fi
-    done
+  # file types (the flatpak was the only thing defining *.kicad_pcb, *.kicad_sch, ...)
+  local mimes=( "$share/mime/packages"/org.kicad.kicad-custom-*.xml )
+  if [[ ${#mimes[@]} -gt 0 ]]; then
+    cp "${mimes[@]}" "$data/mime/packages/"
+    update-mime-database "$data/mime" >/dev/null 2>&1 || true
+  fi
+  for f in "$icons"/*/mimetypes/org.kicad.kicad-custom.*; do
+    d="$data/icons/hicolor/$(basename "$(dirname "$(dirname "$f")")")/mimetypes"
+    mkdir -p "$d" && cp "$f" "$d/"
   done
 
   for f in "${entries[@]}"; do
@@ -82,29 +116,30 @@ desktop_install() {
   done
   update-desktop-database "$apps" 2>/dev/null || true
 
-  IFS=: read -r -a dirs <<< "$data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  # explicit defaults (mimeapps.list), so no search order can hand a type to another KiCad;
   # xdg-mime drops the first default it writes if mimeapps.list doesn't exist yet
-  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
-  touch "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"
-  for t in "${!owner[@]}"; do
-    cur="${before[$t]}"
-    if [[ -n "$cur" && "$cur" != org.kicad.kicad-custom* ]]; then
-      xdg-mime default "$cur" "$t"
-      continue
-    fi
-    flat="${owner[$t]/org.kicad.kicad-custom/org.kicad.KiCad}"
-    for d in "${dirs[@]}"; do
-      if [[ -f "$d/applications/$flat" ]]; then xdg-mime default "$flat" "$t"; break; fi
+  touch "$cfgdir/mimeapps.list"
+  for f in "${entries[@]}"; do
+    id="$(basename "$f")"
+    for t in $(sed -n 's/^MimeType=//p' "$f" | tr ';' ' '); do
+      xdg-mime default "$id" "$t"
     done
   done
   shopt -u nullglob
-  echo "Desktop entries registered in $apps; launcher on PATH: $launcher"
+  echo "kicad-custom registered for KiCad files in $apps; launcher on PATH: $launcher"
 }
+
+if [[ $CHECK_ONLY == 1 ]]; then
+  preflight
+  echo "ok: safe to install $BUILD to $PREFIX"
+  exit 0
+fi
 
 if [[ $DESKTOP_ONLY == 1 ]]; then
   desktop_install
   exit $?
 fi
+preflight
 
 APT_LINE="sudo apt install build-essential cmake ninja-build pkgconf git swig libwxgtk3.2-dev \
 libwxgtk-webview3.2-dev python3-wxgtk4.0 libgtk-3-dev libocct-data-exchange-dev libngspice0-dev \
@@ -157,16 +192,14 @@ if [[ $TESTS == 1 ]]; then
     -t 'PNS*:PnsWalkaroundArcs:PnsRotatedFrame:PnsRotatedRouting' || {
     echo "router tests FAILED" >&2; exit 1; }
   KICAD_RUN_FROM_BUILD_DIR=1 "$BUILD/qa/tests/common/qa_common" -t 'GridHelperTest:ProjectFile:CustomBuildIdentity' || {
-    echo "grid/project-file tests FAILED" >&2; exit 1; }
+    echo "grid/project-file/identity tests FAILED" >&2; exit 1; }
 fi
 
 if [[ $INSTALL == 1 ]]; then
-  if pgrep -f "^$PREFIX/bin/" >/dev/null; then
-    echo "kicad-custom is running from $PREFIX; close it before installing over it." >&2
-    exit 1
-  fi
+  not_running  # again: it may have been started during the build
   echo "== installing to $PREFIX"
   ninja -C "$BUILD" install >/dev/null
+  "$HERE/install-libraries.sh"
   desktop_install
   echo "Installed to $PREFIX. Start it with: kicad-custom"
 fi

@@ -32,6 +32,12 @@ check "no upstream desktop entry org.kicad.kicad.desktop installed" \
       test ! -e "$apps/org.kicad.kicad.desktop"
 check "no upstream-named icon kicad.svg installed" \
       test -z "$(find "$icons" -name 'kicad.svg' -print -quit 2>/dev/null)"
+for app in eeschema gerbview bitmap2component pcbcalculator; do
+  check "scalable icon org.kicad.kicad-custom.$app.svg installed" \
+        test -f "$icons/scalable/apps/org.kicad.kicad-custom.$app.svg"
+done
+check "no icon carries the kicad-custom prefix twice (re-configured build folder)" \
+      test -z "$(find "$icons" -name '*kicad-custom*kicad-custom*' -print -quit 2>/dev/null)"
 check "every installed desktop entry is a kicad-custom one" \
       test -z "$(find "$apps" -name '*.desktop' ! -name 'org.kicad.kicad-custom*' -print -quit 2>/dev/null)"
 

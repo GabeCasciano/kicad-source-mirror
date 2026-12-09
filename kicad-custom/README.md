@@ -1,9 +1,10 @@
 # kicad-custom
 
 Gabriel's patched KiCad 10, based on upstream **10.0.8** (the version shows as
-`10.0.8-…-custom`). It installs beside upstream KiCad (the flatpak) and never
-touches upstream's settings. Boards and projects stay readable by stock
-KiCad 10 unless a custom feature that needs new file data is used.
+`10.0.8-…-custom`). It is the KiCad on this machine (it replaces the flatpak)
+and keeps its own settings, apart from any upstream KiCad. Boards and projects
+stay readable by stock KiCad 10 unless a custom feature that needs new file
+data is used.
 
 What's in it so far:
 
@@ -26,13 +27,18 @@ What's in it so far:
 | Cache | `~/.cache/kicad-custom/10.0` | `~/.cache/kicad/10.0` |
 | Desktop entries / app id | `org.kicad.kicad-custom*` | `org.kicad.kicad*` |
 
-- Libraries: the stock symbol/footprint/3D/template libraries of the flatpak
-  (`org.kicad.KiCad.Library.*`), passed in by the launcher.
+- Libraries: KiCad's official 10.0.8 symbol/footprint/3D/template libraries in
+  `~/opt/kicad-libraries/10.0`, put there by `scripts/install-libraries.sh`
+  (run by the install; copies the flatpak's while it is installed, else clones
+  KiCad's GitLab). The launcher passes them in as `KICAD10_*_DIR`; the legacy
+  kicad-rotgrid launcher uses the same folder.
 - First start copies the current native settings (`~/.config/kicad/10.0`,
   i.e. the old rotated-grid build's) into its own folder; with none, it takes
-  the flatpak's library tables. It never overwrites its own settings later.
-- KiCad files keep opening in whatever opened them before (the flatpak, or
-  kicad-rotgrid for `.kicad_pro`); kicad-custom is offered in "Open with".
+  the flatpak's library tables. It never overwrites its own settings later
+  (a kicad-cli run before the first start doesn't count as a start).
+- KiCad files (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`, gerbers) open in
+  kicad-custom; the install registers KiCad's file types for your user, so
+  they are recognised without the flatpak.
 - `KICAD_CONFIG_HOME`, `KICAD_DOCUMENTS_HOME`, `KICAD_CACHE_HOME` still
   override the folders, as upstream.
 
@@ -47,7 +53,11 @@ kicad-custom/scripts/build.sh --desktop-only           # redo desktop entries / 
 ```
 
 - Build deps: `build.sh` prints the `apt install` line if anything is missing.
-- The install refuses to run while kicad-custom is running from the prefix.
+- The install refuses, before building: while kicad-custom is running from
+  the prefix; into `~/opt/kicad-rotgrid`; from a build folder configured for
+  another build (`build.sh --check-only` runs just these checks).
+- `kicad-custom/scripts/install-libraries.sh` fetches the libraries on their
+  own (e.g. on a machine without the flatpak).
 - Plugins: run the KiCAD-Plugins repo's `install.sh` after the first start;
   it links them into `~/.local/share/kicad-custom/10.0/plugins` too.
 - Tests for the scripts: `kicad-custom/scripts/tests/test_*.sh`.
