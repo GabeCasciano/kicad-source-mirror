@@ -124,6 +124,9 @@ set( QA_PCBNEW_SRCS
     net_chains/test_net_chain_terminal_pad_assignment.cpp
     net_chains/test_update_pcb_legacy_fpid_dnp.cpp
 
+    xsignals/xsignals_test_board.cpp
+    xsignals/test_net_chain_builder.cpp
+
     drc/test_custom_rule_severities.cpp
     drc/test_drc_backdrill_postmachining.cpp
     drc/test_drc_courtyard_invalid.cpp

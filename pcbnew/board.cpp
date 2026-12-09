@@ -35,6 +35,8 @@
 #include <board_design_settings.h>
 #include <board_commit.h>
 #include <board.h>
+#include <xsignals/net_chain_builder.h>
+#include <xsignals/net_chains.h>
 #include <collectors.h>
 #include <component_classes/component_class_manager.h>
 #include <core/arraydim.h>
@@ -104,6 +106,7 @@ BOARD::BOARD() :
         m_embedFonts( false ),
         m_embeddedFilesDelegate( nullptr ),
         m_componentClassManager( std::make_unique<COMPONENT_CLASS_MANAGER>( this ) ),
+        m_netChains( std::make_unique<NET_CHAINS>() ),
         m_lengthDelayCalc( std::make_unique<LENGTH_DELAY_CALCULATION>( this ) )
 {
     // A too small value do not allow connecting 2 shapes (i.e. segments) not exactly connected
@@ -3086,7 +3089,30 @@ void BOARD::SynchronizeNetsAndNetClasses( bool aResetTrackAndViaSizes )
         bds.SetCustomDiffPairViaGap( defaultNetClass->GetDiffPairViaGap() );
     }
 
+    // kicad-custom xSignals: chains and their ends are derived from the nets and parts, so they
+    // are rebuilt on every synchronisation (load, BuildListOfNets, DRC init, Update PCB).
+    RebuildNetChains();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardNetSettingsChanged, *this );
+}
+
+
+void BOARD::RebuildNetChains()
+{
+    uint64_t   generation = m_netChains->Generation() + 1;
+    NET_CHAINS chains;
+
+    if( m_project )
+        chains = NET_CHAIN_BUILDER::Build( *this, m_project->GetProjectFile().m_XSignals );
+
+    bool touchNets = !chains.Empty() || !m_netChains->Empty();
+
+    *m_netChains = std::move( chains );
+    m_netChains->SetGeneration( generation );
+
+    // With no chains before or after (xSignals off), leave the nets alone.
+    if( touchNets )
+        m_netChains->ApplyTo( *this );
 }
 
 

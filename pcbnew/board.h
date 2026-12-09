@@ -51,6 +51,7 @@ class BOARD_DESIGN_SETTINGS;
 class BOARD_CONNECTED_ITEM;
 class BOARD_COMMIT;
 class COMPONENT_CLASS_MANAGER;
+class NET_CHAINS;
 class DRC_RTREE;
 class PCB_BASE_FRAME;
 class PCB_EDIT_FRAME;
@@ -1493,6 +1494,15 @@ public:
      */
     COMPONENT_CLASS_MANAGER& GetComponentClassManager() { return *m_componentClassManager; }
 
+    /**
+     * kicad-custom xSignals: the board's chains of nets through series parts.  Derived state,
+     * rebuilt from the project's xSignals setting (empty when it is off or there is no project).
+     */
+    const NET_CHAINS& GetNetChains() const { return *m_netChains; }
+
+    /// Rebuild the chains and write them into the nets (chain names and terminal pads).
+    void RebuildNetChains();
+
     PROJECT::ELEM ProjectElementType() override { return PROJECT::ELEM::BOARD; }
 
     /**
@@ -1776,6 +1786,7 @@ private:
     EMBEDDED_FILES*              m_embeddedFilesDelegate;
 
     std::unique_ptr<COMPONENT_CLASS_MANAGER>  m_componentClassManager;
+    std::unique_ptr<NET_CHAINS>               m_netChains;   ///< kicad-custom xSignals
     std::unique_ptr<LENGTH_DELAY_CALCULATION> m_lengthDelayCalc;
 };
 
