@@ -139,10 +139,25 @@ BOOST_AUTO_TEST_CASE( WindowTitles )
 {
     BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "board \u2014 PCB Editor" ) ),
                        wxS( "board \u2014 PCB Editor \u2014 KiCad Custom" ) );
-    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom 10.0" ) ),
-                       wxS( "proj \u2014 KiCad Custom 10.0" ) );
-    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
     BOOST_CHECK_EQUAL( BrandWindowTitle( wxEmptyString ), wxEmptyString );
+
+    // The project manager's own titles already end with the product name (and maybe the version)
+    const wxString version = GetMajorMinorVersion();
+
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom " ) + version ),
+                       wxS( "proj \u2014 KiCad Custom " ) + version );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom" ) ),
+                       wxS( "proj \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom " ) + version ), wxS( "KiCad Custom " ) + version );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
+
+    // A board or project whose name merely contains the product name still gets the suffix
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom demo \u2014 PCB Editor" ) ),
+                       wxS( "KiCad Custom demo \u2014 PCB Editor \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom demo" ) ),
+                       wxS( "KiCad Custom demo \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "my KiCad Custom \u2014 Schematic Editor" ) ),
+                       wxS( "my KiCad Custom \u2014 Schematic Editor \u2014 KiCad Custom" ) );
 }
 
 

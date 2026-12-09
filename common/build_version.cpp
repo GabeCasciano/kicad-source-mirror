@@ -122,11 +122,21 @@ wxString BrandAboutTitle( const wxString& aTitle )
 wxString BrandWindowTitle( const wxString& aTitle )
 {
     const wxString product = GetProductName();
+    const wxString suffix = wxT( " \u2014 " ) + product;
 
-    if( aTitle.IsEmpty() || aTitle.Contains( product ) )
+    if( aTitle.IsEmpty() )
         return aTitle;
 
-    return aTitle + wxT( " \u2014 " ) + product;
+    // Already branded: the title is the product name or ends with " — <product>", either maybe
+    // followed by the version (the project manager's own titles).  A board or project whose name
+    // merely contains the product name is not.
+    wxString base = aTitle;
+    base.EndsWith( wxS( " " ) + GetMajorMinorVersion(), &base );
+
+    if( base == product || base.EndsWith( suffix ) )
+        return aTitle;
+
+    return aTitle + suffix;
 }
 
 

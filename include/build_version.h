@@ -54,7 +54,9 @@ KICOMMON_API wxString BrandAboutTitle( const wxString& aTitle );
 
 /**
  * Put the product name on a window title: appends an em dash and the product name unless the
- * title is empty or already contains the product name.
+ * title is empty or already branded: it is the product name or ends with an em dash and the
+ * product name, maybe followed by the major.minor version.  A title that merely contains the
+ * product name (a board called "KiCad Custom demo") still gets the suffix.
  */
 KICOMMON_API wxString BrandWindowTitle( const wxString& aTitle );
 
