@@ -8,8 +8,12 @@
 #   build.sh --tests          also build and run the router/DRC/rotated-grid/identity tests
 #   build.sh --reconfigure    re-run cmake
 #   build.sh --desktop-only   only (re)register desktop entries, file types and the PATH link
-#   build.sh --check-only     only run the install safety checks (prefix, build folder, running)
+#   build.sh --check-only     only run the install safety checks (branch, prefix, build folder,
+#                             running)
+#   build.sh --force          install (or --desktop-only) from a checkout not on custom/10.0
 #
+# Installs come from custom/10.0 only: an install replaces the daily kicad-custom in the prefix
+# and points ~/.local/bin/kicad-custom at this checkout's launcher.
 # Overrides: KICAD_SRC (default: this checkout), KICAD_BUILD (default $KICAD_SRC/build),
 # KICAD_PREFIX (default ~/opt/kicad-custom), JOBS.
 set -euo pipefail
@@ -29,7 +33,8 @@ export CCACHE_BASEDIR
 export CCACHE_NOHASHDIR=1
 export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-80G}"
 
-INSTALL=1 TESTS=0 RECONF=0 TARGET="" DESKTOP_ONLY=0 CHECK_ONLY=0
+INSTALL_BRANCH=custom/10.0
+INSTALL=1 TESTS=0 RECONF=0 TARGET="" DESKTOP_ONLY=0 CHECK_ONLY=0 FORCE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-install) INSTALL=0 ;;
@@ -42,13 +47,31 @@ while [[ $# -gt 0 ]]; do
       TARGET="$2"; INSTALL=0; shift ;;
     --desktop-only) DESKTOP_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --force) FORCE=1 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
 # Refuse, before anything is built, to install where kicad-custom must not go.
+on_install_branch() {  # the checkout being installed and the one this script (and launcher) is in
+  local dirs=("$SRC") here_top dir branch
+  here_top="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE")"
+  [[ "$(readlink -m "$here_top")" != "$(readlink -m "$SRC")" ]] && dirs+=("$here_top")
+  for dir in "${dirs[@]}"; do
+    branch="$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null || echo "no branch (detached HEAD?)")"
+    [[ "$branch" == "$INSTALL_BRANCH" ]] && continue
+    if [[ $FORCE == 1 ]]; then
+      echo "warning: installing from $dir on $branch, not $INSTALL_BRANCH (--force)" >&2
+    else
+      echo "refusing: $dir is on $branch, not $INSTALL_BRANCH. An install replaces the daily" \
+           "kicad-custom in $PREFIX and points ~/.local/bin/kicad-custom at this checkout." \
+           "Install from the $INSTALL_BRANCH checkout, or pass --force to install from this one." >&2
+      return 1
+    fi
+  done
+}
 not_running() {
   if pgrep -f "^$PREFIX/bin/" >/dev/null; then
     echo "kicad-custom is running from $PREFIX; close it before installing over it." >&2
@@ -76,7 +99,7 @@ preflight() {
       return 1
     fi
   fi
-  if [[ $INSTALL == 1 ]]; then not_running; fi
+  if [[ $INSTALL == 1 ]]; then on_install_branch || return 1; not_running; fi
 }
 
 # Register kicad-custom as this user's KiCad (it replaces the flatpak): desktop entries that
@@ -153,6 +176,7 @@ if [[ $CHECK_ONLY == 1 ]]; then
 fi
 
 if [[ $DESKTOP_ONLY == 1 ]]; then
+  on_install_branch || exit 1
   desktop_install
   exit $?
 fi

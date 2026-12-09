@@ -79,9 +79,9 @@ XML
   update-desktop-database "$apps" 2>/dev/null
 
   # (run from a folder with a file in it: an icon lookup must not pick up the working folder's
-  # files)
+  # files; --force: this test runs on feature branches too)
   mkdir -p "$h/cwd" && touch "$h/cwd/decoy.png"
-  (cd "$h/cwd" && XDG_DATA_DIRS="$session" KICAD_PREFIX="$prefix" "$BUILD_SH" --desktop-only) \
+  (cd "$h/cwd" && XDG_DATA_DIRS="$session" KICAD_PREFIX="$prefix" "$BUILD_SH" --desktop-only --force) \
     >"$h/out.log" 2>&1
   rc=$?
   check "build.sh --desktop-only succeeds (exit $rc)" test "$rc" -eq 0
