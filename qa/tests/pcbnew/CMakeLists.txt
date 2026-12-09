@@ -124,6 +124,7 @@ set( QA_PCBNEW_SRCS
     net_chains/test_net_chain_bridging_delay.cpp
     net_chains/test_net_chain_partition.cpp
     net_chains/test_net_chain_terminal_pad_assignment.cpp
+    net_chains/test_net_chain_trunk_delay.cpp
     net_chains/test_update_pcb_legacy_fpid_dnp.cpp
 
     xsignals/xsignals_test_board.cpp
@@ -158,6 +159,7 @@ set( QA_PCBNEW_SRCS
     drc/test_drc_starved_thermal.cpp
     drc/test_drc_orientation.cpp
     drc/test_drc_lengths.cpp
+    drc/test_drc_chain_topology.cpp
     drc/test_drc_tuner_agreement.cpp
     drc/test_drc_length_item_order.cpp
     drc/test_drc_skew_arc.cpp
