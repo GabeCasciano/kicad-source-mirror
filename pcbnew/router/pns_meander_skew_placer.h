@@ -85,6 +85,10 @@ private:
     int           m_padToDieLengthN;
     int64_t       m_padToDieDelayP;
     int64_t       m_padToDieDelayN;
+
+    ///< kicad-custom xSignals: P and/or N is a chain the board built; each leg carries its own
+    ///< chain's extras (GetChainExtras) instead of the shared sibling aggregate.
+    bool          m_legChainExtras = false;
 };
 
 }

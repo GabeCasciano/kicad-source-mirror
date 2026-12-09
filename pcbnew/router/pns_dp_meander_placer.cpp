@@ -167,6 +167,21 @@ bool DP_MEANDER_PLACER::Start( const VECTOR2I& aP, ITEM* aStartItem )
 
     initChainExtras();
 
+    // kicad-custom xSignals: P and N in chains the board built (e.g. through AC caps): the pair
+    // carries the mean of what the two chains add.
+    {
+        long long int chainP = 0, chainN = 0, chainDelayP = 0, chainDelayN = 0;
+        const bool inChainP = Router()->GetInterface()->GetChainExtras( m_originPair.NetP(), chainP, chainDelayP );
+        const bool inChainN = Router()->GetInterface()->GetChainExtras( m_originPair.NetN(), chainN, chainDelayN );
+
+        if( inChainP || inChainN )
+        {
+            m_chainExtrasLength = ( chainP + chainN ) / 2;
+            m_chainExtrasDelay = ( chainDelayP + chainDelayN ) / 2;
+            m_chainExtrasValid = true;
+        }
+    }
+
     calculateTimeDomainTargets();
 
     return true;

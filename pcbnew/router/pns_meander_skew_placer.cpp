@@ -145,20 +145,38 @@ bool MEANDER_SKEW_PLACER::Start( const VECTOR2I& aP, ITEM* aStartItem )
     Router()->GetInterface()->GetSignalAggregate( m_originPair.NetP(), m_originPair.NetN(),
                                                   extraSignalLen, extraSignalDelay );
 
+    // kicad-custom xSignals: P and N may each be a chain (e.g. through AC caps); each leg then
+    // carries its own chain's extras, so the skew is P chain total − N chain total.
+    long long int extraP = extraSignalLen, extraN = extraSignalLen;
+    long long int extraDelayP = extraSignalDelay, extraDelayN = extraSignalDelay;
+    long long int chainP = 0, chainN = 0, chainDelayP = 0, chainDelayN = 0;
+    const bool    inChainP = Router()->GetInterface()->GetChainExtras( m_originPair.NetP(), chainP, chainDelayP );
+    const bool    inChainN = Router()->GetInterface()->GetChainExtras( m_originPair.NetN(), chainN, chainDelayN );
+
+    m_legChainExtras = inChainP || inChainN;
+
+    if( m_legChainExtras )
+    {
+        extraP = chainP;
+        extraN = chainN;
+        extraDelayP = chainDelayP;
+        extraDelayN = chainDelayN;
+    }
+
     if( pIsActive )
     {
-        m_coupledLength = lenN + extraSignalLen;
-        m_lastLength = lenP + extraSignalLen;
-        m_coupledDelay = delayN + extraSignalDelay;
-        m_lastDelay = delayP + extraSignalDelay;
+        m_coupledLength = lenN + extraN;
+        m_lastLength = lenP + extraP;
+        m_coupledDelay = delayN + extraDelayN;
+        m_lastDelay = delayP + extraDelayP;
         m_tunedPath = m_tunedPathP;
     }
     else
     {
-        m_coupledLength = lenP + extraSignalLen;
-        m_lastLength = lenN + extraSignalLen;
-        m_coupledDelay = delayP + extraSignalDelay;
-        m_lastDelay = delayN + extraSignalDelay;
+        m_coupledLength = lenP + extraP;
+        m_lastLength = lenN + extraN;
+        m_coupledDelay = delayP + extraDelayP;
+        m_lastDelay = delayN + extraDelayN;
         m_tunedPath = m_tunedPathN;
     }
 
@@ -168,6 +186,14 @@ bool MEANDER_SKEW_PLACER::Start( const VECTOR2I& aP, ITEM* aStartItem )
     m_hasBaseline = true;
 
     initChainExtras();
+
+    // kicad-custom: the meander absorbs what the active leg's own chain adds.
+    if( m_legChainExtras )
+    {
+        m_chainExtrasLength = pIsActive ? chainP : chainN;
+        m_chainExtrasDelay = pIsActive ? chainDelayP : chainDelayN;
+        m_chainExtrasValid = true;
+    }
 
     calculateTimeDomainTargets();
 
@@ -232,9 +258,23 @@ bool MEANDER_SKEW_PLACER::Move( const VECTOR2I& aP, ITEM* aEndItem )
     // over-corrects by exactly chainNarrowingOffset() whenever the diff pair belongs to a chain.
     const long long offset = chainNarrowingOffset();
 
-    return doMove( aP, aEndItem, m_coupledLength + m_settings.m_targetSkew.Opt() - offset,
-                   m_coupledLength + m_settings.m_targetSkew.Min() - offset,
-                   m_coupledLength + m_settings.m_targetSkew.Max() - offset );
+    // kicad-custom: doMove() measures the active line alone (it returns early, measuring
+    // nothing, when the end is the start).
+    const bool measures = m_currentStart != aP;
+
+    const bool moved = doMove( aP, aEndItem, m_coupledLength + m_settings.m_targetSkew.Opt() - offset,
+                               m_coupledLength + m_settings.m_targetSkew.Min() - offset,
+                               m_coupledLength + m_settings.m_targetSkew.Max() - offset );
+
+    // kicad-custom xSignals: add back what the active leg's chain adds, so the result stays the
+    // active chain total − the coupled chain total (as at Start() and in DRC).
+    if( measures && m_legChainExtras )
+    {
+        m_lastLength += offset;
+        m_lastDelay += m_chainExtrasDelay;
+    }
+
+    return moved;
 }
 
 

@@ -142,6 +142,16 @@ enum DRAG_MODE
                                      long long& aExtraLength, long long& aExtraDelay ) const = 0;
 
     virtual long long GetNetBoardLength( NET_HANDLE aNet ) const { return 0; }
+
+    /**
+     * kicad-custom xSignals: what @a aNet's chain adds to the net's own routed length (the
+     * other members on the trunk and the series parts), so that net + extras is the chain
+     * total.  False when the net is in no chain the board built.
+     */
+    virtual bool GetChainExtras( NET_HANDLE aNet, long long& aLength, long long& aDelay ) const
+    {
+        return false;
+    }
 };
 
 class ROUTER
