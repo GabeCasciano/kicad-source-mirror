@@ -1,0 +1,133 @@
+# Notes for agents working on kicad-custom
+
+Gabriel's patched KiCad 10, **kicad-custom**: this fork
+(`github.com/GabeCasciano/kicad-source-mirror`), based on upstream tag
+`10.0.8`. Everything fork-specific that isn't KiCad source — notes, plans,
+build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
+(upstream has its own root `AGENTS.md`; keep clear of it so rebases stay clean).
+
+## Branches and checkouts (gabe-deb-desk)
+
+- `rotgrid/10.0` — the rotated-grid build Gabriel is **running** from
+  `~/opt/kicad-rotgrid` (launcher `kicad-rotgrid`, still in the KiCAD-Plugins
+  repo's `kicad-build/`). Main checkout:
+  `~/Documents/Project/KiCAD-Mods/kicad-source-mirror` (build dir `build/`).
+  **Never install over `~/opt/kicad-rotgrid` or stop it.**
+- `custom/10.0` — integration branch (created when the rename merges).
+  Every feature branches from it as `feature/<name>` and merges back after
+  Gabriel's review.
+- One git worktree + build dir per feature:
+  `~/Documents/Project/KiCAD-Mods/worktrees/<name>` (build dir `build/`).
+  ccache is shared across worktrees (base dir `~/Documents/Project/KiCAD-Mods`).
+- Push straight to the fork (Gabriel's personal account).
+
+## Working rules (from Gabriel's feature spec, 2026-12-09)
+
+- One feature at a time, in roadmap order (`docs/roadmap.md`). Before coding:
+  search upstream KiCad (GitLab issues/MRs, master) for existing work and
+  report it; write a short plan; **wait for Gabriel's OK**.
+- Default behaviour must not change for existing designs (θ = 0, features off
+  → identical to upstream). File-format additions are versioned and
+  backward-compatible; boards without custom features open in KiCad 10.
+- QA tests (qa/ unit tests + test boards) per feature; run the PNS and DRC
+  suites before declaring done. Then summarise changes, limitations and a
+  manual test recipe, and stop.
+
+## Current status
+
+- Rename to kicad-custom: plan `docs/plans/2026-12-09-kicad-custom-rename.md`
+  (design `…-design.md`), branch `feature/kicad-custom`. Waiting for Gabriel to
+  approve the plan and pick how it's executed.
+
+## History: rotated grid (branch `rotgrid/10.0`)
+
+Plan (approved 2026-12-09): `docs/plans/2026-12-09-rotated-grid.md` (this folder). Whole
+PCB grid rotated by θ about the grid origin; cursor snaps to it; the router
+works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
+
+- Source: fork `github.com/GabeCasciano/kicad-source-mirror` (personal
+  account, created 2026-12-09), clone `~/src/kicad`, branch `rotgrid/10.0`
+  from tag `10.0.8`; `upstream` = KiCad's GitHub mirror.
+- Build/run (KiCAD-Plugins repo): `kicad-build/build.sh` (deps check, configure, build, install to
+  `~/opt/kicad-rotgrid`), `kicad-build/kicad-rotgrid` (launcher; flatpak
+  libraries via `KICAD10_*_DIR`), `kicad-build/kicad-rotgrid.desktop.in`.
+- Build deps installed on **gabe-deb-desk** (2026-12-09; `sudo` there works
+  without a password). Source on that machine: the sibling checkout
+  `~/Documents/Project/KiCAD-Mods/kicad-source-mirror` (build dir `build/`);
+  `build.sh` and the launcher find it automatically.
+- Progress log (newest last; keep it current so work can resume):
+  - 2026-12-09 02:30 — fork created; partial clone of `10.0`; branch
+    `rotgrid/10.0` at `10.0.8`; build/launcher scripts written. Waiting on
+    the apt install to build. Code phases start without compiling.
+  - 2026-12-09 02:47 — Phases 1–3 code written and pushed to the fork
+    (commits 9c1e785 … 9e18819; patch series exported to
+    `kicad-build/patches/`): grid angle state + `.kicad_pro` storage +
+    actions (Place menu: Grid Angle…, Align Grid to Footprint, Reset Grid
+    Angle); rotated grid drawing (OpenGL + Cairo) and snapping
+    (GAL::GetGridPoint, GRID_HELPER, AlignToSegment/Arc, arrow keys);
+    router frame (`pcbnew/router/pns_frame.*`, iface sync/commit/rules/
+    preview, router tool boundary). Tests added: project-file round trip,
+    rotated snapping, PNS::FRAME. **Nothing compiled yet.** A fresh-eyes
+    compile/logic review was dispatched; apply its findings first.
+  - 2026-12-09 03:09 — review done and applied (dbb0af5): the one compile
+    blocker (`std::unordered_map<VECTOR2I>` — KiCad deletes that hash; now
+    `std::map`), frame point-pairs kept across re-syncs, DRC conversions
+    don't remember points, angle input validated. `pns_frame.cpp` and
+    `test_pns_frame.cpp` pass `g++ -fsyntax-only -Wall` against the tree
+    (stub config/wx headers in the job tmp dir); everything else still
+    needs the real build. Diff-pair gateway tolerance added (521e108).
+    Known, accepted: every `.kicad_pro` saved by this build gains
+    `"rotated_grid": {"angle_deg": 0.0}`; undo of Align Grid to Footprint
+    restores the origin but not the angle; construction-line and
+    point-editor snapping still board-aligned; tuning patterns board-aligned;
+    router debug dumps from a rotated session won't replay.
+  - 2026-12-09 03:15 — point-editor quantization follows the rotated grid
+    (f751e76). **Verified with the stock flatpak KiCad 10.0.8**: a scratch
+    project with `"rotated_grid": {"angle_deg": 21.0}` opened in pcbnew and
+    saved via the API keeps the key (file rewritten, key intact) — the
+    per-board storage is safe for flatpak users/colleagues.
+  - 2026-12-09 03:14 — router integration test added (399257d):
+    `qa/tests/pcbnew/test_pns_rotated_routing.cpp` + board
+    `qa/data/pcbnew/rotated_grid/rotated_pads.kicad_pcb` (two pads on parts
+    rotated 21°, validated with kicad-cli): routes U1→U2 through the real
+    router in frames of 21/69/0° and checks angles + exact pad endpoints.
+  - 2026-12-09 03:27 — construction-line snapping follows the rotated grid
+    (f30c481). Second fresh review (dbb0af5..399257d): no compile errors;
+    traced the router's default path and confirmed the routing test's
+    expectations (21° → segments at 21° and −24°, all within 4e-5°). Its
+    fixes applied (0f33f25): test teardown order (iface must outlive
+    router) + StopRouting, pivot away from the pads, settings pinned;
+    point-editor single-axis re-snap; frame point-pair cap 200k.
+    Patches: 11 in `kicad-build/patches/`.
+  - 2026-12-09 06:25 — paused at Gabriel's request (he left at 06:30). Build
+    deps still not installed (needs his `sudo apt install …`, printed by
+    `kicad-build/build.sh`). Fork branch `rotgrid/10.0` at 0f33f25, clean.
+  - 2026-12-09 ~12:00 (gabe-deb-desk) — **first build: compiles cleanly**,
+    no source fixes needed. Fixed in `build.sh`: nng has no `.pc` file
+    (CMake config only); test filter now
+    `PNS*:PnsWalkaroundArcs:PnsRotatedFrame:PnsRotatedRouting` + qa_common
+    `GridHelperTest:ProjectFile`; mold's order-insensitive archive pulls broke
+    4 side targets → `link-fixups.cmake` links those with GNU ld. All 34
+    router/rotated tests + 31 grid/project-file tests pass. Installed to
+    `~/opt/kicad-rotgrid` (`kicad-cli version` → 10.0.8-…-rotgrid).
+    Gabriel asked to "move traces normally on the rotated grid": move tool's
+    45/90 snap lines + arrow-key axis lock now follow the grid (a3f8adf; the
+    old board-aligned axis lock also bent rotated arrow-key moves). Router drag
+    (D, click-drag, footprint drag) already went through the frame. Patches: 12.
+  - Next: Gabriel's manual GUI check (checklist in `kicad-build/README.md`),
+    then fix what he finds. Not covered by tests yet: drag in a rotated frame
+    (only routing is), Cairo grid drawing, diff pairs at odd angles.
+
+## Environment facts (gabe-deb-desk, checked 2026-12-09)
+
+- Debian trixie, 32 cores, Sway (Wayland; KiCad under XWayland). Launcher
+  menu is `bemenu-run` (lists executables on Sway's PATH, which includes
+  `~/.local/bin`).
+- Build deps installed; `sudo` works without a password. Linker: mold, with
+  four side targets linked by GNU ld (`link-fixups.cmake`).
+- Stock KiCad is the **10.0.8 flatpak** (`org.kicad.KiCad`, system install);
+  its libraries are under
+  `/var/lib/flatpak/runtime/org.kicad.KiCad.Library.*/x86_64/stable/active/files/`.
+- MIME defaults today: `.kicad_pcb` → flatpak pcbnew, `.kicad_sch` → flatpak
+  eeschema, `.kicad_pro` → `kicad-rotgrid.desktop` (since its install).
+- Full cold build ≈ 25 min; build dir ≈ 26 GB.
