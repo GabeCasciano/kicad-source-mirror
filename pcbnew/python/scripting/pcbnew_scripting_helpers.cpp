@@ -278,6 +278,9 @@ BOARD* LoadBoard( const wxString& aFileName, PCB_IO_MGR::PCB_FILE_T aFormat, boo
         // PCB_EDIT_FRAME::OpenProjectFiles; CLI and API consumers go through here.
         brd->SynchronizeComponentClasses( std::unordered_set<wxString>() );
 
+        // kicad-custom xSignals: "Only marked parts" reads component classes.
+        brd->RebuildNetChains();
+
         brd->UpdateUserUnits( brd, nullptr );
     }
 

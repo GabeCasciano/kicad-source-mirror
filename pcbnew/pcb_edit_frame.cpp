@@ -1651,6 +1651,9 @@ void PCB_EDIT_FRAME::ShowBoardSetupDialog( const wxString& aInitialPage, wxWindo
                                     wxICON_WARNING, WX_INFOBAR::MESSAGE_TYPE::GENERIC );
         }
 
+        // kicad-custom xSignals: "Only marked parts" reads component classes.
+        GetBoard()->RebuildNetChains();
+
         // We don't know if anything was modified, so err on the side of requiring a save
         OnModify();
 

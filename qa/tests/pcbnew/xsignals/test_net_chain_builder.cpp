@@ -30,6 +30,7 @@
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
+#include <pcb_track.h>
 #include <xsignals/net_chain_builder.h>
 
 
@@ -366,6 +367,235 @@ BOOST_AUTO_TEST_CASE( MalformedArrayIsNoBridge )
     BOOST_CHECK( NET_CHAIN_BUILDER::ArrayElements( *rn, &note ).empty() );
     BOOST_CHECK( note.Contains( wxS( "xSignal=array needs pads 1" ) ) );
     BOOST_CHECK( HasNoteContaining( m_board->GetNetChains().Notes(), wxS( "RN2: xSignal=array needs pads 1" ) ) );
+}
+
+
+// ---- Task 3: names, ends, P/N partners, staying current ----
+
+namespace
+{
+const PAD* PadOf( XSIGNALS_BOARD& aBoard, const wxString& aRef, const wxString& aNet )
+{
+    for( PAD* pad : aBoard.Fp( aRef )->Pads() )
+    {
+        if( pad->GetNetname() == aNet )
+            return pad;
+    }
+
+    BOOST_FAIL( "no pad on " << aNet << " in " << aRef );
+    return nullptr;
+}
+
+
+void AddL2( XSIGNALS_BOARD& aBoard )
+{
+    aBoard.AddSeriesLine( { wxS( "L2" ), wxS( "L2_B" ), wxS( "L2_C" ) }, 0, { 10, 31 }, 62 );
+}
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE( EndsAreTheTwoEndPads )
+{
+    AddL2( *this );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    const NET_CHAIN& chain = Chain( wxS( "L2" ) );
+    const PAD*       u1 = PadOf( *this, wxS( "U1" ), wxS( "L2" ) );
+    const PAD*       u2 = PadOf( *this, wxS( "U2" ), wxS( "L2_C" ) );
+
+    BOOST_CHECK( chain.terminalA == u1->m_Uuid );
+    BOOST_CHECK( chain.terminalB == u2->m_Uuid );
+
+    for( NETINFO_ITEM* net : chain.members )
+    {
+        BOOST_CHECK( net->GetTerminalPad( 0 ) == u1 );
+        BOOST_CHECK( net->GetTerminalPad( 1 ) == u2 );
+    }
+
+    // Members and bridges run from end A to end B.
+    BOOST_REQUIRE_EQUAL( chain.members.size(), 3u );
+    BOOST_CHECK_EQUAL( chain.members[0]->GetNetname(), wxS( "L2" ) );
+    BOOST_CHECK_EQUAL( chain.members[1]->GetNetname(), wxS( "L2_B" ) );
+    BOOST_CHECK_EQUAL( chain.members[2]->GetNetname(), wxS( "L2_C" ) );
+    BOOST_REQUIRE_EQUAL( chain.bridges.size(), 2u );
+    BOOST_CHECK_EQUAL( chain.bridges[0].footprint->GetReference(), wxS( "R1" ) );
+    BOOST_CHECK_EQUAL( chain.bridges[0].padA->GetNetname(), wxS( "L2" ) );
+    BOOST_CHECK_EQUAL( chain.bridges[1].footprint->GetReference(), wxS( "R2" ) );
+    BOOST_CHECK_EQUAL( chain.bridges[1].padA->GetNetname(), wxS( "L2_B" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ShuntPartPadIsNotAnEnd )
+{
+    AddL2( *this );
+    Part( wxS( "R9" ), { { 20, 3, wxS( "L2_B" ) }, { 21, 3, wxS( "+3V3" ) } } );
+    Part( wxS( "U5" ), { { 30, 10, wxS( "+3V3" ), wxS( "power_in" ) },
+                         { 31, 10, wxS( "GND" ), wxS( "power_in" ) },
+                         { 32, 10, wxS( "U5_X" ) } } );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    const NET_CHAIN& chain = Chain( wxS( "L2" ) );
+    BOOST_CHECK( chain.terminalA == PadOf( *this, wxS( "U1" ), wxS( "L2" ) )->m_Uuid );
+    BOOST_CHECK( chain.terminalB == PadOf( *this, wxS( "U2" ), wxS( "L2_C" ) )->m_Uuid );
+}
+
+
+BOOST_AUTO_TEST_CASE( ThreeEndPadsGiveNoEnds )
+{
+    AddL2( *this );
+    Part( wxS( "U3" ), { { 25, 3, wxS( "L2_B" ) },
+                         { 26, 3, wxS( "GND" ), wxS( "power_in" ) },
+                         { 27, 3, wxS( "U3_X" ) } } );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    const NET_CHAIN& chain = Chain( wxS( "L2" ) );
+    BOOST_CHECK( chain.terminalA == niluuid );
+    BOOST_CHECK( chain.terminalB == niluuid );
+    BOOST_CHECK( HasNoteContaining( chain.notes, wxS( "3 end pads" ) ) );
+    BOOST_CHECK( Net( wxS( "L2" ) )->GetTerminalPad( 0 ) == nullptr );
+}
+
+
+BOOST_AUTO_TEST_CASE( EndsFromSettings )
+{
+    AddL2( *this );
+    Part( wxS( "U3" ), { { 25, 3, wxS( "L2_B" ) },
+                         { 26, 3, wxS( "GND" ), wxS( "power_in" ) },
+                         { 27, 3, wxS( "U3_X" ) } } );
+    Settings().m_Terminals[wxS( "L2" )] = { wxS( "U1.1" ), wxS( "U3.1" ) };
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    const NET_CHAIN& chain = Chain( wxS( "L2" ) );
+    BOOST_CHECK( chain.terminalA == PadOf( *this, wxS( "U1" ), wxS( "L2" ) )->m_Uuid );
+    BOOST_CHECK( chain.terminalB == PadOf( *this, wxS( "U3" ), wxS( "L2_B" ) )->m_Uuid );
+
+    // An unknown pad falls back to the automatic rule, with a note.
+    Settings().m_Terminals[wxS( "L2" )] = { wxS( "U1.1" ), wxS( "U9.1" ) };
+    m_board->RebuildNetChains();
+    BOOST_CHECK( Chain( wxS( "L2" ) ).terminalA == niluuid );
+    BOOST_CHECK( HasNoteContaining( Chain( wxS( "L2" ) ).notes, wxS( "U9.1" ) ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( NamesFromUserNamedNets )
+{
+    AddSeriesLine( { wxS( "/BUS/DQ0" ), wxS( "/BUS/DQ0_R" ) }, 0, { 10 }, 30 );
+    AddSeriesLine( { wxS( "/A/CLK" ), wxS( "/A/CLK_R" ) }, 2, { 10 }, 30 );
+    AddSeriesLine( { wxS( "/B/CLK" ), wxS( "/B/CLK_R" ) }, 4, { 10 }, 30 );
+    AddSeriesLine( { wxS( "Net-(R1-Pad1)" ), wxS( "Net-(R1-Pad2)" ) }, 6, { 10 }, 30 );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    BOOST_CHECK( m_board->GetNetChains().Find( wxS( "DQ0" ) ) );
+    BOOST_CHECK( m_board->GetNetChains().Find( wxS( "/A/CLK" ) ) );
+    BOOST_CHECK( m_board->GetNetChains().Find( wxS( "/B/CLK" ) ) );
+    BOOST_CHECK( m_board->GetNetChains().Find( wxS( "Chain-Net-(R1-Pad1)" ) ) );
+    BOOST_CHECK_EQUAL( Net( wxS( "/BUS/DQ0_R" ) )->GetNetChain(), wxS( "DQ0" ) );
+
+    Settings().m_ChainNames[wxS( "/BUS/DQ0_R" )] = wxS( "BL0_DQ0" );
+    m_board->RebuildNetChains();
+    BOOST_CHECK( m_board->GetNetChains().Find( wxS( "BL0_DQ0" ) ) );
+    BOOST_CHECK( !m_board->GetNetChains().Find( wxS( "DQ0" ) ) );
+    BOOST_CHECK_EQUAL( Net( wxS( "/BUS/DQ0" ) )->GetNetChain(), wxS( "BL0_DQ0" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( CoupledChainsThroughAcCaps )
+{
+    AddSeriesLine( { wxS( "TX_P" ), wxS( "TX_AC_P" ) }, 0, { 10 }, 40, wxS( "C" ) );
+    AddSeriesLine( { wxS( "TX_N" ), wxS( "TX_AC_N" ) }, 1, { 12 }, 40.6, wxS( "C" ) );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    const NET_CHAIN& p = Chain( wxS( "TX_P" ) );
+    const NET_CHAIN& n = Chain( wxS( "TX_N" ) );
+    BOOST_REQUIRE( m_board->GetNetChains().Coupled( p ) );
+    BOOST_CHECK_EQUAL( m_board->GetNetChains().Coupled( p )->name, wxS( "TX_N" ) );
+    BOOST_REQUIRE( m_board->GetNetChains().Coupled( n ) );
+    BOOST_CHECK_EQUAL( m_board->GetNetChains().Coupled( n )->name, wxS( "TX_P" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ChainsSurviveBuildListOfNets )
+{
+    AddL2( *this );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    m_board->BuildListOfNets();
+
+    const PAD* u2 = PadOf( *this, wxS( "U2" ), wxS( "L2_C" ) );
+
+    for( const wxString& name : { wxS( "L2" ), wxS( "L2_B" ), wxS( "L2_C" ) } )
+    {
+        BOOST_CHECK_EQUAL( Net( name )->GetNetChain(), wxS( "L2" ) );
+        BOOST_CHECK( Net( name )->GetTerminalPad( 1 ) == u2 );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( RemovingAnEndFootprintRebuilds )
+{
+    AddL2( *this );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    FOOTPRINT* u2 = Fp( wxS( "U2" ) );
+    KIID       oldB = Chain( wxS( "L2" ) ).terminalB;
+    BOOST_REQUIRE( oldB != niluuid );
+
+    m_board->Remove( u2 );
+
+    std::vector<BOARD_ITEM*> added, removed = { u2 }, changed;
+    m_board->OnItemsCompositeUpdate( added, removed, changed );
+
+    for( NETINFO_ITEM* net : m_board->GetNetInfo() )
+    {
+        for( int ii = 0; ii < 2; ++ii )
+        {
+            if( PAD* pad = net->GetTerminalPad( ii ) )
+                BOOST_CHECK( pad->GetParentFootprint() != u2 );
+        }
+    }
+
+    BOOST_CHECK( Chain( wxS( "L2" ) ).terminalB != oldB );
+
+    delete u2;
+}
+
+
+BOOST_AUTO_TEST_CASE( TrackOnlyUpdateKeepsChains )
+{
+    AddL2( *this );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    uint64_t   generation = m_board->GetNetChains().Generation();
+    PCB_TRACK* track = Track( 0, 10, 5, 10, wxS( "L2" ) );
+
+    std::vector<BOARD_ITEM*> added, removed, changed = { track };
+    m_board->OnItemsCompositeUpdate( added, removed, changed );
+
+    BOOST_CHECK_EQUAL( m_board->GetNetChains().Generation(), generation );
+}
+
+
+BOOST_AUTO_TEST_CASE( RemovingAMemberNetDropsIt )
+{
+    AddL2( *this );
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    NETINFO_ITEM* mid = Net( wxS( "L2_B" ) );
+    int           code = mid->GetNetCode();
+    m_board->Remove( mid );
+
+    BOOST_CHECK( m_board->GetNetChains().ForNet( code ) == nullptr );
+
+    for( const NET_CHAIN& chain : m_board->GetNetChains().All() )
+    {
+        for( NETINFO_ITEM* net : chain.members )
+            BOOST_CHECK( net != mid );
+    }
+
+    delete mid;
+
+    m_board->DeleteAllFootprints();
+    BOOST_CHECK( m_board->GetNetChains().All().empty() );
 }
 
 

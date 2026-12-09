@@ -1507,6 +1507,11 @@ void BOARD::Remove( BOARD_ITEM* aBoardItem, REMOVE_MODE aRemoveMode )
         }
 
         m_NetInfo.RemoveNet( netItem );
+
+        // kicad-custom xSignals: never keep a chain that points at a removed net.
+        if( m_netChains->ForNet( netItem->GetNetCode() ) )
+            RebuildNetChains();
+
         break;
     }
 
@@ -1864,6 +1869,10 @@ void BOARD::DeleteAllFootprints()
 
     RemoveAll( { PCB_FOOTPRINT_T } );
 
+    // kicad-custom xSignals: chains point at pads; rebuild before they are deleted.
+    if( !m_netChains->Empty() )
+        RebuildNetChains();
+
     for( FOOTPRINT* footprint : footprints )
         delete footprint;
 }
@@ -1875,6 +1884,9 @@ void BOARD::DetachAllFootprints()
     std::copy( m_footprints.begin(), m_footprints.end(), std::back_inserter( footprints ) );
 
     RemoveAll( { PCB_FOOTPRINT_T } );
+
+    if( !m_netChains->Empty() )
+        RebuildNetChains();
 
     for( FOOTPRINT* footprint : footprints )
         footprint->SetParent( nullptr );
@@ -3674,6 +3686,25 @@ void BOARD::OnItemsChanged( std::vector<BOARD_ITEM*>& aItems )
 void BOARD::OnItemsCompositeUpdate( std::vector<BOARD_ITEM*>& aAddedItems, std::vector<BOARD_ITEM*>& aRemovedItems,
                                     std::vector<BOARD_ITEM*>& aChangedItems )
 {
+    // kicad-custom xSignals: parts, pads and zones decide which nets bridge and where chains
+    // end, so rebuild before anyone looks.  Track-only edits don't change chains.
+    auto touchesChains = []( const std::vector<BOARD_ITEM*>& aItems )
+    {
+        for( const BOARD_ITEM* item : aItems )
+        {
+            if( item && ( item->Type() == PCB_FOOTPRINT_T || item->Type() == PCB_PAD_T
+                          || item->Type() == PCB_ZONE_T ) )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    if( touchesChains( aAddedItems ) || touchesChains( aRemovedItems ) || touchesChains( aChangedItems ) )
+        RebuildNetChains();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardCompositeUpdate, *this, aAddedItems, aRemovedItems, aChangedItems );
 }
 
