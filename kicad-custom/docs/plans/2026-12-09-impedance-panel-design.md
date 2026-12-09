@@ -1,6 +1,6 @@
 # Feature 2: Impedance panel (stackup-driven impedance profiles) — design
 
-Status: draft for Gabriel's review (2026-12-09). Branch `feature/impedance-profiles`
+Status: approved by Gabriel 2026-12-09 (incl. field solver and fab allowances). Branch `feature/impedance-profiles`
 (worktree `worktrees/impedance`). Research: `docs/research/2026-12-09-feature-2-impedance.md`.
 
 ## Why
