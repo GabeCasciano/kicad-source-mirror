@@ -83,6 +83,8 @@ XML
         grep -qxF "Exec=$HOME/.local/bin/kicad-custom kicad %f" "$apps/org.kicad.kicad-custom.desktop"
   check "kicad-custom is on PATH via ~/.local/bin" \
         test "$(readlink -f "$HOME/.local/bin/kicad-custom")" = "$LAUNCHER"
+  check "plain 'kicad' on PATH starts kicad-custom too" \
+        test "$(readlink -f "$HOME/.local/bin/kicad")" = "$LAUNCHER"
 
   q() { XDG_DATA_DIRS="$session" xdg-mime query default "$1" 2>/dev/null; }
   check ".kicad_pro opens in kicad-custom, not kicad-rotgrid (got: $(q application/x-kicad-project))" \

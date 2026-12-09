@@ -77,6 +77,32 @@ check "a used kicad-custom settings folder keeps its own pcbnew.json" \
       grep -qF '{"mine":1}' "$h/.config/kicad-custom/10.0/pcbnew.json"
 rm -rf "$h"
 
+# (i) carrying over what the flatpak had: its library tables point into the sandbox
+#     (/app/extensions/Library/...), it has extra libraries (Plugin and Content Manager), and
+#     PCM packages under its data folder
+h=$(scratch)
+F="$h/.var/app/org.kicad.KiCad"
+mkdir -p "$h/.config/kicad/10.0" "$F/config/kicad/10.0" "$F/data/kicad/10.0/3rdparty/symbols/pkg"
+printf '(sym_lib_table\n  (version 7)\n  (lib (name "KiCad")(type "Table")(uri "/app/extensions/Library/template/sym-lib-table")(options "")(descr ""))\n  (lib (name "mine")(type "KiCad")(uri "${KIPRJMOD}/mine.kicad_sym")(options "")(descr ""))\n)\n' \
+  > "$h/.config/kicad/10.0/sym-lib-table"
+printf '(sym_lib_table\n  (version 7)\n  (lib (name "KiCad")(type "Table")(uri "/app/extensions/Library/template/sym-lib-table")(options "")(descr ""))\n  (lib (name "PCM_Generic")(type "KiCad")(uri "${KICAD10_3RD_PARTY}/symbols/pkg/Generic.kicad_sym")(options "")(descr "Added by Plugin and Content Manager"))\n)\n' \
+  > "$F/config/kicad/10.0/sym-lib-table"
+echo '{"packages":[]}' > "$F/config/kicad/10.0/installed_packages.json"
+echo '(kicad_symbol_lib)' > "$F/data/kicad/10.0/3rdparty/symbols/pkg/Generic.kicad_sym"
+run "$h" --dry-run >/dev/null 2>&1
+t="$h/.config/kicad-custom/10.0/sym-lib-table"
+check "stock libraries: the sandbox path becomes ~/opt/kicad-libraries/10.0/template/sym-lib-table" \
+      grep -qF "(uri \"$h/opt/kicad-libraries/10.0/template/sym-lib-table\")" "$t"
+check "  ... no /app/extensions paths left" bash -c '! grep -q "/app/extensions" "$1"' _ "$t"
+check "the flatpak's PCM library entry is merged in" grep -qF '(name "PCM_Generic")' "$t"
+check "  ... the native table's own entries are kept" grep -qF '(name "mine")' "$t"
+check "  ... and the stock 'KiCad' entry appears once" test "$(grep -c '(name "KiCad")' "$t")" -eq 1
+check "the flatpak's PCM packages are copied to kicad-custom's 3rdparty folder" \
+      test -f "$h/.local/share/kicad-custom/10.0/3rdparty/symbols/pkg/Generic.kicad_sym"
+check "the flatpak's installed_packages.json (PCM list) is copied" \
+      test -f "$h/.config/kicad-custom/10.0/installed_packages.json"
+rm -rf "$h"
+
 # (d) app selection and arguments
 h=$(scratch)
 out=$(run "$h" --dry-run pcbnew x.kicad_pcb 2>/dev/null)

@@ -41,23 +41,43 @@ lib FOOTPRINT Footprints footprints
 lib 3DMODEL Packages3D 3dmodels
 lib TEMPLATE Templates template
 
-# First start: take over the current native settings (the rotated-grid build's), or failing
-# that the flatpak's library tables. The import happens once (marker file); a settings folder
-# the GUI has already used (it has library tables) is never imported over. A kicad-custom
-# program run before the launcher (kicad-cli) only leaves defaults, so it doesn't count.
+# First start: take over the current native settings (the rotated-grid build's) and what the
+# flatpak KiCad had: its extra library-table entries and its Plugin and Content Manager
+# packages. Library tables that point into the flatpak's sandbox (/app/extensions/Library/...)
+# are pointed at ~/opt/kicad-libraries instead. The import happens once (marker file); a
+# settings folder the GUI has already used (it has library tables) is never imported over. A
+# kicad-custom program run before the launcher (kicad-cli) only leaves defaults, so it doesn't
+# count.
 cfg_root="${XDG_CONFIG_HOME:-$HOME/.config}"
 cfg="$cfg_root/kicad-custom/10.0"
 marker="$cfg/.kicad-custom-imported"
 native_cfg="$cfg_root/kicad/10.0"
 flat_cfg="$HOME/.var/app/org.kicad.KiCad/config/kicad/10.0"
+flat_data="$HOME/.var/app/org.kicad.KiCad/data/kicad/10.0"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/kicad-custom/10.0"
+merge_table() {  # merge_table <from> <into>: append <from>'s libraries that <into> lacks by name
+  local line name extra=()
+  while IFS= read -r line; do
+    name="$(sed -n 's/.*(lib (name "\([^"]*\)").*/\1/p' <<< "$line")"
+    if [[ -n "$name" ]] && ! grep -qF "(name \"$name\")" "$2"; then extra+=("$line"); fi
+  done < "$1"
+  [[ ${#extra[@]} -eq 0 ]] && return 0
+  { sed '$d' "$2"; printf '%s\n' "${extra[@]}"; tail -n1 "$2"; } > "$2.tmp" && mv "$2.tmp" "$2"
+}
 if [[ ! -e "$marker" ]] && ! compgen -G "$cfg/*-lib-table" >/dev/null; then
   mkdir -p "$cfg"
-  if [[ -d "$native_cfg" ]]; then
-    cp -a "$native_cfg/." "$cfg/"
-  else
-    for t in sym-lib-table fp-lib-table design-block-lib-table; do
-      if [[ -e "$flat_cfg/$t" ]]; then cp "$flat_cfg/$t" "$cfg/$t"; fi
-    done
+  if [[ -d "$native_cfg" ]]; then cp -a "$native_cfg/." "$cfg/"; fi
+  for t in sym-lib-table fp-lib-table design-block-lib-table; do
+    if [[ -e "$flat_cfg/$t" ]]; then
+      if [[ -e "$cfg/$t" ]]; then merge_table "$flat_cfg/$t" "$cfg/$t"; else cp "$flat_cfg/$t" "$cfg/$t"; fi
+    fi
+    if [[ -e "$cfg/$t" ]]; then sed -i "s|/app/extensions/Library/|$LIBRARIES/|g" "$cfg/$t"; fi
+  done
+  if [[ -e "$flat_cfg/installed_packages.json" && ! -e "$cfg/installed_packages.json" ]]; then
+    cp "$flat_cfg/installed_packages.json" "$cfg/"
+  fi
+  if [[ -d "$flat_data/3rdparty" ]] && ! compgen -G "$data_dir/3rdparty/*/*" >/dev/null; then
+    mkdir -p "$data_dir/3rdparty" && cp -a "$flat_data/3rdparty/." "$data_dir/3rdparty/"
   fi
   touch "$marker"
 fi

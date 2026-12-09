@@ -23,6 +23,11 @@ for spec in Symbols:symbols:Device.kicad_sym Footprints:footprints:Resistor_SMD.
   IFS=: read -r pkg sub item <<<"$spec"
   mkdir -p "$runtimes/org.kicad.KiCad.Library.$pkg/x86_64/stable/active/files/$sub/$item"
 done
+# the flatpak kept the stock library tables outside template/; a copy has none of them, so
+# pretend they were fetched already (the fetch itself is checked with --dry-run below)
+for t in sym-lib-table fp-lib-table; do
+  echo "($t)" > "$runtimes/org.kicad.KiCad.Library.Templates/x86_64/stable/active/files/template/$t"
+done
 
 libs
 check "copies from the flatpak's library packages (exit $rc)" test "$rc" -eq 0
@@ -39,6 +44,14 @@ libs
 check "a second run succeeds (exit $rc)" test "$rc" -eq 0
 check "  ... and leaves existing library folders alone" \
       bash -c 'test -e "$1/symbols/mine.kicad_sym" && test ! -e "$1/symbols/New.kicad_sym"' _ "$dest"
+
+check "an empty design-block-lib-table is written (the stock design-block library is empty)" \
+      grep -q "design_block_lib_table" "$dest/template/design-block-lib-table"
+rm "$dest/template/sym-lib-table"
+libs --dry-run
+check "a missing stock sym-lib-table would be fetched from kicad-symbols at the tag" \
+      grep -q "curl .*gitlab.com/kicad/libraries/kicad-symbols/-/raw/10.0.8/sym-lib-table" "$h/out"
+check "  ... an existing fp-lib-table is left alone" bash -c '! grep -q "fp-lib-table" "$1"' _ "$h/out"
 
 rm -rf "$runtimes" "$dest"
 libs --dry-run

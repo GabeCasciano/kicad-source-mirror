@@ -51,4 +51,20 @@ for spec in "Symbols         symbols     kicad-symbols" \
   fi
   run mv "$DEST/$sub.partial" "$DEST/$sub"
 done
+# The stock library tables, which the global tables' "KiCad" entry includes. A copy from the
+# flatpak has none (they lived outside template/ there): fetch them from the library repos.
+for spec in "sym-lib-table kicad-symbols" "fp-lib-table kicad-footprints"; do
+  read -r t repo <<< "$spec"
+  [[ -e "$DEST/template/$t" ]] && continue
+  echo "$t: fetching from $repo $TAG"
+  run mkdir -p "$DEST/template"
+  run curl -fsSL -o "$DEST/template/$t" "https://gitlab.com/kicad/libraries/$repo/-/raw/$TAG/$t"
+done
+if [[ ! -e "$DEST/template/design-block-lib-table" ]]; then
+  echo "design-block-lib-table: writing an empty one (KiCad's design-block library is empty)"
+  if [[ $DRY == 0 ]]; then
+    mkdir -p "$DEST/template"
+    printf '(design_block_lib_table\n  (version 7)\n)\n' > "$DEST/template/design-block-lib-table"
+  fi
+fi
 echo "KiCad libraries in $DEST"

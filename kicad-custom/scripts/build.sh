@@ -92,6 +92,12 @@ desktop_install() {
   fi
   mkdir -p "$apps" "$bindir" "$data/mime/packages" "$cfgdir"
   ln -sfn "$HERE/kicad-custom" "$launcher"
+  # plain `kicad` too: no other KiCad is installed (a real file of that name is left alone)
+  if [[ ! -e "$bindir/kicad" || -L "$bindir/kicad" ]]; then
+    ln -sfn "$HERE/kicad-custom" "$bindir/kicad"
+  else
+    echo "note: $bindir/kicad exists and isn't a link; left it alone" >&2
+  fi
 
   # file types (the flatpak was the only thing defining *.kicad_pcb, *.kicad_sch, ...)
   local mimes=( "$share/mime/packages"/org.kicad.kicad-custom-*.xml )
