@@ -35,7 +35,8 @@
 #if defined( __WXMAC__ ) || defined( __WXMSW__ )
 #define KICAD_PATH_STR wxT( "KiCad" )
 #else
-#define KICAD_PATH_STR  wxT( "kicad" )
+// kicad-custom: own data and cache folders on Linux (see KICAD_USER_DIR_NAME in CMakeLists.txt)
+#define KICAD_PATH_STR  wxT( KICAD_USER_DIR_NAME )
 #endif
 
 /**

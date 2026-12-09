@@ -53,6 +53,7 @@ set( QA_COMMON_SRCS
     test_wx_dataviewctrl.cpp
     test_embedded_file_compress.cpp
     test_env_paths.cpp
+    test_custom_build_identity.cpp
     test_expand_text_vars.cpp
     test_file_history.cpp
     test_filename_resolver.cpp

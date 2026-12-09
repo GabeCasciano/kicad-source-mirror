@@ -341,9 +341,21 @@ add_compile_definitions( $<$<CONFIG:Debug>:DEBUG> )
 # Add option to add user directories for linker, if any
 link_directories( ${LINK_DIRECTORIES_PATH} )
 
-set( KICAD_CONFIG_DIR "kicad" CACHE STRING "Location of user specific KiCad config files" )
+# kicad-custom: this fork installs beside upstream KiCad, so its user folders and the name it
+# shows carry their own identity.
+set( KICAD_CONFIG_DIR "kicad-custom" CACHE STRING "Location of user specific KiCad config files" )
 mark_as_advanced( KICAD_CONFIG_DIR )
 add_compile_definitions( KICAD_CONFIG_DIR=${KICAD_CONFIG_DIR} )
+
+set( KICAD_USER_DIR_NAME "kicad-custom" CACHE STRING
+     "Folder name for user data and cache (Linux), e.g. ~/.local/share/<name>" )
+mark_as_advanced( KICAD_USER_DIR_NAME )
+add_compile_definitions( KICAD_USER_DIR_NAME="${KICAD_USER_DIR_NAME}" )
+
+set( KICAD_PRODUCT_NAME "KiCad Custom" CACHE STRING
+     "Product name shown in the About dialog, window titles and desktop entries" )
+mark_as_advanced( KICAD_PRODUCT_NAME )
+add_compile_definitions( KICAD_PRODUCT_NAME="${KICAD_PRODUCT_NAME}" )
 
 # Set default data file path to CMAKE_INSTALL_PREFIX if it wasn't specified during the
 # CMake configuration.  The value of DEFAULT_INSTALL_PATH is expanded in config.h and

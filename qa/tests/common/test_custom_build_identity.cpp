@@ -1,0 +1,119 @@
+/*
+ * This program source code file is part of KiCad, a free EDA CAD application.
+ *
+ * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+/**
+ * kicad-custom: the build identifies as kicad-custom and keeps its settings, data and cache
+ * apart from upstream KiCad's, while keeping the upstream version number.
+ */
+
+#include <qa_utils/wx_utils/unit_test_utils.h>
+
+#include <build_version.h>
+#include <paths.h>
+
+#include <wx/utils.h>
+
+#include <map>
+
+
+namespace
+{
+/// Clears the path-override environment variables for one test and puts them back after.
+struct CLEAN_PATH_ENV
+{
+    CLEAN_PATH_ENV()
+    {
+        for( const wxString& name : { wxS( "KICAD_CONFIG_HOME" ), wxS( "KICAD_DOCUMENTS_HOME" ),
+                                      wxS( "KICAD_CACHE_HOME" ) } )
+        {
+            wxString value;
+
+            if( wxGetEnv( name, &value ) )
+                m_saved[name] = value;
+
+            wxUnsetEnv( name );
+        }
+    }
+
+    ~CLEAN_PATH_ENV()
+    {
+        for( const wxString& name : { wxS( "KICAD_CONFIG_HOME" ), wxS( "KICAD_DOCUMENTS_HOME" ),
+                                      wxS( "KICAD_CACHE_HOME" ) } )
+        {
+            if( auto it = m_saved.find( name ); it != m_saved.end() )
+                wxSetEnv( name, it->second );
+            else
+                wxUnsetEnv( name );
+        }
+    }
+
+    std::map<wxString, wxString> m_saved;
+};
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( CustomBuildIdentity, CLEAN_PATH_ENV )
+
+
+BOOST_AUTO_TEST_CASE( ConfigFolderIsKicadCustom )
+{
+    const wxString path = PATHS::CalculateUserSettingsPath( true, false );
+    BOOST_TEST_INFO( "settings path: " << path );
+    BOOST_CHECK( path.EndsWith( wxS( "/kicad-custom/" ) + GetMajorMinorVersion() ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( DataAndCacheFoldersAreKicadCustom )
+{
+    const wxString folder = wxS( "/kicad-custom/" ) + GetMajorMinorVersion();
+
+    BOOST_TEST_INFO( "plugins path: " << PATHS::GetUserPluginsPath() );
+    BOOST_CHECK( PATHS::GetUserPluginsPath().Contains( folder + wxS( "/" ) ) );
+
+    BOOST_TEST_INFO( "cache path: " << PATHS::GetUserCachePath() );
+    BOOST_CHECK( PATHS::GetUserCachePath().Contains( folder ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( EnvOverrideStillWins )
+{
+    wxSetEnv( wxS( "KICAD_CONFIG_HOME" ), wxS( "/tmp/kc-test" ) );
+
+    BOOST_CHECK_EQUAL( PATHS::CalculateUserSettingsPath( true, true ),
+                       wxS( "/tmp/kc-test/" ) + GetMajorMinorVersion() );
+}
+
+
+BOOST_AUTO_TEST_CASE( VersionKeepsUpstreamNumberWithCustomSuffix )
+{
+    BOOST_TEST_INFO( "build version: " << GetBuildVersion() );
+    BOOST_CHECK( GetBuildVersion().StartsWith( wxS( "10.0.8" ) ) );
+    BOOST_CHECK( GetBuildVersion().EndsWith( wxS( "-custom" ) ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( InstanceCheckerStaysShared )
+{
+    // Shared with upstream on purpose: both apps then refuse to open the same file at once.
+    BOOST_CHECK( PATHS::GetInstanceCheckerPath().Contains( wxS( "org.kicad.kicad" ) ) );
+    BOOST_CHECK( !PATHS::GetInstanceCheckerPath().Contains( wxS( "kicad-custom" ) ) );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
