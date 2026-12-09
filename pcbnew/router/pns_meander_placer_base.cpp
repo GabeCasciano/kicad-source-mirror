@@ -65,13 +65,14 @@ void MEANDER_PLACER_BASE::initChainExtras()
     long long extraLen = 0;
     long long extraDelay = 0;
 
+    // kicad-custom: only a net in a chain gets chain extras (and the narrowing offset); any other
+    // net tunes as in stock KiCad 10.
     if( Router()->GetInterface()->GetSignalAggregate( first, second, extraLen, extraDelay ) )
     {
         m_chainExtrasLength = extraLen;
         m_chainExtrasDelay = extraDelay;
+        m_chainExtrasValid = true;
     }
-
-    m_chainExtrasValid = true;
 }
 
 

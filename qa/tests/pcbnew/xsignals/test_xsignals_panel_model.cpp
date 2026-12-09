@@ -29,6 +29,7 @@
 
 #include <board.h>
 #include <netinfo.h>
+#include <xsignals/net_chain_totals.h>
 #include <xsignals/xsignals_panel_model.h>
 
 
@@ -169,6 +170,36 @@ BOOST_AUTO_TEST_CASE( ModeChangeRebuildsPreview )
     model.SetMode( XSIGNALS_MODE::OFF );
     BOOST_CHECK( model.Preview().All().empty() );
     BOOST_CHECK( m_xs.m_board->GetNetChains().Empty() );
+}
+
+
+// A total is shown only for a chain the board already has as previewed (its ends and bridges
+// are what the totals read); a changed chain shows its total after OK.
+BOOST_AUTO_TEST_CASE( TotalsOnlyForChainsTheBoardHas )
+{
+    {
+        XSIGNALS_PANEL_MODEL model( *m_xs.m_board, m_auto );   // the board is still Off
+        BOOST_REQUIRE( model.Preview().Find( wxS( "L2" ) ) );
+        BOOST_CHECK( !model.Totals( *model.Preview().Find( wxS( "L2" ) ) ) );
+    }
+
+    m_xs.SetMode( XSIGNALS_MODE::AUTO );
+
+    XSIGNALS_PANEL_MODEL model( *m_xs.m_board, m_xs.Settings() );
+    const NET_CHAIN*     l2 = model.Preview().Find( wxS( "L2" ) );
+    BOOST_REQUIRE( l2 );
+
+    std::optional<NET_CHAIN_TOTALS> totals = model.Totals( *l2 );
+    BOOST_REQUIRE( totals );
+    BOOST_CHECK_EQUAL( totals->length, ComputeNetChainTotals( *m_xs.m_board, m_xs.Chain( wxS( "L2" ) ) ).length );
+
+    wxString error;
+    BOOST_REQUIRE( model.SetEnds( wxS( "L2" ), wxS( "U1.1, R1.1" ), &error ) );
+    BOOST_CHECK( !model.Totals( *model.Preview().Find( wxS( "L2" ) ) ) );
+
+    BOOST_REQUIRE( model.SetEnds( wxS( "L2" ), wxS( "" ), &error ) );
+    BOOST_REQUIRE( model.Rename( wxS( "L2" ), wxS( "LANE0" ), &error ) );
+    BOOST_CHECK( !model.Totals( *model.Preview().Find( wxS( "LANE0" ) ) ) );
 }
 
 

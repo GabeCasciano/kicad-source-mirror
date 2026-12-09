@@ -20,6 +20,8 @@
 #include <xsignals/net_chain_builder.h>
 
 #include <algorithm>
+#include <deque>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
@@ -191,6 +193,92 @@ struct BRIDGE_CANDIDATE
     const PAD*       padB;
     int64_t          length;
 };
+
+
+/**
+ * Candidates that would put a differential pair's P and N into one chain: a termination network
+ * (split, RC, or a resistor after the AC caps).  Each net reachable from both legs through
+ * candidate parts takes the side of the leg it is nearer to (in parts); a part between the two
+ * sides, or touching a net equally near both, is refused.  Returns the refused candidates' indices.
+ */
+std::set<size_t> crossPairCandidates( BOARD& aBoard, const std::vector<BRIDGE_CANDIDATE>& aCandidates )
+{
+    std::map<int, std::vector<std::pair<int, size_t>>> adjacent;   // net → (net, candidate)
+
+    for( size_t ii = 0; ii < aCandidates.size(); ++ii )
+    {
+        int a = aCandidates[ii].padA->GetNetCode();
+        int b = aCandidates[ii].padB->GetNetCode();
+        adjacent[a].emplace_back( b, ii );
+        adjacent[b].emplace_back( a, ii );
+    }
+
+    auto distances = [&]( int aFrom )
+    {
+        std::map<int, int> dist{ { aFrom, 0 } };
+        std::deque<int>    queue{ aFrom };
+
+        while( !queue.empty() )
+        {
+            int net = queue.front();
+            queue.pop_front();
+
+            for( const auto& [next, unused] : adjacent[net] )
+            {
+                if( dist.emplace( next, dist[net] + 1 ).second )
+                    queue.push_back( next );
+            }
+        }
+
+        return dist;
+    };
+
+    std::set<size_t>                refused;
+    std::set<std::pair<int, int>>   pairs;
+
+    for( const auto& [code, unused] : adjacent )
+    {
+        NETINFO_ITEM* net = aBoard.FindNet( code );
+        NETINFO_ITEM* coupled = net ? aBoard.DpCoupledNet( net ) : nullptr;
+
+        if( coupled && adjacent.count( coupled->GetNetCode() ) )
+            pairs.emplace( std::min( code, coupled->GetNetCode() ), std::max( code, coupled->GetNetCode() ) );
+    }
+
+    for( const auto& [p, n] : pairs )
+    {
+        std::map<int, int> fromP = distances( p );
+        std::map<int, int> fromN = distances( n );
+
+        if( !fromP.count( n ) )
+            continue;   // no path from P to N through candidate parts
+
+        // −1: P side, +1: N side, 0: as near to both.
+        auto side = [&]( int aNet )
+        {
+            int dp = fromP.count( aNet ) ? fromP[aNet] : std::numeric_limits<int>::max();
+            int dn = fromN.count( aNet ) ? fromN[aNet] : std::numeric_limits<int>::max();
+            return dp < dn ? -1 : ( dn < dp ? 1 : 0 );
+        };
+
+        for( size_t ii = 0; ii < aCandidates.size(); ++ii )
+        {
+            int a = aCandidates[ii].padA->GetNetCode();
+            int b = aCandidates[ii].padB->GetNetCode();
+
+            if( !fromP.count( a ) )
+                continue;   // not in this pair's component
+
+            int sa = side( a );
+            int sb = side( b );
+
+            if( sa == 0 || sb == 0 || sa != sb )
+                refused.insert( ii );
+        }
+    }
+
+    return refused;
+}
 
 
 int findRoot( std::map<int, int>& aParent, int aNet )
@@ -763,11 +851,26 @@ NET_CHAINS NET_CHAIN_BUILDER::Build( BOARD& aBoard, const XSIGNALS_SETTINGS& aSe
             addCandidate( fp, a, b );
     }
 
+    // A termination network across a differential pair never joins P with N.
+    std::set<size_t> crossing = crossPairCandidates( aBoard, candidates );
+
+    for( size_t ii : crossing )
+    {
+        partNotes.emplace_back( candidates[ii].footprint,
+                                wxString::Format( _( "%s joins the two legs of a differential pair "
+                                                     "(termination); not a series part." ),
+                                                  candidates[ii].footprint->GetReference() ) );
+    }
+
     // Several parts across one net pair: the shortest is the bridge, the rest are parallel.
     std::map<std::pair<int, int>, std::vector<const BRIDGE_CANDIDATE*>> byPair;
 
-    for( const BRIDGE_CANDIDATE& cand : candidates )
+    for( size_t ci = 0; ci < candidates.size(); ++ci )
     {
+        if( crossing.count( ci ) )
+            continue;
+
+        const BRIDGE_CANDIDATE& cand = candidates[ci];
         int a = cand.padA->GetNetCode();
         int b = cand.padB->GetNetCode();
         byPair[{ std::min( a, b ), std::max( a, b ) }].push_back( &cand );

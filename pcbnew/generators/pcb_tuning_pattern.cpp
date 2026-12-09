@@ -233,6 +233,11 @@ void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     int totalLines = totalHeaderLines + valueLines;
     VECTOR2I size( glyphWidth * 38 + margin.x * 2,
                    headerDims.GlyphSize.y * totalLines + textDims.GlyphSize.y * valueLines );
+
+    // kicad-custom xSignals: a net in no chain gets stock KiCad 10's box.
+    if( !m_chainLayout )
+        size = VECTOR2I( glyphWidth * 25 + margin.x * 2, headerDims.GlyphSize.y + textDims.GlyphSize.y );
+
     VECTOR2I offset( margin.x * 2, -( size.y + margin.y * 2 ) );
 
     if( drawingDropShadows )
@@ -283,6 +288,36 @@ void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     textAttrs.m_StrokeWidth = headerDims.StrokeWidth;
 
     VECTOR2I textPos = GetPosition() + offset;
+
+    if( !m_chainLayout )
+    {
+        font->Draw( gal, m_currentLabel, textPos, textAttrs, KIFONT::METRICS::Default() );
+
+        textPos.x += glyphWidth * 11 + margin.x;
+        font->Draw( gal, _( "min" ), textPos, textAttrs, fontMetrics );
+
+        textPos.x += glyphWidth * 7 + margin.x;
+        font->Draw( gal, _( "max" ), textPos, textAttrs, fontMetrics );
+
+        textAttrs.m_Size = textDims.GlyphSize;
+        textAttrs.m_StrokeWidth = textDims.StrokeWidth;
+
+        textPos = GetPosition() + offset;
+        textPos.y += KiROUND( headerDims.LinePitch * 1.3 );
+        gal->SetStrokeColor( m_current < m_min || m_current > m_max ? red : green );
+        font->Draw( gal, m_currentText, textPos, textAttrs, KIFONT::METRICS::Default() );
+
+        textPos.x += glyphWidth * 11 + margin.x;
+        gal->SetStrokeColor( m_current < m_min ? red : green );
+        font->Draw( gal, m_minText, textPos, textAttrs, fontMetrics );
+
+        textPos.x += glyphWidth * 7 + margin.x;
+        gal->SetStrokeColor( m_current > m_max ? red : green );
+        font->Draw( gal, m_maxText, textPos, textAttrs, fontMetrics );
+
+        gal->Restore();
+        return;
+    }
 
     if( scopeLines )
     {
@@ -2262,6 +2297,67 @@ std::vector<EDA_ITEM*> PCB_TUNING_PATTERN::GetPreviewItems( GENERATOR_TOOL* aToo
                 scopeLine = netName;
         }
         statusItem->SetScopeLine( scopeLine );
+
+        // kicad-custom xSignals: a net in no chain keeps stock KiCad 10's status box (target from
+        // the tuning settings, coloured in/out of range).
+        if( netChainName.IsEmpty() )
+        {
+            if( m_tuningMode == DIFF_PAIR_SKEW )
+            {
+                if( m_settings.m_isTimeDomain )
+                    statusItem->SetMinMax( m_settings.m_targetSkewDelay.Min(), m_settings.m_targetSkewDelay.Max() );
+                else
+                    statusItem->SetMinMax( m_settings.m_targetSkew.Min(), m_settings.m_targetSkew.Max() );
+            }
+            else
+            {
+                if( m_settings.m_isTimeDomain )
+                {
+                    if( m_settings.m_targetLengthDelay.Opt() == PNS::MEANDER_SETTINGS::DELAY_UNCONSTRAINED )
+                    {
+                        statusItem->ClearMinMax();
+                    }
+                    else
+                    {
+                        statusItem->SetMinMax( static_cast<double>( m_settings.m_targetLengthDelay.Min() ),
+                                               static_cast<double>( m_settings.m_targetLengthDelay.Max() ) );
+                    }
+                }
+                else
+                {
+                    if( m_settings.m_targetLength.Opt() == PNS::MEANDER_SETTINGS::LENGTH_UNCONSTRAINED )
+                    {
+                        statusItem->ClearMinMax();
+                    }
+                    else
+                    {
+                        statusItem->SetMinMax( static_cast<double>( m_settings.m_targetLength.Min() ),
+                                               static_cast<double>( m_settings.m_targetLength.Max() ) );
+                    }
+                }
+            }
+
+            if( m_tuningMode == DIFF_PAIR_SKEW )
+            {
+                if( m_settings.m_isTimeDomain )
+                    statusItem->SetCurrent( static_cast<double>( placer->TuningDelayResult() ), _( "current skew" ) );
+                else
+                    statusItem->SetCurrent( static_cast<double>( placer->TuningLengthResult() ), _( "current skew" ) );
+            }
+            else
+            {
+                if( m_settings.m_isTimeDomain )
+                    statusItem->SetCurrent( static_cast<double>( placer->TuningDelayResult() ), _( "current delay" ) );
+                else
+                    statusItem->SetCurrent( static_cast<double>( placer->TuningLengthResult() ), _( "current length" ) );
+            }
+
+            statusItem->SetPosition( aFrame->GetToolManager()->GetMousePosition() );
+            previewItems.push_back( statusItem );
+            return previewItems;
+        }
+
+        statusItem->SetChainLayout( true );
 
         if( m_tuningMode == DIFF_PAIR_SKEW )
         {

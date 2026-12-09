@@ -3232,10 +3232,17 @@ bool PNS_KICAD_IFACE_BASE::GetSignalAggregate( PNS::NET_HANDLE aNetP, PNS::NET_H
     return true;
 }
 
-bool PNS_KICAD_IFACE_BASE::GetChainExtras( PNS::NET_HANDLE aNet, long long& aLength, long long& aDelay ) const
+bool PNS_KICAD_IFACE_BASE::GetChainExtras( PNS::NET_HANDLE aNet, long long& aLength, long long& aDelay,
+                                           long long* aBridgeLength, long long* aBridgeDelay ) const
 {
     aLength = 0;
     aDelay = 0;
+
+    if( aBridgeLength )
+        *aBridgeLength = 0;
+
+    if( aBridgeDelay )
+        *aBridgeDelay = 0;
 
     if( !m_board || !aNet )
         return false;
@@ -3252,6 +3259,13 @@ bool PNS_KICAD_IFACE_BASE::GetChainExtras( PNS::NET_HANDLE aNet, long long& aLen
 
     aLength = totals.length - ownLength;
     aDelay = totals.delay - ownDelay;
+
+    if( aBridgeLength )
+        *aBridgeLength = totals.bridgeLength;
+
+    if( aBridgeDelay )
+        *aBridgeDelay = totals.bridgeDelay;
+
     return true;
 }
 

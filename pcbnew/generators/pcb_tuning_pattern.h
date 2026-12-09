@@ -102,11 +102,15 @@ protected:
     wxString        m_netValue;
     wxString        m_chainValue;
     bool            m_hasSignalValue = false;
+    bool            m_chainLayout = false;       ///< kicad-custom xSignals
     bool            m_hasRemaining = false;      ///< kicad-custom xSignals
     bool            m_remainingInside = false;
     wxString        m_remainingText;
 public:
     void SetScopeLine( const wxString& aLine ) { m_scopeLine = aLine; }
+
+    /// kicad-custom xSignals: the net/chain layout; without it the box is stock KiCad 10's.
+    void SetChainLayout( bool aChainLayout ) { m_chainLayout = aChainLayout; }
     void SetNetAndSignalValues( const wxString& aNetVal, const wxString& aSignalVal, bool aHasSignal )
     {
         m_netValue = aNetVal;

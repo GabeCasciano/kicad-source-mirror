@@ -20,9 +20,12 @@
 #ifndef PCBNEW_XSIGNALS_PANEL_MODEL_H
 #define PCBNEW_XSIGNALS_PANEL_MODEL_H
 
+#include <optional>
+
 #include <wx/string.h>
 
 #include <project/xsignals_settings.h>
+#include <xsignals/net_chain_totals.h>
 #include <xsignals/net_chains.h>
 
 class BOARD;
@@ -54,6 +57,13 @@ public:
     bool SetEnds( const wxString& aChain, const wxString& aText, wxString* aError );
 
     const XSIGNALS_SETTINGS& Settings() const { return m_settings; }
+
+    /**
+     * The total DRC will give @a aChain (a preview chain), or nullopt while the board's chain
+     * differs from it (other name, members, ends or bridges): the totals read the board's chains,
+     * so a changed chain's total is known after OK.
+     */
+    std::optional<NET_CHAIN_TOTALS> Totals( const NET_CHAIN& aChain ) const;
 
 private:
     void rebuild();

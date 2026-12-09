@@ -34,6 +34,7 @@
 #include <board.h>
 #include <board_design_settings.h>
 #include <drc/drc_engine.h>
+#include <drc/drc_item.h>
 #include <netinfo.h>
 #include <pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.h>
 #include <project.h>
@@ -124,6 +125,26 @@ BOOST_AUTO_TEST_CASE( ExistingBoardsHaveNoChains )
     xsignals.m_Mode = XSIGNALS_MODE::OFF;
 
     board->SetProject( nullptr );
+}
+
+
+// The one DRC item the port adds keeps .kicad_pro unchanged while its severity is the default.
+BOOST_AUTO_TEST_CASE( OffProjectWritesNoNewSeverityKey )
+{
+    XSIGNALS_BOARD          xs;
+    BOARD_DESIGN_SETTINGS& bds = xs.m_board->GetDesignSettings();
+
+    bds.Store();
+    std::optional<nlohmann::json> severities = bds.GetJson( "rule_severities" );
+    BOOST_REQUIRE( severities );
+    BOOST_CHECK( severities->contains( "length_out_of_range" ) );
+    BOOST_CHECK( !severities->contains( "net_chain_stub_length" ) );
+
+    bds.m_DRCSeverities[DRCE_NET_CHAIN_STUB_TOO_LONG] = RPT_SEVERITY_WARNING;
+    bds.Store();
+    severities = bds.GetJson( "rule_severities" );
+    BOOST_REQUIRE( severities );
+    BOOST_CHECK( severities->contains( "net_chain_stub_length" ) );
 }
 
 

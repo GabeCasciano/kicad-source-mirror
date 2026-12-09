@@ -146,9 +146,11 @@ enum DRAG_MODE
     /**
      * kicad-custom xSignals: what @a aNet's chain adds to the net's own routed length (the
      * other members on the trunk and the series parts), so that net + extras is the chain
-     * total.  False when the net is in no chain the board built.
+     * total.  False when the net is in no chain the board built.  @a aBridgeLength and
+     * @a aBridgeDelay, if given, receive the series parts' share of the extras.
      */
-    virtual bool GetChainExtras( NET_HANDLE aNet, long long& aLength, long long& aDelay ) const
+    virtual bool GetChainExtras( NET_HANDLE aNet, long long& aLength, long long& aDelay,
+                                 long long* aBridgeLength = nullptr, long long* aBridgeDelay = nullptr ) const
     {
         return false;
     }

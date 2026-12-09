@@ -168,16 +168,20 @@ bool DP_MEANDER_PLACER::Start( const VECTOR2I& aP, ITEM* aStartItem )
     initChainExtras();
 
     // kicad-custom xSignals: P and N in chains the board built (e.g. through AC caps): the pair
-    // carries the mean of what the two chains add.
+    // carries the mean of what the two chains' other members add.  The series parts are left
+    // out: the tuning pattern already took them off the chain target (as for the single track).
     {
         long long int chainP = 0, chainN = 0, chainDelayP = 0, chainDelayN = 0;
-        const bool inChainP = Router()->GetInterface()->GetChainExtras( m_originPair.NetP(), chainP, chainDelayP );
-        const bool inChainN = Router()->GetInterface()->GetChainExtras( m_originPair.NetN(), chainN, chainDelayN );
+        long long int bridgeP = 0, bridgeN = 0, bridgeDelayP = 0, bridgeDelayN = 0;
+        const bool    inChainP = Router()->GetInterface()->GetChainExtras( m_originPair.NetP(), chainP, chainDelayP,
+                                                                           &bridgeP, &bridgeDelayP );
+        const bool    inChainN = Router()->GetInterface()->GetChainExtras( m_originPair.NetN(), chainN, chainDelayN,
+                                                                           &bridgeN, &bridgeDelayN );
 
         if( inChainP || inChainN )
         {
-            m_chainExtrasLength = ( chainP + chainN ) / 2;
-            m_chainExtrasDelay = ( chainDelayP + chainDelayN ) / 2;
+            m_chainExtrasLength = ( ( chainP - bridgeP ) + ( chainN - bridgeN ) ) / 2;
+            m_chainExtrasDelay = ( ( chainDelayP - bridgeDelayP ) + ( chainDelayN - bridgeDelayN ) ) / 2;
             m_chainExtrasValid = true;
         }
     }

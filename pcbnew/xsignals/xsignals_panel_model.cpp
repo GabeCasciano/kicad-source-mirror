@@ -165,6 +165,31 @@ bool XSIGNALS_PANEL_MODEL::SetEnds( const wxString& aChain, const wxString& aTex
 }
 
 
+std::optional<NET_CHAIN_TOTALS> XSIGNALS_PANEL_MODEL::Totals( const NET_CHAIN& aChain ) const
+{
+    // The totals read the board's chains (ends on the nets, bridges by chain name), so only a
+    // chain the board already has as previewed gets one.
+    const NET_CHAIN* built = m_board.GetNetChains().Find( aChain.name );
+
+    if( !built || built->members != aChain.members || built->terminalA != aChain.terminalA
+        || built->terminalB != aChain.terminalB || built->bridges.size() != aChain.bridges.size() )
+    {
+        return std::nullopt;
+    }
+
+    for( size_t ii = 0; ii < aChain.bridges.size(); ++ii )
+    {
+        const NET_CHAIN_BRIDGE& a = built->bridges[ii];
+        const NET_CHAIN_BRIDGE& b = aChain.bridges[ii];
+
+        if( a.footprint != b.footprint || a.padA != b.padA || a.padB != b.padB )
+            return std::nullopt;
+    }
+
+    return ComputeNetChainTotals( m_board, *built );
+}
+
+
 void XSIGNALS_PANEL_MODEL::rebuild()
 {
     m_preview = NET_CHAIN_BUILDER::Build( m_board, m_settings );

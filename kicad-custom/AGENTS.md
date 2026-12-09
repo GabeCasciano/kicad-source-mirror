@@ -188,7 +188,14 @@ chain's tuner extras are approximate (trunk total minus the tuned net); an
 in-pad wiggle of several segments isn't straightened on the trunk; chains
 tagged by hand (upstream's net attribute) are plain nets to `net_chain_skew`;
 stock v11 ignores the fork's chains (it reads its own); the new rule tokens
-are a rules error in stock 10 (the board itself opens fine).
+are a rules error in stock 10 (the board itself opens fine). A termination
+network across a P/N pair (split, RC, or a resistor after the AC caps) is
+never a bridge (each net goes to the leg it is nearer to; parts between the
+sides are refused with a note). The Board Setup page shows a chain's Total
+only once the board has that chain as previewed ("after OK" otherwise). With
+xSignals Off the tuning HUD is stock KiCad 10's; the inspector's "Group by
+Net Chain" item, its CSV export columns and `.kicad_prl`'s
+`group_by_net_chain` are the remaining Off-mode differences.
 
 Manual test recipe (fresh scratch config; `build/` binaries, run from build dir):
 1. Open `qa/data/pcbnew/xsignals/byte_lane.kicad_pro`. Board Setup ▸ xSignals:
@@ -202,7 +209,8 @@ Manual test recipe (fresh scratch config; `build/` binaries, run from build dir)
    39.8/40.2, Remaining +0.800 mm, turning green once inside the window.
 4. Net inspector: Chain columns, Group by net chain. Right-click a DQ track ▸
    Net Chains ▸ Highlight Net Chain, and ▸ Select ▸ Select All Tracks in Net
-   Chain. On a board without chains neither entry nor the columns show.
+   Chain. On a board without chains the Net Chains submenu and the chain
+   columns don't show (Select ▸ Select All Tracks in Net Chain still does).
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 

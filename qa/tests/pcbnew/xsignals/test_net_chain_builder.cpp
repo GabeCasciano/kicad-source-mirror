@@ -27,11 +27,14 @@
 
 #include <algorithm>
 
+#include <board_commit.h>
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
 #include <pcb_track.h>
 #include <xsignals/net_chain_builder.h>
+#include <pcbnew_utils/board_test_utils.h>
+#include <tool/tool_manager.h>
 
 
 namespace
@@ -199,6 +202,64 @@ BOOST_AUTO_TEST_CASE( DiffPairTerminationNeverJoins )
     BOOST_CHECK( MemberNames( *n ) == std::vector<wxString>( { wxS( "TX_AC_N" ), wxS( "TX_N" ) } ) );
     BOOST_CHECK( BridgeRefs( *p ) == std::vector<wxString>( { wxS( "C1" ) } ) );
     BOOST_CHECK( BridgeRefs( *n ) == std::vector<wxString>( { wxS( "C2" ) } ) );
+}
+
+
+// Review focus 1, beyond a part straight across P and N: termination networks whose parts each
+// sit between one leg and a middle net never join P with N.
+BOOST_AUTO_TEST_CASE( SplitTerminationNeverJoinsPN )
+{
+    // RX_P −R1− CT −R2− RX_N, CT −C3− GND (blocked: GND is a power net).
+    AddSeriesLine( { wxS( "RX_P" ) }, 0, {}, 40 );
+    AddSeriesLine( { wxS( "RX_N" ) }, 1, {}, 40 );
+    Part( wxS( "R1" ), { { 38, 0, wxS( "RX_P" ) }, { 38, 3, wxS( "CT" ) } } );
+    Part( wxS( "R2" ), { { 39, 1, wxS( "RX_N" ) }, { 39, 3, wxS( "CT" ) } } );
+    Part( wxS( "C3" ), { { 40, 3, wxS( "CT" ) }, { 41, 3, wxS( "GND" ) } } );
+
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    BOOST_CHECK( m_board->GetNetChains().All().empty() );
+    BOOST_CHECK( HasNoteContaining( m_board->GetNetChains().Notes(), wxS( "R1" ) ) );
+    BOOST_CHECK( HasNoteContaining( m_board->GetNetChains().Notes(), wxS( "R2" ) ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( RcTerminationNeverJoinsPN )
+{
+    // RX_P −R1− MID −C1− RX_N.
+    AddSeriesLine( { wxS( "RX_P" ) }, 0, {}, 40 );
+    AddSeriesLine( { wxS( "RX_N" ) }, 1, {}, 40 );
+    Part( wxS( "R1" ), { { 38, 0, wxS( "RX_P" ) }, { 38, 3, wxS( "MID" ) } } );
+    Part( wxS( "C1" ), { { 39, 3, wxS( "MID" ) }, { 39, 1, wxS( "RX_N" ) } } );
+
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    BOOST_CHECK( m_board->GetNetChains().All().empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( TerminationAfterAcCapsKeepsTwoChains )
+{
+    // TX_P −C1− Net-(C1-Pad2), TX_N −C2− Net-(C2-Pad2); R100 across the two unnamed nets.
+    AddSeriesLine( { wxS( "TX_P" ), wxS( "Net-(C1-Pad2)" ) }, 0, { 10 }, 40, wxS( "C" ) );
+    AddSeriesLine( { wxS( "TX_N" ), wxS( "Net-(C2-Pad2)" ) }, 1, { 12 }, 40.6, wxS( "C" ) );
+    Part( wxS( "R100" ), { { 38, 0, wxS( "Net-(C1-Pad2)" ) }, { 38, 1, wxS( "Net-(C2-Pad2)" ) } } );
+
+    SetMode( XSIGNALS_MODE::AUTO );
+
+    BOOST_REQUIRE_EQUAL( m_board->GetNetChains().All().size(), 2u );
+
+    const NET_CHAIN* p = m_board->GetNetChains().ForNet( Net( wxS( "TX_P" ) )->GetNetCode() );
+    const NET_CHAIN* n = m_board->GetNetChains().ForNet( Net( wxS( "TX_N" ) )->GetNetCode() );
+    BOOST_REQUIRE( p && n );
+    BOOST_CHECK( p != n );
+    BOOST_CHECK( MemberNames( *p ) == std::vector<wxString>( { wxS( "Net-(C1-Pad2)" ), wxS( "TX_P" ) } ) );
+    BOOST_CHECK( MemberNames( *n ) == std::vector<wxString>( { wxS( "Net-(C2-Pad2)" ), wxS( "TX_N" ) } ) );
+    BOOST_CHECK( BridgeRefs( *p ) == std::vector<wxString>( { wxS( "C1" ) } ) );
+    BOOST_CHECK( BridgeRefs( *n ) == std::vector<wxString>( { wxS( "C2" ) } ) );
+    BOOST_CHECK_EQUAL( p->coupledChain, n->name );
+    BOOST_CHECK_EQUAL( n->coupledChain, p->name );
+    BOOST_CHECK( HasNoteContaining( m_board->GetNetChains().Notes(), wxS( "R100" ) ) );
 }
 
 
@@ -557,6 +618,55 @@ BOOST_AUTO_TEST_CASE( RemovingAnEndFootprintRebuilds )
     BOOST_CHECK( Chain( wxS( "L2" ) ).terminalB != oldB );
 
     delete u2;
+}
+
+
+// Commits that change parts without listing them as board-level adds/removes (a pad taken off
+// its footprint; a CHT_DONE removal as the action-plugin path makes) still rebuild the chains.
+BOOST_AUTO_TEST_CASE( CommitRemovingABridgePadRebuilds )
+{
+    AddSeriesLine( { wxS( "L1" ), wxS( "L1_B" ) }, 0, { 10 }, 62 );
+    SetMode( XSIGNALS_MODE::AUTO );
+    BOOST_REQUIRE_EQUAL( m_board->GetNetChains().All().size(), 1u );
+
+    TOOL_MANAGER mgr;
+    mgr.SetEnvironment( m_board.get(), nullptr, nullptr, nullptr, nullptr );
+    mgr.RegisterTool( new KI_TEST::DUMMY_TOOL() );
+
+    PAD* pad = Fp( wxS( "R1" ) )->Pads().front();
+
+    {
+        BOARD_COMMIT commit( &mgr, true, false );
+        commit.Remove( pad );
+        commit.Push( wxT( "Delete pad" ), SKIP_UNDO );
+    }
+
+    BOOST_CHECK( m_board->GetNetChains().All().empty() );
+    delete pad;
+}
+
+
+BOOST_AUTO_TEST_CASE( DoneCommitRemovingABridgeRebuilds )
+{
+    AddSeriesLine( { wxS( "L1" ), wxS( "L1_B" ) }, 0, { 10 }, 62 );
+    SetMode( XSIGNALS_MODE::AUTO );
+    BOOST_REQUIRE_EQUAL( m_board->GetNetChains().All().size(), 1u );
+
+    TOOL_MANAGER mgr;
+    mgr.SetEnvironment( m_board.get(), nullptr, nullptr, nullptr, nullptr );
+    mgr.RegisterTool( new KI_TEST::DUMMY_TOOL() );
+
+    FOOTPRINT* r1 = Fp( wxS( "R1" ) );
+    m_board->Remove( r1 );
+
+    {
+        BOARD_COMMIT commit( &mgr, true, false );
+        commit.Removed( r1 );
+        commit.Push( wxT( "Action plugin" ), SKIP_UNDO );
+    }
+
+    BOOST_CHECK( m_board->GetNetChains().All().empty() );
+    delete r1;
 }
 
 

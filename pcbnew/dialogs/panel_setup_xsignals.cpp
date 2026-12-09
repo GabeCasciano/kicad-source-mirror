@@ -240,11 +240,19 @@ void PANEL_SETUP_XSIGNALS::fillGrid()
         if( wxString endB = padName( chain.terminalB ); !endB.IsEmpty() )
             ends << ( ends.IsEmpty() ? wxS( "" ) : wxS( ", " ) ) << endB;
 
-        NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *board, chain );
-        wxString         total = m_frame->MessageTextFromValue( (double) totals.length );
+        std::optional<NET_CHAIN_TOTALS> totals = m_model->Totals( chain );
+        wxString                        total = _( "after OK" );
 
-        if( totals.delay > 0 )
-            total << wxS( " / " ) << m_frame->MessageTextFromValue( (double) totals.delay, true, EDA_DATA_TYPE::TIME );
+        if( totals )
+        {
+            total = m_frame->MessageTextFromValue( (double) totals->length );
+
+            if( totals->delay > 0 )
+            {
+                total << wxS( " / " )
+                      << m_frame->MessageTextFromValue( (double) totals->delay, true, EDA_DATA_TYPE::TIME );
+            }
+        }
 
         m_grid->SetCellValue( row, COL_CHAIN, chain.name );
         m_grid->SetCellValue( row, COL_MEMBERS, members );

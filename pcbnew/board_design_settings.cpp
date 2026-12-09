@@ -348,6 +348,11 @@ BOARD_DESIGN_SETTINGS::BOARD_DESIGN_SETTINGS( JSON_SETTINGS* aParent, const std:
                     if( name.IsEmpty() || m_DRCSeverities.count( code ) == 0 )
                         continue;
 
+                    // kicad-custom xSignals: the ported chain-stub item is written only when its
+                    // severity was changed, so untouched projects save as in stock KiCad 10.
+                    if( code == DRCE_NET_CHAIN_STUB_TOO_LONG && m_DRCSeverities[code] == RPT_SEVERITY_ERROR )
+                        continue;
+
                     ret[std::string( name.ToUTF8() )] = SeverityToString( m_DRCSeverities[code] );
                 }
 

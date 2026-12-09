@@ -93,6 +93,7 @@ struct EXTRAS_PROBE : public PLACER
     using PLACER::PLACER;
 
     long long Extras() const { return this->m_chainExtrasLength; }
+    long long Offset() const { return this->chainNarrowingOffset(); }
 };
 } // namespace
 
@@ -207,7 +208,32 @@ BOOST_AUTO_TEST_CASE( DiffPairPlacerUsesMeanChainExtras )
     EXTRAS_PROBE<PNS::DP_MEANDER_PLACER> placer( &world.m_router );
     BOOST_REQUIRE( placer.Start( VECTOR2I( (int) XsMm( 5.0 ), 0 ), startItem ) );
 
-    CHECK_IU( placer.Extras(), XsMm( ( 30.0 + 28.6 ) / 2 ) );
+    // The other members' copper only (29.0 and 27.6 mm): the tuning pattern already took the
+    // bridges off the chain target, as for the single-track tuner.
+    CHECK_IU( placer.Extras(), XsMm( ( 29.0 + 27.6 ) / 2 ) );
+}
+
+
+// xSignals Off: a plain pair with a stub on one leg gets the stock skew target (no offset for
+// copper off the tuned line).
+BOOST_AUTO_TEST_CASE( SkewPlacerOffModeHasNoOffset )
+{
+    // DP_P: 0 → 5 → 20 with a 3 mm stub down from the joint at x = 5; DP_N straight.
+    EndPad( wxS( "U1" ), 0, 0, wxS( "DP_P" ) );
+    EndPad( wxS( "U2" ), 20, 0, wxS( "DP_P" ) );
+    Track( 0, 0, 5, 0, wxS( "DP_P" ) );
+    PCB_TRACK* track = Track( 5, 0, 20, 0, wxS( "DP_P" ) );
+    Track( 5, 0, 5, 3, wxS( "DP_P" ) );
+    AddSeriesLine( { wxS( "DP_N" ) }, 1, {}, 20 );
+
+    ROUTER_WORLD world( *this );
+    PNS::ITEM*   startItem = world.m_router.GetWorld()->FindItemByParent( track );
+    BOOST_REQUIRE( startItem );
+
+    EXTRAS_PROBE<PNS::MEANDER_SKEW_PLACER> placer( &world.m_router );
+    BOOST_REQUIRE( placer.Start( VECTOR2I( (int) XsMm( 10.0 ), 0 ), startItem ) );
+
+    BOOST_CHECK_EQUAL( placer.Offset(), 0 );
 }
 
 
