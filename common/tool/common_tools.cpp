@@ -126,6 +126,8 @@ int COMMON_TOOLS::CursorControl( const TOOL_EVENT& aEvent )
         cursor = selection.GetReferencePoint();
     }
 
+    const VECTOR2D cursorStart = cursor;
+
     switch( type )
     {
     case ACTIONS::CURSOR_UP_FAST:
@@ -182,6 +184,13 @@ int COMMON_TOOLS::CursorControl( const TOOL_EVENT& aEvent )
     }
     default:
         wxFAIL_MSG( wxS( "CursorControl(): unexpected request" ) );
+    }
+
+    // With a rotated grid, step along the grid's own axes.
+    if( KIGFX::GAL* gal = getView()->GetGAL(); gal->IsGridRotated() )
+    {
+        cursor = cursorStart + ( gal->GridFrameToWorld( cursor - cursorStart )
+                                 - gal->GridFrameToWorld( VECTOR2D( 0, 0 ) ) );
     }
 
     getViewControls()->SetCursorPosition( cursor, true, true, type );

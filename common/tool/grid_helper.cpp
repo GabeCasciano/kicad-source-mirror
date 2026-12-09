@@ -389,6 +389,26 @@ VECTOR2I GRID_HELPER::GetOrigin() const
 }
 
 
+EDA_ANGLE GRID_HELPER::GetGridRotation() const
+{
+    return m_toolMgr ? m_toolMgr->GetView()->GetGAL()->GetGridRotation() : m_manualRotation;
+}
+
+
+VECTOR2D GRID_HELPER::GridDirectionToWorld( const VECTOR2D& aDirection ) const
+{
+    const EDA_ANGLE rotation = GetGridRotation();
+
+    if( rotation.IsZero() )
+        return aDirection;
+
+    // Same convention as RotatePoint(): positive angles turn counter-clockwise on screen.
+    const double c = rotation.Cos();
+    const double s = rotation.Sin();
+    return VECTOR2D( aDirection.x * c + aDirection.y * s, -aDirection.x * s + aDirection.y * c );
+}
+
+
 GRID_HELPER_GRIDS GRID_HELPER::GetSelectionGrid( const SELECTION& aSelection ) const
 {
     GRID_HELPER_GRIDS grid = GetItemGrid( aSelection.Front() );
@@ -450,6 +470,26 @@ VECTOR2I GRID_HELPER::AlignGrid( const VECTOR2I& aPoint, const VECTOR2D& aGrid,
 VECTOR2I GRID_HELPER::computeNearest( const VECTOR2I& aPoint, const VECTOR2I& aGrid,
                                       const VECTOR2I& aOffset ) const
 {
+    const EDA_ANGLE rotation = GetGridRotation();
+
+    if( !rotation.IsZero() )
+    {
+        // Rotated grid: snap in the grid's own frame (turned about aOffset), then map back,
+        // rounding to nanometres only once at the end.
+        const double c = rotation.Cos();
+        const double s = rotation.Sin();
+        const double dx = aPoint.x - aOffset.x;
+        const double dy = aPoint.y - aOffset.y;
+        double       lx = dx * c - dy * s;
+        double       ly = dx * s + dy * c;
+
+        lx = KiROUND( lx / aGrid.x ) * (double) aGrid.x;
+        ly = KiROUND( ly / aGrid.y ) * (double) aGrid.y;
+
+        return VECTOR2I( KiROUND( aOffset.x + lx * c + ly * s ),
+                         KiROUND( aOffset.y - lx * s + ly * c ) );
+    }
+
     return VECTOR2I( KiROUND( (double) ( aPoint.x - aOffset.x ) / aGrid.x ) * aGrid.x + aOffset.x,
                      KiROUND( (double) ( aPoint.y - aOffset.y ) / aGrid.y ) * aGrid.y + aOffset.y );
 }
@@ -471,6 +511,34 @@ VECTOR2I GRID_HELPER::Align( const VECTOR2I& aPoint, const VECTOR2D& aGrid,
 
     if( !m_auxAxis )
         return nearest;
+
+    if( const EDA_ANGLE rotation = GetGridRotation(); !rotation.IsZero() )
+    {
+        // Compare per axis in the rotated grid's own frame.
+        const double c = rotation.Cos();
+        const double s = rotation.Sin();
+
+        auto toLocal =
+                [&]( const VECTOR2I& p )
+                {
+                    const double dx = p.x - aOffset.x;
+                    const double dy = p.y - aOffset.y;
+                    return VECTOR2D( dx * c - dy * s, dx * s + dy * c );
+                };
+
+        const VECTOR2D lp = toLocal( aPoint );
+        const VECTOR2D la = toLocal( *m_auxAxis );
+        VECTOR2D       ln = toLocal( nearest );
+
+        if( std::abs( la.x - lp.x ) < std::abs( ln.x - lp.x ) )
+            ln.x = la.x;
+
+        if( std::abs( la.y - lp.y ) < std::abs( ln.y - lp.y ) )
+            ln.y = la.y;
+
+        return VECTOR2I( KiROUND( aOffset.x + ln.x * c + ln.y * s ),
+                         KiROUND( aOffset.y - ln.x * s + ln.y * c ) );
+    }
 
     if( std::abs( m_auxAxis->x - aPoint.x ) < std::abs( nearest.x - aPoint.x ) )
         nearest.x = m_auxAxis->x;

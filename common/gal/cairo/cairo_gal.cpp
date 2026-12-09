@@ -1087,16 +1087,18 @@ void CAIRO_GAL_BASE::drawGridLine( const VECTOR2D& aStartPoint, const VECTOR2D& 
 }
 
 
-void CAIRO_GAL_BASE::drawGridCross( const VECTOR2D& aPoint )
+void CAIRO_GAL_BASE::drawGridCross( const VECTOR2D& aPoint, const VECTOR2D& aAxisX,
+                                    const VECTOR2D& aAxisY )
 {
     syncLineWidth();
     VECTOR2D offset( 0, 0 );
     double   size = 2.0 * m_lineWidthInPixels + 0.5;
 
-    VECTOR2D p0 = roundp( xform( aPoint ) ) - VECTOR2D( size, 0 ) + offset;
-    VECTOR2D p1 = roundp( xform( aPoint ) ) + VECTOR2D( size, 0 ) + offset;
-    VECTOR2D p2 = roundp( xform( aPoint ) ) - VECTOR2D( 0, size ) + offset;
-    VECTOR2D p3 = roundp( xform( aPoint ) ) + VECTOR2D( 0, size ) + offset;
+    // aAxisX / aAxisY are unit screen-space directions of the grid's axes (stock: x and y)
+    VECTOR2D p0 = roundp( xform( aPoint ) ) - aAxisX * size + offset;
+    VECTOR2D p1 = roundp( xform( aPoint ) ) + aAxisX * size + offset;
+    VECTOR2D p2 = roundp( xform( aPoint ) ) - aAxisY * size + offset;
+    VECTOR2D p3 = roundp( xform( aPoint ) ) + aAxisY * size + offset;
 
     cairo_set_source_rgba( m_currentContext, m_gridColor.r, m_gridColor.g, m_gridColor.b,
                            m_gridColor.a );
@@ -1794,17 +1796,50 @@ void CAIRO_GAL_BASE::DrawGrid()
         gridScreenSize = gridScreenSize * static_cast<double>( m_gridTick );
     }
 
-    // Compute grid starting and ending indexes to draw grid points on the
-    // visible screen area
-    // Note: later any point coordinate will be offsetted by m_gridOrigin
-    int gridStartX = KiROUND( ( worldStartPoint.x - m_gridOrigin.x ) / gridScreenSize.x );
-    int gridEndX = KiROUND( ( worldEndPoint.x - m_gridOrigin.x ) / gridScreenSize.x );
-    int gridStartY = KiROUND( ( worldStartPoint.y - m_gridOrigin.y ) / gridScreenSize.y );
-    int gridEndY = KiROUND( ( worldEndPoint.y - m_gridOrigin.y ) / gridScreenSize.y );
+    // The grid is laid out in its own frame (relative to m_gridOrigin, turned by the grid
+    // rotation).  Find the visible area in that frame from all four screen corners, so a
+    // rotated grid still covers the screen; for an unrotated grid this is the stock range.
+    const bool rotated = IsGridRotated();
 
-    // Ensure start coordinate < end coordinate
-    normalize( gridStartX, gridEndX );
-    normalize( gridStartY, gridEndY );
+    auto gridToWorld =
+            [&]( double aX, double aY ) -> VECTOR2D
+            {
+                return rotated ? GridFrameToWorld( VECTOR2D( aX, aY ) )
+                               : VECTOR2D( aX + m_gridOrigin.x, aY + m_gridOrigin.y );
+            };
+
+    const VECTOR2D corners[4] = { worldStartPoint, worldEndPoint,
+                                  m_screenWorldMatrix * VECTOR2D( m_screenSize.x, 0.0 ),
+                                  m_screenWorldMatrix * VECTOR2D( 0.0, m_screenSize.y ) };
+    double         minX = std::numeric_limits<double>::max(), maxX = -minX;
+    double         minY = minX, maxY = -minX;
+
+    for( const VECTOR2D& corner : corners )
+    {
+        const VECTOR2D local = rotated ? WorldToGridFrame( corner ) : corner - m_gridOrigin;
+        minX = std::min( minX, local.x );
+        maxX = std::max( maxX, local.x );
+        minY = std::min( minY, local.y );
+        maxY = std::max( maxY, local.y );
+    }
+
+    int gridStartX = KiROUND( minX / gridScreenSize.x );
+    int gridEndX = KiROUND( maxX / gridScreenSize.x );
+    int gridStartY = KiROUND( minY / gridScreenSize.y );
+    int gridEndY = KiROUND( maxY / gridScreenSize.y );
+
+    // Screen-space directions of the grid's axes, for drawing small crosses.
+    VECTOR2D crossAxisX( 1, 0 );
+    VECTOR2D crossAxisY( 0, 1 );
+
+    if( rotated )
+    {
+        const VECTOR2D o = xform( gridToWorld( 0, 0 ) );
+        crossAxisX = xform( gridToWorld( gridScreenSize.x, 0 ) ) - o;
+        crossAxisY = xform( gridToWorld( 0, gridScreenSize.y ) ) - o;
+        crossAxisX = crossAxisX / crossAxisX.EuclideanNorm();
+        crossAxisY = crossAxisY / crossAxisY.EuclideanNorm();
+    }
 
     // Ensure the grid fills the screen
     --gridStartX;
@@ -1822,27 +1857,27 @@ void CAIRO_GAL_BASE::DrawGrid()
         // Vertical lines
         for( int j = gridStartY; j <= gridEndY; j++ )
         {
-            const double y = j * gridScreenSize.y + m_gridOrigin.y;
+            const double y = j * gridScreenSize.y;
 
-            if( m_axesEnabled && y == 0.0 )
+            if( !rotated && m_axesEnabled && y + m_gridOrigin.y == 0.0 )
                 continue;
 
             SetLineWidth( ( j % m_gridTick ) ? marker : doubleMarker );
-            drawGridLine( VECTOR2D( gridStartX * gridScreenSize.x + m_gridOrigin.x, y ),
-                          VECTOR2D( gridEndX * gridScreenSize.x + m_gridOrigin.x, y ) );
+            drawGridLine( gridToWorld( gridStartX * gridScreenSize.x, y ),
+                          gridToWorld( gridEndX * gridScreenSize.x, y ) );
         }
 
         // Horizontal lines
         for( int i = gridStartX; i <= gridEndX; i++ )
         {
-            const double x = i * gridScreenSize.x + m_gridOrigin.x;
+            const double x = i * gridScreenSize.x;
 
-            if( m_axesEnabled && x == 0.0 )
+            if( !rotated && m_axesEnabled && x + m_gridOrigin.x == 0.0 )
                 continue;
 
             SetLineWidth( ( i % m_gridTick ) ? marker : doubleMarker );
-            drawGridLine( VECTOR2D( x, gridStartY * gridScreenSize.y + m_gridOrigin.y ),
-                          VECTOR2D( x, gridEndY * gridScreenSize.y + m_gridOrigin.y ) );
+            drawGridLine( gridToWorld( x, gridStartY * gridScreenSize.y ),
+                          gridToWorld( x, gridEndY * gridScreenSize.y ) );
         }
     }
     else // Dots or Crosses grid
@@ -1857,13 +1892,12 @@ void CAIRO_GAL_BASE::DrawGrid()
             for( int i = gridStartX; i <= gridEndX; i++ )
             {
                 bool     tickX = ( i % m_gridTick == 0 );
-                VECTOR2D pos{ i * gridScreenSize.x + m_gridOrigin.x,
-                              j * gridScreenSize.y + m_gridOrigin.y };
+                VECTOR2D pos = gridToWorld( i * gridScreenSize.x, j * gridScreenSize.y );
 
                 if( m_gridStyle == GRID_STYLE::SMALL_CROSS )
                 {
                     SetLineWidth( ( tickX && tickY ) ? doubleMarker : marker );
-                    drawGridCross( pos );
+                    drawGridCross( pos, crossAxisX, crossAxisY );
                 }
                 else if( m_gridStyle == GRID_STYLE::DOTS )
                 {

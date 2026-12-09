@@ -20,6 +20,8 @@
 
 #include <tool/grid_helper.h>
 
+#include <cmath>
+
 void TEST_CLEAR_ANCHORS( GRID_HELPER& helper )
 {
     helper.clearAnchors();
@@ -482,6 +484,146 @@ BOOST_AUTO_TEST_CASE( MovementFromOffGridAnchor )
             BOOST_CHECK_EQUAL( finalPos.y, snappedTarget.y );
         }
     }
+}
+
+
+
+// ---- Rotated grid ---------------------------------------------------------------------------
+
+namespace
+{
+// The rotated-grid convention: grid frame -> world is RotatePoint-style (counter-clockwise on
+// screen), about the origin.
+VECTOR2D rotGridToWorld( const VECTOR2D& aLocal, const VECTOR2D& aOrigin, double aDegrees )
+{
+    const double r = aDegrees * M_PI / 180.0;
+    const double c = std::cos( r ), s = std::sin( r );
+    return aOrigin + VECTOR2D( aLocal.x * c + aLocal.y * s, -aLocal.x * s + aLocal.y * c );
+}
+
+VECTOR2D rotWorldToGrid( const VECTOR2D& aPoint, const VECTOR2D& aOrigin, double aDegrees )
+{
+    const double   r = aDegrees * M_PI / 180.0;
+    const double   c = std::cos( r ), s = std::sin( r );
+    const VECTOR2D d = aPoint - aOrigin;
+    return VECTOR2D( d.x * c - d.y * s, d.x * s + d.y * c );
+}
+
+void configureRotated( GRID_HELPER& helper, double aDegrees, const VECTOR2I& aOrigin,
+                       double aPitch )
+{
+    helper.SetGridSize( VECTOR2D( aPitch, aPitch ) );
+    helper.SetOrigin( aOrigin );
+    helper.SetGridRotation( EDA_ANGLE( aDegrees, DEGREES_T ) );
+    helper.SetGridSnapping( true );
+}
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridZeroAndFullTurnMatchStock )
+{
+    GRID_HELPER stock;
+    stock.SetGridSize( VECTOR2D( 100, 100 ) );
+    stock.SetOrigin( VECTOR2I( 25, 25 ) );
+    stock.SetGridSnapping( true );
+
+    GRID_HELPER zero;
+    configureRotated( zero, 0.0, VECTOR2I( 25, 25 ), 100 );
+    GRID_HELPER full;
+    configureRotated( full, 360.0, VECTOR2I( 25, 25 ), 100 );
+
+    for( const VECTOR2I& p : { VECTOR2I( 149, 251 ), VECTOR2I( -149, -251 ), VECTOR2I( 74, 76 ) } )
+    {
+        BOOST_CHECK_EQUAL( zero.Align( p ), stock.Align( p ) );
+        BOOST_CHECK_EQUAL( full.Align( p ), stock.Align( p ) );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridSnapsOntoRotatedLattice )
+{
+    const VECTOR2I origin( 5000, 7000 );
+    const double   pitch = 1000.0;
+
+    for( double deg : { 21.0, 69.0, -21.0, 381.0, 159.0 } )
+    {
+        GRID_HELPER helper;
+    configureRotated( helper, deg, origin, pitch );
+
+        for( int i = -20; i <= 20; i += 3 )
+        {
+            for( int j = -20; j <= 20; j += 4 )
+            {
+                const VECTOR2I p( origin.x + i * 437, origin.y + j * 389 );
+                const VECTOR2I q = helper.Align( p );
+                const VECTOR2D local = rotWorldToGrid( VECTOR2D( q ), VECTOR2D( origin ), deg );
+
+                // On the lattice (within the 1 nm of the final rounding) ...
+                BOOST_CHECK_SMALL( local.x - std::round( local.x / pitch ) * pitch, 1.5 );
+                BOOST_CHECK_SMALL( local.y - std::round( local.y / pitch ) * pitch, 1.5 );
+
+                // ... and the nearest lattice point
+                BOOST_CHECK_LE( ( q - p ).EuclideanNorm(), pitch * M_SQRT1_2 + 2.0 );
+            }
+        }
+
+        // The origin is a grid point
+        BOOST_CHECK_EQUAL( helper.Align( origin ), origin );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridEquivalentAngles )
+{
+    const VECTOR2I origin( 0, 0 );
+
+    GRID_HELPER a69;
+    configureRotated( a69, 69.0, origin, 100 );
+    GRID_HELPER a159;
+    configureRotated( a159, 159.0, origin, 100 );   // square grid: same lattice
+    GRID_HELPER m21;
+    configureRotated( m21, -21.0, origin, 100 );
+    GRID_HELPER p339;
+    configureRotated( p339, 339.0, origin, 100 );
+
+    for( const VECTOR2I& p : { VECTOR2I( 1234, -567 ), VECTOR2I( -888, 4321 ), VECTOR2I( 50, 50 ) } )
+    {
+        BOOST_CHECK_LE( ( a69.Align( p ) - a159.Align( p ) ).EuclideanNorm(), 1.5 );
+        BOOST_CHECK_LE( ( m21.Align( p ) - p339.Align( p ) ).EuclideanNorm(), 1.5 );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridAuxAxisUsesGridFrame )
+{
+    const VECTOR2I origin( 0, 0 );
+    const double   deg = 21.0;
+    GRID_HELPER    helper;
+    configureRotated( helper, deg, origin, 100 );
+
+    // Aux axis 30 along the grid's own x; the cursor sits at grid-frame (35, 210).
+    helper.SetAuxAxes( true, KiROUND( rotGridToWorld( VECTOR2D( 30, 0 ), VECTOR2D( origin ), deg ) ) );
+    const VECTOR2I p = KiROUND( rotGridToWorld( VECTOR2D( 35, 210 ), VECTOR2D( origin ), deg ) );
+
+    // x snaps to the aux axis (5 away beats 35 away), y to the grid line at 200.
+    const VECTOR2I expected = KiROUND( rotGridToWorld( VECTOR2D( 30, 200 ), VECTOR2D( origin ), deg ) );
+    BOOST_CHECK_LE( ( helper.Align( p ) - expected ).EuclideanNorm(), 1.5 );
+}
+
+
+BOOST_AUTO_TEST_CASE( RotatedGridDirections )
+{
+    GRID_HELPER helper;
+    configureRotated( helper, 90.0, VECTOR2I( 0, 0 ), 100 );
+
+    // The grid's "horizontal" turned 90 degrees counter-clockwise points up the screen (-y).
+    const VECTOR2D h = helper.GridDirectionToWorld( VECTOR2D( 1, 0 ) );
+    BOOST_CHECK_SMALL( h.x, 1e-12 );
+    BOOST_CHECK_CLOSE( h.y, -1.0, 1e-9 );
+
+    GRID_HELPER stock;
+    configureRotated( stock, 0.0, VECTOR2I( 0, 0 ), 100 );
+    BOOST_CHECK_EQUAL( stock.GridDirectionToWorld( VECTOR2D( 1, 1 ) ), VECTOR2D( 1, 1 ) );
 }
 
 

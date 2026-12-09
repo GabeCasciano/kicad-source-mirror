@@ -282,7 +282,8 @@ protected:
      * @param aEndPoint is the end point of the line.
      */
     void drawGridLine( const VECTOR2D& aStartPoint, const VECTOR2D& aEndPoint );
-    void drawGridCross( const VECTOR2D& aPoint );
+    void drawGridCross( const VECTOR2D& aPoint, const VECTOR2D& aAxisX = VECTOR2D( 1, 0 ),
+                        const VECTOR2D& aAxisY = VECTOR2D( 0, 1 ) );
     void drawGridPoint( const VECTOR2D& aPoint, double aWidth, double aHeight );
     void drawAxes( const VECTOR2D& aStartPoint, const VECTOR2D& aEndPoint );
 

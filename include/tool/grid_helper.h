@@ -27,6 +27,7 @@
 #include <vector>
 #include <optional>
 
+#include <geometry/eda_angle.h>
 #include <geometry/point_types.h>
 #include <math/vector2d.h>
 #include <preview_items/anchor_debug.h>
@@ -64,6 +65,13 @@ public:
     VECTOR2D GetVisibleGrid() const;
     VECTOR2I GetOrigin() const;
 
+    /// Grid rotation about the grid origin (zero = the stock, axis-aligned grid).
+    EDA_ANGLE GetGridRotation() const;
+
+    /// Turn a direction given in the grid's own frame into world space (identity when the grid
+    /// isn't rotated).  E.g. GridDirectionToWorld( { 1, 0 } ) is the grid's "horizontal".
+    VECTOR2D GridDirectionToWorld( const VECTOR2D& aDirection ) const;
+
     /**
      * Reset all internal state.  Used to remove any dangling pointers to items
      * that have been deleted.
@@ -79,6 +87,7 @@ public:
     void SetGridSize( const VECTOR2D& aGrid ) { m_manualGrid = aGrid; }
     void SetVisibleGridSize( const VECTOR2D& aGrid ) { m_manualVisibleGrid = aGrid; }
     void SetOrigin( const VECTOR2I& aOrigin ) { m_manualOrigin = aOrigin; }
+    void SetGridRotation( const EDA_ANGLE& aRotation ) { m_manualRotation = aRotation; }
     void SetGridSnapping( bool aEnable ) { m_manualGridSnapping = aEnable; }
 
     void SetAuxAxes( bool aEnable, const VECTOR2I& aOrigin = VECTOR2I( 0, 0 ) );
@@ -266,6 +275,7 @@ protected:
     VECTOR2D                m_manualGrid;
     VECTOR2D                m_manualVisibleGrid;
     VECTOR2I                m_manualOrigin;
+    EDA_ANGLE               m_manualRotation = ANGLE_0;
     bool                    m_manualGridSnapping;
 
 private:

@@ -345,6 +345,17 @@ void PCB_GRID_HELPER::AddConstructionItems( std::vector<BOARD_ITEM*> aItems, boo
 }
 
 
+VECTOR2I PCB_GRID_HELPER::gridTestDirection( int aX, int aY ) const
+{
+    if( GetGridRotation().IsZero() )
+        return VECTOR2I( aX, aY );
+
+    // A long vector along the rotated grid's direction, so rounding to nanometres doesn't
+    // tilt the test line.
+    return KiROUND( GridDirectionToWorld( VECTOR2D( aX, aY ) ) * 1e6 );
+}
+
+
 VECTOR2I PCB_GRID_HELPER::AlignToSegment( const VECTOR2I& aPoint, const SEG& aSeg )
 {
     const int c_gridSnapEpsilon_sq = 4;
@@ -356,10 +367,10 @@ VECTOR2I PCB_GRID_HELPER::AlignToSegment( const VECTOR2I& aPoint, const SEG& aSe
 
     std::vector<VECTOR2I> points;
 
-    const SEG testSegments[] = { SEG( aligned, aligned + VECTOR2( 1, 0 ) ),
-                                 SEG( aligned, aligned + VECTOR2( 0, 1 ) ),
-                                 SEG( aligned, aligned + VECTOR2( 1, 1 ) ),
-                                 SEG( aligned, aligned + VECTOR2( 1, -1 ) ) };
+    const SEG testSegments[] = { SEG( aligned, aligned + gridTestDirection( 1, 0 ) ),
+                                 SEG( aligned, aligned + gridTestDirection( 0, 1 ) ),
+                                 SEG( aligned, aligned + gridTestDirection( 1, 1 ) ),
+                                 SEG( aligned, aligned + gridTestDirection( 1, -1 ) ) };
 
     for( const SEG& seg : testSegments )
     {
@@ -409,10 +420,10 @@ VECTOR2I PCB_GRID_HELPER::AlignToArc( const VECTOR2I& aPoint, const SHAPE_ARC& a
 
     std::vector<VECTOR2I> points;
 
-    aArc.IntersectLine( SEG( aligned, aligned + VECTOR2( 1, 0 ) ), &points );
-    aArc.IntersectLine( SEG( aligned, aligned + VECTOR2( 0, 1 ) ), &points );
-    aArc.IntersectLine( SEG( aligned, aligned + VECTOR2( 1, 1 ) ), &points );
-    aArc.IntersectLine( SEG( aligned, aligned + VECTOR2( 1, -1 ) ), &points );
+    aArc.IntersectLine( SEG( aligned, aligned + gridTestDirection( 1, 0 ) ), &points );
+    aArc.IntersectLine( SEG( aligned, aligned + gridTestDirection( 0, 1 ) ), &points );
+    aArc.IntersectLine( SEG( aligned, aligned + gridTestDirection( 1, 1 ) ), &points );
+    aArc.IntersectLine( SEG( aligned, aligned + gridTestDirection( 1, -1 ) ), &points );
 
     VECTOR2I    nearest = aligned;
     SEG::ecoord min_d_sq = VECTOR2I::ECOORD_MAX;

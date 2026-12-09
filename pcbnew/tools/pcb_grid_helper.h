@@ -129,6 +129,10 @@ public:
     static std::vector<ANCHOR_SPEC> GetArcAnchors( const PCB_ARC& aArc, bool aFrom );
 
 private:
+    /// Direction ( aX, aY ) in the grid's frame as a world vector for line tests; the stock
+    /// unit vector when the grid isn't rotated.
+    VECTOR2I gridTestDirection( int aX, int aY ) const;
+
     std::vector<BOARD_ITEM*> queryVisible( const BOX2I&                    aArea,
                                            const std::vector<BOARD_ITEM*>& aSkip ) const;
 

@@ -2009,17 +2009,37 @@ void OPENGL_GAL::DrawGrid()
 
     VECTOR2D gridScreenSize = GetVisibleGridSize();
 
-    // Compute grid starting and ending indexes to draw grid points on the
-    // visible screen area
-    // Note: later any point coordinate will be offset by m_gridOrigin
-    int gridStartX = KiROUND( ( worldStartPoint.x - m_gridOrigin.x ) / gridScreenSize.x );
-    int gridEndX = KiROUND( ( worldEndPoint.x - m_gridOrigin.x ) / gridScreenSize.x );
-    int gridStartY = KiROUND( ( worldStartPoint.y - m_gridOrigin.y ) / gridScreenSize.y );
-    int gridEndY = KiROUND( ( worldEndPoint.y - m_gridOrigin.y ) / gridScreenSize.y );
+    // The grid is laid out in its own frame (relative to m_gridOrigin, turned by the grid
+    // rotation).  Find the visible area in that frame from all four screen corners, so a
+    // rotated grid still covers the screen; for an unrotated grid this is the stock range.
+    const bool rotated = IsGridRotated();
 
-    // Ensure start coordinate < end coordinate
-    normalize( gridStartX, gridEndX );
-    normalize( gridStartY, gridEndY );
+    auto gridToWorld =
+            [&]( double aX, double aY ) -> VECTOR2D
+            {
+                return rotated ? GridFrameToWorld( VECTOR2D( aX, aY ) )
+                               : VECTOR2D( aX + m_gridOrigin.x, aY + m_gridOrigin.y );
+            };
+
+    const VECTOR2D corners[4] = { worldStartPoint, worldEndPoint,
+                                  m_screenWorldMatrix * VECTOR2D( m_screenSize.x, 0.0 ),
+                                  m_screenWorldMatrix * VECTOR2D( 0.0, m_screenSize.y ) };
+    double         minX = std::numeric_limits<double>::max(), maxX = -minX;
+    double         minY = minX, maxY = -minX;
+
+    for( const VECTOR2D& corner : corners )
+    {
+        const VECTOR2D local = rotated ? WorldToGridFrame( corner ) : corner - m_gridOrigin;
+        minX = std::min( minX, local.x );
+        maxX = std::max( maxX, local.x );
+        minY = std::min( minY, local.y );
+        maxY = std::max( maxY, local.y );
+    }
+
+    int gridStartX = KiROUND( minX / gridScreenSize.x );
+    int gridEndX = KiROUND( maxX / gridScreenSize.x );
+    int gridStartY = KiROUND( minY / gridScreenSize.y );
+    int gridEndY = KiROUND( maxY / gridScreenSize.y );
 
     // Ensure the grid fills the screen
     --gridStartX;
@@ -2050,7 +2070,7 @@ void OPENGL_GAL::DrawGrid()
         for( int j = gridStartY; j <= gridEndY; j++ )
         {
             bool         tickY = ( j % m_gridTick == 0 );
-            const double posY = j * gridScreenSize.y + m_gridOrigin.y;
+            const double posY = j * gridScreenSize.y;
 
             // Horizontal positions
             for( int i = gridStartX; i <= gridEndX; i++ )
@@ -2058,10 +2078,11 @@ void OPENGL_GAL::DrawGrid()
                 bool tickX = ( i % m_gridTick == 0 );
                 SetLineWidth( ( ( tickX && tickY ) ? majorLineWidth : minorLineWidth ) );
                 auto lineLen = 2.0 * GetLineWidth();
-                auto posX = i * gridScreenSize.x + m_gridOrigin.x;
+                auto posX = i * gridScreenSize.x;
 
-                DrawLine( VECTOR2D( posX - lineLen, posY ), VECTOR2D( posX + lineLen, posY ) );
-                DrawLine( VECTOR2D( posX, posY - lineLen ), VECTOR2D( posX, posY + lineLen ) );
+                // Cross arms follow the grid's own axes
+                DrawLine( gridToWorld( posX - lineLen, posY ), gridToWorld( posX + lineLen, posY ) );
+                DrawLine( gridToWorld( posX, posY - lineLen ), gridToWorld( posX, posY + lineLen ) );
             }
         }
 
@@ -2072,15 +2093,15 @@ void OPENGL_GAL::DrawGrid()
         // Vertical lines
         for( int j = gridStartY; j <= gridEndY; j++ )
         {
-            const double y = j * gridScreenSize.y + m_gridOrigin.y;
+            const double y = j * gridScreenSize.y;
 
             // If axes are drawn, skip the lines that would cover them
-            if( m_axesEnabled && y == 0.0 )
+            if( !rotated && m_axesEnabled && y + m_gridOrigin.y == 0.0 )
                 continue;
 
             SetLineWidth( ( j % m_gridTick == 0 ) ? majorLineWidth : minorLineWidth );
-            VECTOR2D a( gridStartX * gridScreenSize.x + m_gridOrigin.x, y );
-            VECTOR2D b( gridEndX * gridScreenSize.x + m_gridOrigin.x, y );
+            VECTOR2D a = gridToWorld( gridStartX * gridScreenSize.x, y );
+            VECTOR2D b = gridToWorld( gridEndX * gridScreenSize.x, y );
 
             DrawLine( a, b );
         }
@@ -2097,15 +2118,15 @@ void OPENGL_GAL::DrawGrid()
         // Horizontal lines
         for( int i = gridStartX; i <= gridEndX; i++ )
         {
-            const double x = i * gridScreenSize.x + m_gridOrigin.x;
+            const double x = i * gridScreenSize.x;
 
             // If axes are drawn, skip the lines that would cover them
-            if( m_axesEnabled && x == 0.0 )
+            if( !rotated && m_axesEnabled && x + m_gridOrigin.x == 0.0 )
                 continue;
 
             SetLineWidth( ( i % m_gridTick == 0 ) ? majorLineWidth : minorLineWidth );
-            VECTOR2D a( x, gridStartY * gridScreenSize.y + m_gridOrigin.y );
-            VECTOR2D b( x, gridEndY * gridScreenSize.y + m_gridOrigin.y );
+            VECTOR2D a = gridToWorld( x, gridStartY * gridScreenSize.y );
+            VECTOR2D b = gridToWorld( x, gridEndY * gridScreenSize.y );
             DrawLine( a, b );
         }
 
