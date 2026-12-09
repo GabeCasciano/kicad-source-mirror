@@ -174,6 +174,7 @@ set( QA_COMMON_SRCS
     # Transmission line calculations
     transline_calculations/test_cross_section_solver.cpp
     transline_calculations/test_soldermask.cpp
+    transline_calculations/test_stackup_impedance.cpp
 )
 
 if( KICAD_TEST_DATABASE_LIBRARIES )

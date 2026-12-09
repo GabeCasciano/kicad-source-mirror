@@ -731,6 +731,7 @@ set ( COMMON_TRANSLINE_CALCULATION_SRCS
     transline_calculations/stripline.cpp
     transline_calculations/coupled_stripline.cpp
     transline_calculations/cross_section_solver.cpp
+    transline_calculations/stackup_impedance.cpp
     )
 
 set( COMMON_IMPORT_GFX_SRCS
