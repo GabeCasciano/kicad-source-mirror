@@ -18,6 +18,7 @@
  */
 
 #include <atomic>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <tuple>
@@ -25,6 +26,7 @@
 #include <board.h>
 #include <board_design_settings.h>
 #include <board_stackup_manager/board_stackup.h>
+#include <connectivity/connectivity_data.h>
 #include <convert_basic_shapes_to_polygon.h>
 #include <drc/drc_engine.h>
 #include <drc/drc_item.h>
@@ -490,7 +492,252 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage()
 
 bool DRC_TEST_PROVIDER_RETURN_PATH::checkStitching()
 {
-    return true;
+    using namespace RETURN_PATH;
+
+    const BOARD_STACKUP                stackup = m_board->GetStackupOrDefault();
+    std::shared_ptr<CONNECTIVITY_DATA> connectivity = m_board->GetConnectivity();
+
+    // Layer-change sites (vias and PTH pads with a net) and stitch candidates: vias and PTH pads
+    // per net, and the pads of 2-pad parts per pair of nets.
+    std::vector<BOARD_CONNECTED_ITEM*>                         sites;
+    std::map<int, std::vector<const BOARD_CONNECTED_ITEM*>>    stitchesByNet;
+    std::map<std::pair<int, int>, std::vector<VECTOR2I>>       capPadsByNets;
+
+    auto netPair =
+            []( int a, int b )
+            {
+                return std::make_pair( std::min( a, b ), std::max( a, b ) );
+            };
+
+    for( PCB_TRACK* track : m_board->Tracks() )
+    {
+        if( track->Type() == PCB_VIA_T && track->GetNetCode() > 0 )
+        {
+            sites.push_back( track );
+            stitchesByNet[track->GetNetCode()].push_back( track );
+        }
+    }
+
+    for( FOOTPRINT* footprint : m_board->Footprints() )
+    {
+        for( PAD* pad : footprint->Pads() )
+        {
+            if( pad->GetNetCode() > 0 && pad->GetAttribute() == PAD_ATTRIB::PTH && pad->HasHole() )
+            {
+                sites.push_back( pad );
+                stitchesByNet[pad->GetNetCode()].push_back( pad );
+            }
+        }
+
+        if( footprint->Pads().size() == 2 )
+        {
+            PAD* a = footprint->Pads()[0];
+            PAD* b = footprint->Pads()[1];
+
+            if( a->GetNetCode() > 0 && b->GetNetCode() > 0 && a->GetNetCode() != b->GetNetCode() )
+            {
+                std::vector<VECTOR2I>& pads = capPadsByNets[netPair( a->GetNetCode(), b->GetNetCode() )];
+                pads.push_back( a->GetPosition() );
+                pads.push_back( b->GetPosition() );
+            }
+        }
+    }
+
+    auto within =
+            []( const VECTOR2I& a, const VECTOR2I& b, int aDistance )
+            {
+                return ( b - a ).SquaredEuclideanNorm() <= SEG::Square( aDistance );
+            };
+
+    auto netName =
+            [&]( int aNet ) -> wxString
+            {
+                NETINFO_ITEM* net = m_board->FindNet( aNet );
+                return net ? net->GetShortNetname() : wxString( wxS( "?" ) );
+            };
+
+    // The track on one layer whose rule asks for the smallest stitch distance (first if none do).
+    struct LAYER_TRACK
+    {
+        PCB_TRACK*                    m_Track = nullptr;
+        std::optional<DRC_CONSTRAINT> m_Constraint;
+    };
+
+    size_t ii = 0;
+
+    for( BOARD_CONNECTED_ITEM* site : sites )
+    {
+        if( m_drcEngine->IsErrorLimitExceeded( DRCE_RETURN_PATH_STITCHING ) )
+            break;
+
+        if( !reportProgress( ii++, sites.size(), 100 ) )
+            return false;       // DRC cancelled
+
+        const VECTOR2I                         pos = site->GetPosition();
+        std::map<PCB_LAYER_ID, LAYER_TRACK>    byLayer;
+        LSET                                   layers;
+
+        for( PCB_TRACK* track : connectivity->GetConnectedTracks( site ) )
+        {
+            if( ( track->Type() != PCB_TRACE_T && track->Type() != PCB_ARC_T )
+                || track->GetNetCode() != site->GetNetCode() || !IsCopperLayer( track->GetLayer() ) )
+            {
+                continue;
+            }
+
+            PCB_LAYER_ID                  layer = track->GetLayer();
+            std::optional<DRC_CONSTRAINT> rc = returnPathConstraint( track, layer );
+            LAYER_TRACK&                  slot = byLayer[layer];
+
+            if( rc && rc->m_StitchDistance <= 0 )
+                rc.reset();
+
+            if( !slot.m_Track
+                || ( rc && ( !slot.m_Constraint || rc->m_StitchDistance < slot.m_Constraint->m_StitchDistance ) ) )
+            {
+                slot.m_Track = track;
+                slot.m_Constraint = rc;
+            }
+
+            layers.set( layer );
+        }
+
+        if( byLayer.size() < 2 )
+            continue;
+
+        LSEQ stack = layers.CuStack();
+
+        for( size_t i1 = 0; i1 < stack.size(); ++i1 )
+        {
+            bool reported = false;
+
+            for( size_t i2 = i1 + 1; i2 < stack.size(); ++i2 )
+            {
+                PCB_LAYER_ID       l1 = stack[i1];
+                PCB_LAYER_ID       l2 = stack[i2];
+                const LAYER_TRACK& s1 = byLayer[l1];
+                const LAYER_TRACK& s2 = byLayer[l2];
+
+                if( !s1.m_Constraint && !s2.m_Constraint )
+                    continue;
+
+                const DRC_CONSTRAINT& rc = ( s1.m_Constraint && ( !s2.m_Constraint
+                                                                  || s1.m_Constraint->m_StitchDistance
+                                                                             <= s2.m_Constraint->m_StitchDistance ) )
+                                                   ? *s1.m_Constraint
+                                                   : *s2.m_Constraint;
+                const int distance = rc.m_StitchDistance;
+
+                // Each side resolves its references with its own rule's options (or automatically).
+                auto reference =
+                        [&]( const LAYER_TRACK& aSide, PCB_LAYER_ID aLayer )
+                        {
+                            LSET explicitRefs = aSide.m_Constraint ? aSide.m_Constraint->m_ReferenceLayers : LSET();
+
+                            return PrimaryReference( stackup, aLayer,
+                                                     ResolveReferences( *m_board, *aSide.m_Track, aLayer,
+                                                                        explicitRefs ) );
+                        };
+
+                auto pattern =
+                        [&]( const LAYER_TRACK& aSide )
+                        {
+                            return aSide.m_Constraint ? aSide.m_Constraint->m_ReferenceNet : rc.m_ReferenceNet;
+                        };
+
+                PCB_LAYER_ID r1 = reference( s1, l1 );
+                PCB_LAYER_ID r2 = reference( s2, l2 );
+
+                if( r1 == UNDEFINED_LAYER || r2 == UNDEFINED_LAYER )
+                    continue;   // the gap check reports tracks without a reference
+
+                if( r1 == r2 )
+                    continue;   // same plane on both sides
+
+                const ZONE* z1 = ReferenceZoneAt( *m_board, r1, pos, pattern( s1 ) );
+                const ZONE* z2 = ReferenceZoneAt( *m_board, r2, pos, pattern( s2 ) );
+
+                if( !z1 || !z2 || z1->GetNetCode() <= 0 || z2->GetNetCode() <= 0 )
+                    continue;   // no plane at the via: the gap check covers it
+
+                int      n1 = z1->GetNetCode();
+                int      n2 = z2->GetNetCode();
+                wxString msg;
+
+                if( n1 == n2 )
+                {
+                    std::optional<int64_t> nearest;
+                    bool                   found = false;
+
+                    for( const BOARD_CONNECTED_ITEM* stitch : stitchesByNet[n1] )
+                    {
+                        if( stitch == site || !stitch->IsOnLayer( r1 ) || !stitch->IsOnLayer( r2 ) )
+                            continue;
+
+                        int64_t d2 = ( stitch->GetPosition() - pos ).SquaredEuclideanNorm();
+
+                        if( !nearest || d2 < *nearest )
+                            nearest = d2;
+
+                        if( within( pos, stitch->GetPosition(), distance ) )
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if( found )
+                        continue;
+
+                    msg = wxString::Format( _( "(%s; no %s via joining %s and %s within %s" ), rc.GetName(),
+                                            netName( n1 ), layerName( r1 ), layerName( r2 ),
+                                            MessageTextFromValue( distance ) );
+
+                    if( nearest )
+                    {
+                        msg += wxString::Format( _( "; nearest %s" ),
+                                                 MessageTextFromValue( KiROUND( std::sqrt( (double) *nearest ) ) ) );
+                    }
+
+                    msg += wxS( ")" );
+                }
+                else
+                {
+                    bool found = false;
+
+                    for( const VECTOR2I& padPos : capPadsByNets[netPair( n1, n2 )] )
+                    {
+                        if( within( pos, padPos, distance ) )
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if( found )
+                        continue;
+
+                    msg = wxString::Format( _( "(%s; planes change from %s to %s; no capacitor within %s)" ),
+                                            rc.GetName(), netName( n1 ), netName( n2 ),
+                                            MessageTextFromValue( distance ) );
+                }
+
+                std::shared_ptr<DRC_ITEM> drcItem = DRC_ITEM::Create( DRCE_RETURN_PATH_STITCHING );
+                drcItem->SetErrorDetail( msg );
+                drcItem->SetItems( site, s1.m_Track, s2.m_Track );
+                drcItem->SetViolatingRule( rc.GetParentRule() );
+
+                reportViolation( drcItem, pos, l1 );
+                reported = true;
+                break;
+            }
+
+            if( reported )
+                break;      // first failing pair per via or pad
+        }
+    }
+
+    return !m_drcEngine->IsCancelled();
 }
 
 

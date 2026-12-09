@@ -876,3 +876,160 @@ BOOST_AUTO_TEST_CASE( MarkerShowsGapOutline )
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---------------------------------------------------------------------------------------------
+// Stitching at layer changes
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+
+// 6 layers; In1 and In4 solid GND; SIG F (10,20)-(30,20), through via (30,20), B (30,20)-(50,20).
+void sixLayerRoute( RETURN_PATH_FIXTURE& aFx, bool aBottomTrack = true )
+{
+    aFx.Stackup( { 0.1, 0.3, 0.2, 0.3, 0.1 } );
+    aFx.Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    aFx.Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    aFx.Track( F_Cu, 10, 20, 30, 20 );
+
+    if( aBottomTrack )
+    {
+        aFx.Via( 30, 20, wxS( "SIG" ) );
+        aFx.Track( B_Cu, 30, 20, 50, 20 );
+    }
+}
+
+// 4 layers; In1 solid GND, In2 solid PWR; the same SIG route.
+void fourLayerRoute( RETURN_PATH_FIXTURE& aFx )
+{
+    aFx.Stackup( { 0.2, 1.0, 0.2 } );
+    aFx.Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    aFx.Zone( In2_Cu, 5, 5, 55, 35, wxS( "PWR" ) );
+    aFx.Track( F_Cu, 10, 20, 30, 20 );
+    aFx.Via( 30, 20, wxS( "SIG" ) );
+    aFx.Track( B_Cu, 30, 20, 50, 20 );
+}
+
+std::vector<RETURN_PATH_FIXTURE::HIT> stitchHits( const std::vector<RETURN_PATH_FIXTURE::HIT>& aHits )
+{
+    std::vector<RETURN_PATH_FIXTURE::HIT> out;
+
+    for( const RETURN_PATH_FIXTURE::HIT& hit : aHits )
+    {
+        if( hit.code == DRCE_RETURN_PATH_STITCHING )
+            out.push_back( hit );
+    }
+
+    return out;
+}
+
+const wxString STITCH_1MM = wxS( "(stitch_distance 1mm)" );
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( DRCReturnPathStitch, RETURN_PATH_FIXTURE )
+
+
+BOOST_AUTO_TEST_CASE( GndViaWithinDistanceClean )
+{
+    sixLayerRoute( *this );
+    Via( 30, 20.9, wxS( "GND" ) );     // 0.9 mm away, off the SIG tracks
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( GndViaTooFarFlagged )
+{
+    sixLayerRoute( *this );
+    Via( 30, 23, wxS( "GND" ) );       // 3 mm away
+
+    auto hits = stitchHits( Run( Rule( STITCH_1MM ) ) );
+
+    BOOST_REQUIRE_EQUAL( hits.size(), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "In1.Cu" ) ), detail( hits[0] ) );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "In4.Cu" ) ), detail( hits[0] ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( NoGndViaFlagged )
+{
+    sixLayerRoute( *this );
+
+    auto hits = stitchHits( Run( Rule( STITCH_1MM ) ) );
+
+    BOOST_REQUIRE_EQUAL( hits.size(), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( ViaMissingOnePlaneIgnored )
+{
+    sixLayerRoute( *this );
+    Via( 30, 20.9, wxS( "GND" ), F_Cu, In1_Cu );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 1 );
+}
+
+
+BOOST_AUTO_TEST_CASE( GndThPadCounts )
+{
+    sixLayerRoute( *this );
+    ThPad( 30, 20.95, wxS( "GND" ) );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( SharedPlaneNeedsNoVia )
+{
+    sixLayerRoute( *this, false );
+    Via( 30, 20, wxS( "SIG" ), F_Cu, In2_Cu );
+    Track( In2_Cu, 30, 20, 50, 20 );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( NoStitchDistanceNoCheck )
+{
+    sixLayerRoute( *this );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxEmptyString ) ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( DifferentPlaneNetsFlagged )
+{
+    fourLayerRoute( *this );
+
+    auto hits = stitchHits( Run( Rule( STITCH_1MM ) ) );
+
+    BOOST_REQUIRE_EQUAL( hits.size(), 1 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "GND" ) ), detail( hits[0] ) );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "PWR" ) ), detail( hits[0] ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( CapacitorBridgesPlanes )
+{
+    fourLayerRoute( *this );
+    TwoPadPart( { 30, 20.9 }, wxS( "GND" ), { 30, 21.7 }, wxS( "PWR" ) );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( CapacitorTooFarFlagged )
+{
+    fourLayerRoute( *this );
+    TwoPadPart( { 30, 23 }, wxS( "GND" ), { 30, 23.8 }, wxS( "PWR" ) );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( STITCH_1MM ) ), DRCE_RETURN_PATH_STITCHING ), 1 );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
