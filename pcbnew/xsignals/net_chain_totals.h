@@ -22,12 +22,14 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 
 #include <wx/string.h>
 
 #include <drc/drc_chain_topology.h>
 
 class BOARD;
+class BOARD_CONNECTED_ITEM;
 struct NET_CHAIN;
 
 
@@ -53,6 +55,9 @@ NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
 
 /// Totals of every chain of BOARD::GetNetChains(), by chain name.
 std::map<wxString, NET_CHAIN_TOTALS> ComputeAllNetChainTotals( BOARD& aBoard );
+
+/// Every track, arc, via and pad of the chain's member nets (what CHAIN_TOPOLOGY is given).
+std::set<BOARD_CONNECTED_ITEM*> NetChainItems( BOARD& aBoard, const NET_CHAIN& aChain );
 
 /**
  * A net's routed length (and delay) as the matched-length DRC measures it: every track, arc,

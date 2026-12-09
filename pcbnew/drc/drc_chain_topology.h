@@ -82,6 +82,7 @@ public:
         VECTOR2I              b;                    ///< where the walk leaves it
         PCB_LAYER_ID          layer = UNDEFINED_LAYER;   ///< layer at a
         PCB_LAYER_ID          toLayer = UNDEFINED_LAYER; ///< layer at b (differs for vias)
+        const PAD*            padAtB = nullptr;     ///< the pad the walk reaches at b, if any
         double                length = 0.0;
         double                delay = 0.0;
     };

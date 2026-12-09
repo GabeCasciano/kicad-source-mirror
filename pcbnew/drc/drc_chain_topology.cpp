@@ -923,16 +923,17 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
         m_trunkDelay += graph.edges[eIdx].delay;
     }
 
+    // kicad-custom: the pads at each graph node.
+    std::map<int, std::vector<PAD*>> nodePads;
+
+    for( const auto& [pad, nodes] : graph.padNodes )
+    {
+        for( int n : nodes )
+            nodePads[n].push_back( pad );
+    }
+
     // kicad-custom: pad-to-die of every pad on the trunk (each pad once, whatever its layers).
     {
-        std::map<int, std::vector<PAD*>> nodePads;
-
-        for( const auto& [pad, nodes] : graph.padNodes )
-        {
-            for( int n : nodes )
-                nodePads[n].push_back( pad );
-        }
-
         std::set<PAD*> trunkPads;
 
         for( int n : trunkNodes )
@@ -969,9 +970,17 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
         const Edge& e = graph.edges[trunkEdges[i]];
         const int   from = trunkNodes[i + 1];
         const int   to = trunkNodes[i];
+        auto        padsTo = nodePads.find( to );
+        const PAD*  padTo = padsTo != nodePads.end() ? padsTo->second.front() : nullptr;
 
         if( !e.sourceItem && !e.padA && e.length == 0.0 )
+        {
+            // A dropped tie still leads into a pad: the edge before it reaches that pad.
+            if( padTo && !m_trunk.empty() && !m_trunk.back().padAtB )
+                m_trunk.back().padAtB = padTo;
+
             continue;
+        }
 
         TRUNK_EDGE edge;
         edge.item = e.sourceItem;
@@ -981,6 +990,7 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
         edge.b = graph.nodePos[to];
         edge.layer = graph.nodeLayer[from];
         edge.toLayer = graph.nodeLayer[to];
+        edge.padAtB = padTo;
         edge.length = e.length;
         edge.delay = e.delay;
         m_trunk.push_back( edge );

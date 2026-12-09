@@ -59,6 +59,17 @@ std::map<int, std::vector<BOARD_CONNECTED_ITEM*>> itemsOfNets( BOARD& aBoard, co
 }
 
 
+std::set<int> memberNets( const NET_CHAIN& aChain )
+{
+    std::set<int> nets;
+
+    for( const NETINFO_ITEM* net : aChain.members )
+        nets.insert( net->GetNetCode() );
+
+    return nets;
+}
+
+
 int64_t routedLength( BOARD& aBoard, const std::vector<BOARD_CONNECTED_ITEM*>& aItems, int64_t* aDelay )
 {
     LENGTH_DELAY_CALCULATION* calc = aBoard.GetLengthCalculation();
@@ -112,6 +123,17 @@ int64_t NetRoutedLength( BOARD& aBoard, int aNetCode, int64_t* aDelay )
 }
 
 
+std::set<BOARD_CONNECTED_ITEM*> NetChainItems( BOARD& aBoard, const NET_CHAIN& aChain )
+{
+    std::set<BOARD_CONNECTED_ITEM*> chainItems;
+
+    for( const auto& [net, netItems] : itemsOfNets( aBoard, memberNets( aChain ) ) )
+        chainItems.insert( netItems.begin(), netItems.end() );
+
+    return chainItems;
+}
+
+
 NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
 {
     NET_CHAIN_TOTALS totals;
@@ -125,12 +147,7 @@ NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
         totals.bridgeDelay += NetChainBridgeDelay( aBoard, *bridge.padA, *bridge.padB );
     }
 
-    std::set<int> nets;
-
-    for( const NETINFO_ITEM* net : aChain.members )
-        nets.insert( net->GetNetCode() );
-
-    std::map<int, std::vector<BOARD_CONNECTED_ITEM*>> items = itemsOfNets( aBoard, nets );
+    std::map<int, std::vector<BOARD_CONNECTED_ITEM*>> items = itemsOfNets( aBoard, memberNets( aChain ) );
 
     if( aChain.terminalA == niluuid || aChain.terminalB == niluuid )
     {
