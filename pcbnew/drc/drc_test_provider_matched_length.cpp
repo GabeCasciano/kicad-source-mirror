@@ -30,6 +30,8 @@
 #include <length_delay_calculation/length_delay_calculation.h>
 #include <lset.h>
 #include <net_chain_bridging.h>
+#include <xsignals/net_chain_totals.h>
+#include <xsignals/net_chains.h>
 
 #include <connectivity/connectivity_data.h>
 #include <connectivity/from_to_cache.h>
@@ -64,7 +66,7 @@ private:
     using CONNECTION = DRC_LENGTH_REPORT::ENTRY;
 
     void checkLengths( const DRC_CONSTRAINT& aConstraint,
-                       const std::vector<CONNECTION>& aMatchedConnections );
+                       const std::vector<CONNECTION>& aMatchedConnections, bool aNetChains = false );
     void checkSkews( const DRC_CONSTRAINT& aConstraint,
                      const std::vector<CONNECTION>& aMatchedConnections );
     void checkViaCounts( const DRC_CONSTRAINT& aConstraint,
@@ -87,7 +89,8 @@ private:
 };
 
 void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkLengths( const DRC_CONSTRAINT& aConstraint,
-                                                     const std::vector<CONNECTION>& aMatchedConnections )
+                                                     const std::vector<CONNECTION>& aMatchedConnections,
+                                                     bool aNetChains )
 {
     for( const DRC_LENGTH_REPORT::ENTRY& ent : aMatchedConnections )
     {
@@ -129,27 +132,34 @@ void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkLengths( const DRC_CONSTRAINT& aCons
         if( ( minViolation || maxViolation ) )
         {
             std::shared_ptr<DRC_ITEM> drcItem = DRC_ITEM::Create( DRCE_LENGTH_OUT_OF_RANGE );
+            wxString                  detail;
 
             if( minViolation )
             {
-                drcItem->SetErrorDetail( formatMsg( _( "(%s min length %s; actual %s)" ),
-                                                    aConstraint.GetName(),
-                                                    minLen,
-                                                    aConstraint.GetOption( DRC_CONSTRAINT::OPTIONS::TIME_DOMAIN )
-                                                            ? ent.totalDelay
-                                                            : ent.total,
-                                                    dataType ) );
+                detail = formatMsg( _( "(%s min length %s; actual %s)" ),
+                                    aConstraint.GetName(),
+                                    minLen,
+                                    aConstraint.GetOption( DRC_CONSTRAINT::OPTIONS::TIME_DOMAIN )
+                                            ? ent.totalDelay
+                                            : ent.total,
+                                    dataType );
             }
             else if( maxViolation )
             {
-                drcItem->SetErrorDetail( formatMsg( _( "(%s max length %s; actual %s)" ),
-                                                    aConstraint.GetName(),
-                                                    maxLen,
-                                                    aConstraint.GetOption( DRC_CONSTRAINT::OPTIONS::TIME_DOMAIN )
-                                                            ? ent.totalDelay
-                                                            : ent.total,
-                                                    dataType ) );
+                detail = formatMsg( _( "(%s max length %s; actual %s)" ),
+                                    aConstraint.GetName(),
+                                    maxLen,
+                                    aConstraint.GetOption( DRC_CONSTRAINT::OPTIONS::TIME_DOMAIN )
+                                            ? ent.totalDelay
+                                            : ent.total,
+                                    dataType );
             }
+
+            // kicad-custom: name the chain a net_chain_length violation is about.
+            if( aNetChains )
+                detail = wxString::Format( _( "%s on net chain '%s'" ), detail, ent.netname );
+
+            drcItem->SetErrorDetail( detail );
 
             for( auto offendingTrack : ent.items )
                 drcItem->AddItem( offendingTrack );
@@ -568,6 +578,25 @@ bool DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal( bool aDelayReportMode )
                 for( auto& [chainName, agg] : chainAgg )
                 {
                     CONNECTION constraintInput = agg;
+
+                    // kicad-custom (xSignals): a chain the board built is judged on its one
+                    // total (ComputeNetChainTotals), whichever of its nets the rule matched.
+                    if( const NET_CHAIN* chain = m_board->GetNetChains().Find( chainName ) )
+                    {
+                        NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *m_board, *chain );
+
+                        constraintInput.total = static_cast<double>( totals.length );
+                        constraintInput.totalDelay = static_cast<double>( totals.delay );
+                        constraintInput.totalRoute = static_cast<double>( totals.length );
+                        constraintInput.totalRouteDelay = static_cast<double>( totals.delay );
+                        constraintInput.totalVia = 0;
+                        constraintInput.totalViaDelay = 0;
+                        constraintInput.totalPadToDie = 0;
+                        constraintInput.totalPadToDieDelay = 0;
+                        chainConnections.push_back( std::move( constraintInput ) );
+                        continue;
+                    }
+
                     std::shared_ptr<CHAIN_TOPOLOGY> topo = chainTopologyFor( chainName );
 
                     if( topo && topo->IsValid() )
@@ -597,7 +626,7 @@ bool DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal( bool aDelayReportMode )
                     chainConnections.push_back( std::move( constraintInput ) );
                 }
 
-                checkLengths( *netChainLengthConstraint, chainConnections );
+                checkLengths( *netChainLengthConstraint, chainConnections, true );
             }
 
             if( lengthConstraint && lengthConstraint->GetSeverity() != RPT_SEVERITY_IGNORE )
@@ -690,6 +719,11 @@ void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkStubLengths(
     for( const wxString& chainName : chainNames )
     {
         std::shared_ptr<CHAIN_TOPOLOGY> topoPtr = chainTopologyFor( chainName );
+
+        // kicad-custom (xSignals): a chain the board built has no stubs without a trunk (no
+        // ends, a loop or a gap); upstream's per-net proxy below would call whole nets stubs.
+        if( m_board->GetNetChains().Find( chainName ) )
+            handledByTopology.insert( chainName );
 
         if( !topoPtr || !topoPtr->IsValid() )
             continue;

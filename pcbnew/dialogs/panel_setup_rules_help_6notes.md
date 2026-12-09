@@ -27,7 +27,7 @@ text formatting when saved.
 
 `net_chain_length` vs `length`:
 
-When a net belongs to a chain and both constraints match, `net_chain_length` is checked against the trunk (the unique path between the two terminal pads) and `length` is ignored.  Stubs branching off the trunk don't count toward the trunk length; use `stub_length` to bound them.  If the chain has no terminal pads or the routed copper contains a loop, `net_chain_length` falls back to the sum of every member net plus series-passive bridging.  Nets that don't belong to a chain still see `length`.
+When a net belongs to a chain and both constraints match, `net_chain_length` is checked against the chain total (the trunk between the two end pads) and `length` is ignored.  Stubs branching off the trunk don't count toward the total; use `stub_length` to bound them (a chain without end pads has no stubs).  If the chain has no end pads or the routed copper contains a loop, the total is the sum of every member net plus the series parts.  Nets that don't belong to a chain still see `length`.
 
 Time-domain targets:
 
