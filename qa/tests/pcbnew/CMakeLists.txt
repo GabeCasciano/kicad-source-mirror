@@ -80,6 +80,7 @@ set( QA_PCBNEW_SRCS
     test_pcb_control_rehatch.cpp
     test_pns_basics.cpp
     test_pns_frame.cpp
+    test_pns_rotated_routing.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp
