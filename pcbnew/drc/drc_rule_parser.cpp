@@ -515,7 +515,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
                          "disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, "
                          "min_resolved_spokes, solder_mask_expansion, solder_paste_abs_margin, "
                          "solder_paste_rel_margin, length, skew, via_count, via_dangling, via_diameter, "
-                         "diff_pair_gap or diff_pair_uncoupled" ) );
+                         "diff_pair_gap, diff_pair_uncoupled or return_path" ) );
 
         reportError( msg );
         return;
@@ -558,6 +558,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
     case T_physical_clearance:        c.m_Type = PHYSICAL_CLEARANCE_CONSTRAINT;        break;
     case T_physical_hole_clearance:   c.m_Type = PHYSICAL_HOLE_CLEARANCE_CONSTRAINT;   break;
     case T_bridged_mask:              c.m_Type = BRIDGED_MASK_CONSTRAINT;              break;
+    case T_return_path:               c.m_Type = RETURN_PATH_CONSTRAINT;               break;
     default:
         expected( wxT( "assertion, clearance, hole_clearance, edge_clearance, physical_clearance, "
                        "physical_hole_clearance, courtyard_clearance, silk_clearance, hole_size, "
@@ -565,7 +566,8 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
                        "disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, "
                        "min_resolved_spokes, solder_mask_expansion, solder_mask_sliver, "
                        "solder_paste_abs_margin, solder_paste_rel_margin, length, skew, via_count, "
-                       "via_dangling, via_diameter, diff_pair_gap, diff_pair_uncoupled or bridged_mask" ) );
+                       "via_dangling, via_diameter, diff_pair_gap, diff_pair_uncoupled, bridged_mask or "
+                       "return_path" ) );
         return;
     }
 
@@ -701,6 +703,12 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
         aRule->AddConstraint( c );
         return;
     }
+    else if( c.m_Type == RETURN_PATH_CONSTRAINT )
+    {
+        parseReturnPathOptions( c );
+        aRule->AddConstraint( c );
+        return;
+    }
 
     for( token = NextTok(); token != T_RIGHT && token != T_EOF; token = NextTok() )
     {
@@ -795,6 +803,146 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
     }
 
     aRule->AddConstraint( c );
+}
+
+
+// kicad-custom: (constraint return_path [(layer "In1.Cu")]... [(net "GND*")]
+//                                       [(margin 0.3mm) | (margin_factor 3)] [(stitch_distance 1mm)])
+// A superset of upstream v11's (layer ...) (net ...).  Unlike v11, a bad layer or an unknown option
+// is an error (upstream #25845: a typo silently disabled the check).
+void DRC_RULES_PARSER::parseReturnPathOptions( DRC_CONSTRAINT& aConstraint )
+{
+    bool      haveMargin = false;
+    bool      haveFactor = false;
+    int       value = 0;
+    EDA_UNITS units = EDA_UNITS::UNSCALED;
+    wxString  layerSource;
+
+    for( T token = NextTok(); token != T_RIGHT && token != T_EOF; token = NextTok() )
+    {
+        if( token != T_LEFT )
+            reportError( _( "Missing '('." ) );
+
+        token = NextTok();
+
+        switch( token )
+        {
+        case T_layer:
+        {
+            LSET layers = parseLayer( &layerSource );
+
+            if( ( layers & ~LSET::AllCuMask() ).any() && !layers.test( Rescue ) )
+                reportError( _( "return_path reference layers must be copper layers." ) );
+
+            aConstraint.m_ReferenceLayers |= layers;
+            break;
+        }
+
+        case T_net:
+            token = NextTok();
+
+            if( (int) token == DSN_RIGHT )
+            {
+                reportError( _( "Missing net name." ) );
+                break;
+            }
+
+            if( IsSymbol( token ) || (int) token == DSN_NUMBER )
+            {
+                checkUnresolvedTextVariable();
+                aConstraint.m_ReferenceNet = FromUTF8();
+            }
+            else
+            {
+                expected( _( "net name" ) );    // translate "net name"; it is not a token
+                break;
+            }
+
+            if( (int) NextTok() != DSN_RIGHT )
+                reportError( _( "Missing ')'." ) );
+
+            break;
+
+        case T_margin:
+        case T_stitch_distance:
+        {
+            bool     isMargin = token == T_margin;
+            size_t   offset = CurOffset() + GetTokenString( token ).length();
+            wxString expr = parseExpression();
+
+            if( expr.IsEmpty() )
+            {
+                reportError( isMargin ? _( "Missing margin value." ) : _( "Missing stitch_distance value." ) );
+                break;
+            }
+
+            parseValueWithUnits( (int) offset, expr, value, units );
+
+            if( UNITS_PROVIDER::GetTypeFromUnits( units ) == EDA_DATA_TYPE::TIME )
+                reportError( _( "Time based units not allowed for constraint type." ) );
+
+            if( isMargin )
+            {
+                haveMargin = true;
+
+                if( value < 0 )
+                    reportError( _( "margin must be 0 or more." ) );
+                else
+                    aConstraint.m_ReturnMargin = value;
+            }
+            else
+            {
+                if( value <= 0 )
+                    reportError( _( "stitch_distance must be greater than 0." ) );
+                else
+                    aConstraint.m_StitchDistance = value;
+            }
+
+            break;
+        }
+
+        case T_margin_factor:
+        {
+            haveFactor = true;
+            token = NextTok();
+
+            if( (int) token == DSN_RIGHT )
+            {
+                reportError( _( "Missing margin_factor value." ) );
+                break;
+            }
+
+            double factor = 0.0;
+
+            // parseValueWithUnits() returns an int, which would truncate 2.5
+            if( (int) token != DSN_NUMBER || !wxString::FromUTF8( CurText() ).ToCDouble( &factor ) )
+            {
+                expected( _( "number" ) );  // translate "number"; it is not a token
+                break;
+            }
+
+            if( factor < 0.0 )
+                reportError( _( "margin_factor must be 0 or more." ) );
+            else
+                aConstraint.m_ReturnMarginFactor = factor;
+
+            if( (int) NextTok() != DSN_RIGHT )
+                reportError( _( "Missing ')'." ) );
+
+            break;
+        }
+
+        case T_EOF:
+            reportError( _( "Incomplete statement." ) );
+            return;
+
+        default:
+            expected( wxT( "layer, net, margin, margin_factor or stitch_distance" ) );
+        }
+    }
+
+    if( haveMargin && haveFactor )
+        reportError( _( "return_path takes margin or margin_factor, not both." ) );
 }
 
 

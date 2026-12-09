@@ -27,12 +27,15 @@ ignore
 inner
 layer
 length
+margin
+margin_factor
 max
 mechanical_clearance
 mechanical_hole_clearance
 micro_via
 min
 min_resolved_spokes
+net
 none
 npth
 opt
@@ -41,6 +44,7 @@ pad
 pth
 physical_clearance
 physical_hole_clearance
+return_path
 rule
 severity
 silk_clearance
@@ -49,6 +53,7 @@ solder_mask_expansion
 solder_paste_abs_margin
 solder_paste_rel_margin
 solder_mask_sliver
+stitch_distance
 solid
 text
 text_height
