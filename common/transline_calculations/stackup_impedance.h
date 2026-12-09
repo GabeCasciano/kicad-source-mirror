@@ -109,6 +109,9 @@ struct IMPEDANCE_RESULT
 
     double EpsilonEff = 0.0;       ///< of the single trace, or of the pair's odd mode
     double PropagationDelay = 0.0; ///< s/m, of the single trace, or of the pair's odd mode
+
+    double EpsilonEffEven = 0.0;       ///< pair: of the even mode; single: EpsilonEff
+    double PropagationDelayEven = 0.0; ///< s/m; pair: of the even mode; single: PropagationDelay
 };
 
 
@@ -135,6 +138,17 @@ IMPEDANCE_RESULT Analyse( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LIN
  */
 std::optional<double> SolveWidth( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LINE& aLine,
                                   double aTargetImpedance );
+
+/**
+ * Edge-to-edge gap that gives a pair of width aLine.Width the differential impedance
+ * aTargetZdiff (aLine.Gap is ignored).  Zdiff rises with the gap towards twice the single-trace
+ * Z0; the gap is bracketed between 0.02 and 20 times the height to the nearest plane and found
+ * by false position (Illinois), as in SolveWidth.
+ *
+ * @return nothing if no gap in that range gives the target.
+ */
+std::optional<double> SolveGap( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LINE& aLine,
+                                double aTargetZdiff );
 
 } // namespace STACKUP_IMPEDANCE
 

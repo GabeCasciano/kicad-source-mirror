@@ -59,6 +59,7 @@
 #include <optional>
 
 #include <transline_calculations/stackup_impedance.h>
+#include <transline_calculations/units.h>
 #include <transline_calculations/units_scales.h>
 
 
@@ -375,6 +376,91 @@ BOOST_AUTO_TEST_CASE( RejectsUnusableLines )
 
     // No width makes a 500 ohm single trace on this stackup
     BOOST_TEST( !SolveWidth( stackup, line( 0, -1, 1, 0.0 ), 500.0 ) );
+}
+
+
+// A pair's even mode has more of its field in the dielectric than its odd mode
+BOOST_AUTO_TEST_CASE( EvenModeOfPair )
+{
+    const IMPEDANCE_RESULT r = Analyse( jlc06161h3313(), line( 0, -1, 1, 5.34 * MIL, 6.0 * MIL ) );
+
+    BOOST_REQUIRE( r.Valid );
+    BOOST_TEST( r.EpsilonEffEven > r.EpsilonEff );
+    BOOST_CHECK_CLOSE( r.PropagationDelayEven, std::sqrt( r.EpsilonEffEven ) / TC::C0, 1e-9 );
+}
+
+
+BOOST_AUTO_TEST_CASE( EvenModeOfSingle )
+{
+    const IMPEDANCE_RESULT r = Analyse( jlc06161h3313(), line( 0, -1, 1, 5.94 * MIL ) );
+
+    BOOST_REQUIRE( r.Valid );
+    BOOST_TEST( r.EpsilonEffEven == r.EpsilonEff );
+    BOOST_TEST( r.PropagationDelayEven == r.PropagationDelay );
+}
+
+
+// In a homogeneous dielectric both modes travel at the speed of light in that dielectric
+BOOST_AUTO_TEST_CASE( HomogeneousStriplineModesAgree )
+{
+    IMPEDANCE_STACKUP stackup = jlc06161h3313();
+
+    for( ITEM& item : stackup.Items )
+    {
+        if( item.Type == ITEM::TYPE::DIELECTRIC )
+            item.EpsilonR = 4.0;
+    }
+
+    const IMPEDANCE_RESULT r = Analyse( stackup, line( 2, 1, 3, 5.03 * MIL, 6.0 * MIL ) );
+
+    BOOST_REQUIRE( r.Valid );
+    BOOST_CHECK_CLOSE( r.EpsilonEff, 4.0, 1.0 );
+    BOOST_CHECK_CLOSE( r.EpsilonEffEven, 4.0, 1.0 );
+}
+
+
+// The gap that gives a pair of JLCPCB's width its Zdiff is JLCPCB's gap
+BOOST_AUTO_TEST_CASE( SolveGapRoundTrip )
+{
+    const IMPEDANCE_STACKUP stackup = jlc06161h3313();
+
+    struct CASE
+    {
+        const char* Name;
+        int         Signal;
+        int         TopRef;
+        int         BottomRef;
+        double      WidthMil;
+    };
+
+    for( const CASE& c : { CASE{ "L1", 0, -1, 1, 5.34 }, CASE{ "L3", 2, 1, 3, 5.03 } } )
+    {
+        BOOST_TEST_CONTEXT( c.Name )
+        {
+            const IMPEDANCE_LINE        l = line( c.Signal, c.TopRef, c.BottomRef, c.WidthMil * MIL );
+            const std::optional<double> g = SolveGap( stackup, l, 90.0 );
+
+            BOOST_REQUIRE( g.has_value() );
+            BOOST_TEST_MESSAGE( c.Name << ": gap " << *g / MIL << " mil, JLCPCB 6.0 mil" );
+            BOOST_CHECK_CLOSE( *g, 6.0 * MIL, 10.0 );
+
+            IMPEDANCE_LINE solved = l;
+            solved.Gap = *g;
+            BOOST_CHECK_CLOSE( Analyse( stackup, solved ).Zdiff, 90.0, 0.1 );
+        }
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( SolveGapUnreachable )
+{
+    const IMPEDANCE_STACKUP stackup = jlc06161h3313();
+    const IMPEDANCE_LINE    l = line( 0, -1, 1, 5.34 * MIL );
+
+    // Above twice the single-trace Z0: no gap is wide enough
+    BOOST_TEST( !SolveGap( stackup, l, 200.0 ) );
+    BOOST_TEST( !SolveGap( stackup, l, 0.0 ) );
+    BOOST_TEST( !SolveGap( stackup, l, std::numeric_limits<double>::quiet_NaN() ) );
 }
 
 

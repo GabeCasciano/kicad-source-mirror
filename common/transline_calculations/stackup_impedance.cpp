@@ -257,6 +257,7 @@ IMPEDANCE_RESULT Analyse( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LIN
         result.Zeven = even.Z0;
         result.Zcommon = 0.5 * even.Z0;
         result.EpsilonEff = odd.EpsilonEff;
+        result.EpsilonEffEven = even.EpsilonEff;
     }
     else
     {
@@ -267,9 +268,11 @@ IMPEDANCE_RESULT Analyse( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LIN
 
         result.Z0 = single.Z0;
         result.EpsilonEff = single.EpsilonEff;
+        result.EpsilonEffEven = single.EpsilonEff;
     }
 
     result.PropagationDelay = std::sqrt( result.EpsilonEff ) / TC::C0;
+    result.PropagationDelayEven = std::sqrt( result.EpsilonEffEven ) / TC::C0;
     result.Valid = true;
 
     return result;
@@ -398,6 +401,111 @@ std::optional<double> SolveWidth( const IMPEDANCE_STACKUP& aStackup, const IMPED
     }
 
     return etch + std::exp( uBest );
+}
+
+std::optional<double> SolveGap( const IMPEDANCE_STACKUP& aStackup, const IMPEDANCE_LINE& aLine,
+                                double aTargetZdiff )
+{
+    if( !std::isfinite( aTargetZdiff ) || !( aTargetZdiff > 0.0 ) )
+        return std::nullopt;
+
+    IMPEDANCE_LINE probe = aLine;
+    probe.Gap = 0.0;
+
+    const std::optional<TRANSLINE_CROSS_SECTION> probeSection = BuildCrossSection( aStackup, probe );
+
+    if( !probeSection )
+        return std::nullopt;
+
+    // The gap scales with the dielectric height to the nearest plane, as the width does
+    auto heightTo = [&]( bool aPlane, const std::vector<TRANSLINE_CROSS_SECTION::DIELECTRIC>& aSlabs )
+    {
+        double h = 0.0;
+
+        for( const TRANSLINE_CROSS_SECTION::DIELECTRIC& d : aSlabs )
+            h += d.Thickness;
+
+        return aPlane ? h : std::numeric_limits<double>::infinity();
+    };
+
+    const double hRef = std::min( heightTo( probeSection->PlaneBelow, probeSection->Below ),
+                                  heightTo( probeSection->PlaneAbove, probeSection->Above ) );
+
+    if( !std::isfinite( hRef ) || !( hRef > 0.0 ) )
+        return std::nullopt;
+
+    TRANSLINE_FIELD_SOLVER solver;
+    solver.SetMeshDensity( aStackup.MeshDensity );
+
+    LINE_MODEL model;
+    model.Section = *probeSection;
+    model.Pair = true;
+
+    // Zdiff rises as the traces move apart.  Work in u = ln( gap ).
+    auto zdiffAt = [&]( double aU )
+    {
+        model.Section.Gap = std::exp( aU );
+        return targetImpedance( solver, model );
+    };
+
+    double uLo = std::log( 0.02 * hRef );
+    double uHi = std::log( 20.0 * hRef );
+    double zLo = zdiffAt( uLo );
+    double zHi = zdiffAt( uHi );
+
+    if( !std::isfinite( zLo ) || !std::isfinite( zHi ) || aTargetZdiff < zLo || aTargetZdiff > zHi )
+        return std::nullopt;
+
+    // Bracketed: false position on ln Zdiff (Illinois), f rising from fLo <= 0 to fHi >= 0
+    double fLo = std::log( zLo / aTargetZdiff );
+    double fHi = std::log( zHi / aTargetZdiff );
+    double uBest = std::abs( fLo ) < std::abs( fHi ) ? uLo : uHi;
+    double fBest = std::min( std::abs( fLo ), std::abs( fHi ) );
+    int    side = 0;
+
+    for( int iter = 0; iter < 60 && fBest > 1e-5 && uHi - uLo > 1e-7; ++iter )
+    {
+        double u = uLo + ( uHi - uLo ) * fLo / ( fLo - fHi );
+
+        if( !( u > uLo && u < uHi ) )
+            u = 0.5 * ( uLo + uHi );
+
+        const double z = zdiffAt( u );
+
+        if( !std::isfinite( z ) )
+            return std::nullopt;
+
+        const double f = std::log( z / aTargetZdiff );
+
+        if( std::abs( f ) < fBest )
+        {
+            fBest = std::abs( f );
+            uBest = u;
+        }
+
+        if( f < 0.0 )
+        {
+            uLo = u;
+            fLo = f;
+
+            if( side == -1 )
+                fHi *= 0.5;
+
+            side = -1;
+        }
+        else
+        {
+            uHi = u;
+            fHi = f;
+
+            if( side == 1 )
+                fLo *= 0.5;
+
+            side = 1;
+        }
+    }
+
+    return std::exp( uBest );
 }
 
 } // namespace STACKUP_IMPEDANCE
