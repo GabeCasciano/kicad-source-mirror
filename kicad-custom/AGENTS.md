@@ -40,8 +40,9 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   Plan `docs/plans/2026-12-09-kicad-custom-rename.md`, design `…-design.md`.
 - **kicad-custom replaces the flatpak** (Gabriel, 2026-12-09): it is the default
   app for KiCad files; libraries in `~/opt/kicad-libraries/10.0`. The flatpak
-  (`org.kicad.KiCad` + 4 `.Library.*` packages) gets uninstalled only after
-  Gabriel has tried kicad-custom and says go; leave `~/.var/app/org.kicad.KiCad`.
+  (`org.kicad.KiCad` + 4 `.Library.*` packages) was **uninstalled 2026-12-09**
+  with Gabriel's go-ahead; its settings folder `~/.var/app/org.kicad.KiCad` is
+  kept. A fresh machine gets the libraries from GitLab via `install-libraries.sh`.
 - Next: feature 2 (impedance profiles) — brainstorming with Gabriel; research
   in `docs/research/2026-12-09-feature-2-impedance.md`.
 
@@ -158,11 +159,9 @@ works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
   `~/.local/bin`).
 - Build deps installed; `sudo` works without a password. Linker: mold, with
   four side targets linked by GNU ld (`link-fixups.cmake`).
-- Stock KiCad was the **10.0.8 flatpak** (`org.kicad.KiCad`, system install),
-  being replaced by kicad-custom; its libraries (copied to
-  `~/opt/kicad-libraries/10.0`) are under
-  `/var/lib/flatpak/runtime/org.kicad.KiCad.Library.*/x86_64/stable/active/files/`.
-  Its MIME package was the only definition of `*.kicad_pcb` etc. on this machine.
+- No stock KiCad any more: the 10.0.8 flatpak was removed 2026-12-09 (its
+  libraries were copied to `~/opt/kicad-libraries/10.0` first). KiCad's file types
+  are defined by kicad-custom's MIME files in `~/.local/share/mime`.
 - MIME defaults: kicad-custom for all KiCad types (explicit in
   `~/.config/mimeapps.list`, written by `build.sh`). Before: `.kicad_pcb`/`.kicad_sch`
   → flatpak, `.kicad_pro` → `kicad-rotgrid.desktop` (implicit).
