@@ -172,6 +172,7 @@ set( QA_COMMON_SRCS
     test_navlib_safe_init.cpp
 
     # Transmission line calculations
+    transline_calculations/test_cross_section_solver.cpp
     transline_calculations/test_soldermask.cpp
 )
 
