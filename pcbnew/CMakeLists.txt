@@ -417,6 +417,7 @@ set( PCBNEW_CLASS_SRCS
     layer_pairs.cpp
     load_select_footprint.cpp
     net_chain_bridging.cpp
+    xsignals/net_chain_totals.cpp
     menubar_footprint_editor.cpp
     menubar_pcb_editor.cpp
     padstack.cpp

@@ -130,6 +130,7 @@ set( QA_PCBNEW_SRCS
     xsignals/xsignals_test_board.cpp
     xsignals/test_net_chain_builder.cpp
     xsignals/test_net_chain_bridges.cpp
+    xsignals/test_net_chain_totals.cpp
 
     drc/test_custom_rule_severities.cpp
     drc/test_drc_backdrill_postmachining.cpp

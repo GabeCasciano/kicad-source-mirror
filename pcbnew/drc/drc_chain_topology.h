@@ -30,6 +30,7 @@
 
 class BOARD;
 class BOARD_CONNECTED_ITEM;
+class PAD;
 
 
 /**
@@ -51,6 +52,13 @@ class BOARD_CONNECTED_ITEM;
  *
  * When the topology cannot be reduced to a tree with both terminals reachable,
  * callers fall back to legacy aggregate / proxy semantics.
+ *
+ * kicad-custom (xSignals): tracks are measured like a net's routed length in the matched-length
+ * DRC — a track end at a pad's position, or inside a via, loses the copper inside it
+ * (LENGTH_DELAY_CALCULATION::OptimiseTraceInPad / OptimiseTraceInVia), except where two
+ * same-layer tracks simply join; a dangling track end inside a pad's copper but off its centre
+ * joins that pad through a zero-length edge; the pad-to-die length and delay of every pad on
+ * the trunk are added.  Trunk() lists the trunk's edges from end A to end B.
  */
 class CHAIN_TOPOLOGY
 {
@@ -62,6 +70,20 @@ public:
         std::vector<BOARD_CONNECTED_ITEM*> items;
         double                             length;
         double                             delay;
+    };
+
+    /// kicad-custom: one trunk edge, in walk order from terminal A to terminal B.
+    struct TRUNK_EDGE
+    {
+        BOARD_CONNECTED_ITEM* item = nullptr;       ///< track, arc or via; nullptr for a bridge
+        const PAD*            bridgePadA = nullptr; ///< bridge: the pad nearer terminal A
+        const PAD*            bridgePadB = nullptr;
+        VECTOR2I              a;                    ///< where the walk enters the edge
+        VECTOR2I              b;                    ///< where the walk leaves it
+        PCB_LAYER_ID          layer = UNDEFINED_LAYER;   ///< layer at a
+        PCB_LAYER_ID          toLayer = UNDEFINED_LAYER; ///< layer at b (differs for vias)
+        double                length = 0.0;
+        double                delay = 0.0;
     };
 
     enum class STATUS
@@ -84,6 +106,9 @@ public:
 
     const std::vector<STUB>& Stubs() const { return m_stubs; }
 
+    /// kicad-custom: the trunk's copper and bridge edges, end A → end B (empty unless OK).
+    const std::vector<TRUNK_EDGE>& Trunk() const { return m_trunk; }
+
     const wxString& GetChainName() const { return m_chainName; }
 
 private:
@@ -92,6 +117,7 @@ private:
     double            m_trunkLength = 0.0;
     double            m_trunkDelay = 0.0;
     std::vector<STUB> m_stubs;
+    std::vector<TRUNK_EDGE> m_trunk;
 };
 
 #endif // PCBNEW_DRC_CHAIN_TOPOLOGY_H

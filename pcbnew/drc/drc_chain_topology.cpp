@@ -23,12 +23,14 @@
 #include <map>
 #include <queue>
 #include <stack>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
 #include <board.h>
 #include <board_connected_item.h>
 #include <footprint.h>
+#include <geometry/shape.h>
 #include <length_delay_calculation/length_delay_calculation.h>
 #include <lset.h>
 #include <net_chain_bridging.h>
@@ -80,6 +82,15 @@ struct Edge
     double                delay;
     BOARD_CONNECTED_ITEM* sourceItem;  // can be null for synthetic split halves
     PCB_LAYER_ID          layer;       // signal layer for stub markers
+
+    // kicad-custom: tracks keep their centreline length and the copper clipped off each end
+    // (inside a pad or via) so a T-junction split can share the clipping out exactly.
+    double     geom = 0.0;
+    double     clipA = 0.0;
+    double     clipB = 0.0;
+    double     delayPerIU = 0.0;
+    const PAD* padA = nullptr;         // bridge edge: pad at nodeA
+    const PAD* padB = nullptr;         // bridge edge: pad at nodeB
 };
 
 
@@ -161,6 +172,74 @@ double trackDelay( const PCB_TRACK* aTrack, double aLength,
             LENGTH_DELAY_DOMAIN_OPT::WITH_DELAY_DETAIL );
 
     return static_cast<double>( stats.TrackDelay );
+}
+
+
+// kicad-custom: a track end's position, layer and net, to find simple same-layer joints.
+using TRACK_END_KEY = std::tuple<int, int, int, int>;
+
+
+TRACK_END_KEY trackEndKey( const PCB_TRACK* aTrack, const VECTOR2I& aPoint )
+{
+    return { aTrack->GetNetCode(), aPoint.x, aPoint.y, static_cast<int>( aTrack->GetLayer() ) };
+}
+
+
+// kicad-custom: what the net's routed length (matched-length DRC options) takes off one end of
+// a track — OptimiseTraceInPad / OptimiseTraceInVia re-run the copper inside a pad whose
+// position is that end, or inside a via there, straight from the pad or via centre (negative:
+// a track ending off a via's centre gains the distance to it).  0 at a simple joint of two
+// same-layer tracks, where the net's length merges them and touches nothing.
+double endClip( PCB_TRACK* aTrack, bool aStart, LENGTH_DELAY_CALCULATION* aCalc,
+                const std::vector<PAD*>& aPads, const std::vector<PCB_VIA*>& aVias,
+                const std::map<TRACK_END_KEY, int>& aTrackEnds )
+{
+    if( !aCalc )
+        return 0.0;
+
+    const VECTOR2I     pt = aStart ? aTrack->GetStart() : aTrack->GetEnd();
+    const PCB_LAYER_ID layer = aTrack->GetLayer();
+    auto               ends = aTrackEnds.find( trackEndKey( aTrack, pt ) );
+
+    if( ends != aTrackEnds.end() && ends->second == 2 )
+        return 0.0;
+
+    std::vector<LENGTH_DELAY_CALCULATION_ITEM> items{ aCalc->GetLengthCalculationItem( aTrack ) };
+
+    if( items.front().Type() != LENGTH_DELAY_CALCULATION_ITEM::TYPE::LINE )
+        return 0.0;
+
+    const double full = static_cast<double>( items.front().GetLine().Length() );
+
+    for( PAD* pad : aPads )
+    {
+        if( pad->GetNetCode() == aTrack->GetNetCode() && pad->GetPosition() == pt )
+            items.push_back( aCalc->GetLengthCalculationItem( pad ) );
+    }
+
+    for( PCB_VIA* via : aVias )
+    {
+        if( via->GetNetCode() != aTrack->GetNetCode() )
+            continue;
+
+        std::shared_ptr<SHAPE> shape = via->GetEffectiveShape( layer, FLASHING::ALWAYS_FLASHED );
+
+        if( shape && shape->Collide( pt, 0 ) )
+            items.push_back( aCalc->GetLengthCalculationItem( via ) );
+    }
+
+    if( items.size() == 1 )
+        return 0.0;
+
+    constexpr PATH_OPTIMISATIONS opts = {
+        .OptimiseVias = true, .MergeTracks = true, .OptimiseTracesInPads = true, .InferViaInPad = false
+    };
+
+    LENGTH_DELAY_STATS stats = aCalc->CalculateLengthDetails( items, opts, nullptr, nullptr,
+                                                              LENGTH_DELAY_LAYER_OPT::NO_LAYER_DETAIL,
+                                                              LENGTH_DELAY_DOMAIN_OPT::NO_DELAY_DETAIL );
+
+    return std::min( full - static_cast<double>( stats.TrackLength ), full );
 }
 
 
@@ -370,12 +449,23 @@ void splitTrackTJunctions( Graph& aGraph,
                 // Split the other edge at the projected point.  Replace the
                 // single Edge with two halves that share a new junction node,
                 // each carrying half the length / delay scaled by t.
-                double          fullLen = other.length;
-                double          fullDelay = other.delay;
                 int             oldA = other.nodeA;
                 int             oldB = other.nodeB;
                 BOARD_CONNECTED_ITEM* oldSrc = other.sourceItem;
                 PCB_LAYER_ID    oldLayer = other.layer;
+
+                // kicad-custom: split the centreline at t and give each half the clipping at
+                // its own end (spilling over when the junction sits inside the clipped copper).
+                double geom = other.geom > 0.0 ? other.geom : other.length;
+                double perIU = other.delayPerIU;
+                double g1 = geom * t;
+                double g2 = geom - g1;
+                double clipA1 = std::min( other.clipA, g1 );
+                double clipB2 = std::min( other.clipB, g2 );
+                double clipB1 = other.clipB - clipB2;
+                double clipA2 = other.clipA - clipA1;
+                double half1 = std::max( 0.0, g1 - clipA1 - clipB1 );
+                double half2 = std::max( 0.0, g2 - clipA2 - clipB2 );
 
                 int junctionNode =
                         aGraph.addNode( proj, endpointLayer, aIndex );
@@ -396,16 +486,24 @@ void splitTrackTJunctions( Graph& aGraph,
                 // Re-purpose `other` as the first half (oldA -> junction).
                 aGraph.edges[otherIdx].nodeA = oldA;
                 aGraph.edges[otherIdx].nodeB = junctionNode;
-                aGraph.edges[otherIdx].length = fullLen * t;
-                aGraph.edges[otherIdx].delay = fullDelay * t;
+                aGraph.edges[otherIdx].length = half1;
+                aGraph.edges[otherIdx].delay = perIU * half1;
+                aGraph.edges[otherIdx].geom = g1;
+                aGraph.edges[otherIdx].clipA = clipA1;
+                aGraph.edges[otherIdx].clipB = clipB1;
                 aGraph.adj[oldA].push_back( otherIdx );
                 aGraph.adj[junctionNode].push_back( otherIdx );
 
                 // Add the second half as a new edge (junction -> oldB).
-                aGraph.addEdge( junctionNode, oldB,
-                                fullLen * ( 1.0 - t ),
-                                fullDelay * ( 1.0 - t ),
-                                oldSrc, oldLayer );
+                int half = aGraph.addEdge( junctionNode, oldB, half2, perIU * half2, oldSrc, oldLayer );
+
+                if( half >= 0 )
+                {
+                    aGraph.edges[half].geom = g2;
+                    aGraph.edges[half].clipA = clipA2;
+                    aGraph.edges[half].clipB = clipB2;
+                    aGraph.edges[half].delayPerIU = perIU;
+                }
 
                 // Connect the original endpoint to the junction explicitly.
                 // (The endpoint's edge already terminates at endpointNode and
@@ -559,6 +657,41 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
     registerAllPadLayers( terminalA );
     registerAllPadLayers( terminalB );
 
+    // kicad-custom: the pads and vias of the chain's nets, and how many same-layer track ends
+    // meet at each point, for clipping track ends like the net's routed length does.
+    std::set<int>                memberNets;
+    std::vector<PAD*>            memberPads;
+    std::vector<PCB_VIA*>        memberVias;
+    std::map<TRACK_END_KEY, int> trackEnds;
+
+    for( BOARD_CONNECTED_ITEM* item : aChainItems )
+    {
+        if( !item )
+            continue;
+
+        memberNets.insert( item->GetNetCode() );
+
+        if( item->Type() == PCB_VIA_T )
+        {
+            memberVias.push_back( static_cast<PCB_VIA*>( item ) );
+        }
+        else if( item->Type() == PCB_TRACE_T || item->Type() == PCB_ARC_T )
+        {
+            PCB_TRACK* track = static_cast<PCB_TRACK*>( item );
+            trackEnds[trackEndKey( track, track->GetStart() )]++;
+            trackEnds[trackEndKey( track, track->GetEnd() )]++;
+        }
+    }
+
+    for( FOOTPRINT* fp : aBoard->Footprints() )
+    {
+        for( PAD* pad : fp->Pads() )
+        {
+            if( memberNets.count( pad->GetNetCode() ) )
+                memberPads.push_back( pad );
+        }
+    }
+
     // Edges from tracks, arcs, vias, and pads in the matched item set.
     for( BOARD_CONNECTED_ITEM* item : aChainItems )
     {
@@ -573,9 +706,25 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
             PCB_TRACK* track = static_cast<PCB_TRACK*>( item );
             int        nA = graph.addNode( track->GetStart(), track->GetLayer(), index );
             int        nB = graph.addNode( track->GetEnd(), track->GetLayer(), index );
-            double     len = track->GetLength();
-            double     dly = trackDelay( track, len, calc, fallbackDelayPerMm );
-            graph.addEdge( nA, nB, len, dly, track, track->GetLayer() );
+            double     geom = track->GetLength();
+            double     geomDelay = trackDelay( track, geom, calc, fallbackDelayPerMm );
+
+            // kicad-custom: measure the track like the net's routed length (in-pad and in-via
+            // copper clipped), delay in proportion.
+            double clipA = endClip( track, true, calc, memberPads, memberVias, trackEnds );
+            double clipB = endClip( track, false, calc, memberPads, memberVias, trackEnds );
+            double len = std::max( 0.0, geom - clipA - clipB );
+            double perIU = geom > 0.0 ? geomDelay / geom : 0.0;
+            int    e = graph.addEdge( nA, nB, len, perIU * len, track, track->GetLayer() );
+
+            if( e >= 0 )
+            {
+                graph.edges[e].geom = geom;
+                graph.edges[e].clipA = clipA;
+                graph.edges[e].clipB = clipB;
+                graph.edges[e].delayPerIU = perIU;
+            }
+
             break;
         }
         case PCB_VIA_T:
@@ -621,7 +770,67 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
 
         int nA = graph.addNode( br.padA->GetCenter(), anchorLayer, index );
         int nB = graph.addNode( br.padB->GetCenter(), anchorLayer, index );
-        graph.addEdge( nA, nB, br.length, br.delay, nullptr, anchorLayer );
+        int e = graph.addEdge( nA, nB, br.length, br.delay, nullptr, anchorLayer );
+
+        if( e >= 0 )
+        {
+            graph.edges[e].padA = br.padA;
+            graph.edges[e].padB = br.padB;
+        }
+    }
+
+    // kicad-custom: a dangling track end inside a pad's or via's copper but off its centre joins
+    // that pad or via (zero length), as the connectivity engine connects it.
+    const int copperEdgeCount = static_cast<int>( graph.edges.size() );
+
+    for( int eIdx = 0; eIdx < copperEdgeCount; ++eIdx )
+    {
+        BOARD_CONNECTED_ITEM* src = graph.edges[eIdx].sourceItem;
+
+        if( !src || ( src->Type() != PCB_TRACE_T && src->Type() != PCB_ARC_T ) )
+            continue;
+
+        const PCB_LAYER_ID layer = graph.edges[eIdx].layer;
+
+        for( int node : { graph.edges[eIdx].nodeA, graph.edges[eIdx].nodeB } )
+        {
+            if( graph.adj[node].size() != 1 )
+                continue;
+
+            const VECTOR2I pt = graph.nodePos[node];
+
+            for( PAD* pad : memberPads )
+            {
+                if( pad->GetNetCode() != src->GetNetCode() || pad->GetCenter() == pt || !pad->FlashLayer( layer ) )
+                    continue;
+
+                std::shared_ptr<SHAPE> shape = pad->GetEffectiveShape( layer );
+
+                if( !shape || !shape->Collide( pt, 0 ) )
+                    continue;
+
+                registerAllPadLayers( pad );
+                graph.addEdge( node, graph.addNode( pad->GetCenter(), layer, index ), 0.0, 0.0, nullptr, layer );
+                break;
+            }
+
+            if( graph.adj[node].size() != 1 )
+                continue;
+
+            for( PCB_VIA* via : memberVias )
+            {
+                if( via->GetNetCode() != src->GetNetCode() || via->GetPosition() == pt || !via->IsOnLayer( layer ) )
+                    continue;
+
+                std::shared_ptr<SHAPE> shape = via->GetEffectiveShape( layer, FLASHING::ALWAYS_FLASHED );
+
+                if( !shape || !shape->Collide( pt, 0 ) )
+                    continue;
+
+                graph.addEdge( node, graph.addNode( via->GetPosition(), layer, index ), 0.0, 0.0, nullptr, layer );
+                break;
+            }
+        }
     }
 
     // T-junction split pass on the populated graph.
@@ -712,6 +921,69 @@ CHAIN_TOPOLOGY::CHAIN_TOPOLOGY( BOARD* aBoard, const wxString& aChainName,
     {
         m_trunkLength += graph.edges[eIdx].length;
         m_trunkDelay += graph.edges[eIdx].delay;
+    }
+
+    // kicad-custom: pad-to-die of every pad on the trunk (each pad once, whatever its layers).
+    {
+        std::map<int, std::vector<PAD*>> nodePads;
+
+        for( const auto& [pad, nodes] : graph.padNodes )
+        {
+            for( int n : nodes )
+                nodePads[n].push_back( pad );
+        }
+
+        std::set<PAD*> trunkPads;
+
+        for( int n : trunkNodes )
+        {
+            auto it = nodePads.find( n );
+
+            if( it != nodePads.end() )
+                trunkPads.insert( it->second.begin(), it->second.end() );
+        }
+
+        for( PAD* pad : trunkPads )
+        {
+            if( !calc || ( pad->GetPadToDieLength() == 0 && pad->GetPadToDieDelay() == 0 ) )
+                continue;
+
+            constexpr PATH_OPTIMISATIONS opts = {
+                .OptimiseVias = false, .MergeTracks = false, .OptimiseTracesInPads = false, .InferViaInPad = false
+            };
+
+            std::vector<LENGTH_DELAY_CALCULATION_ITEM> items{ calc->GetLengthCalculationItem( pad ) };
+            LENGTH_DELAY_STATS stats = calc->CalculateLengthDetails( items, opts, nullptr, nullptr,
+                                                                     LENGTH_DELAY_LAYER_OPT::NO_LAYER_DETAIL,
+                                                                     LENGTH_DELAY_DOMAIN_OPT::WITH_DELAY_DETAIL );
+
+            m_trunkLength += stats.PadToDieLength;
+            m_trunkDelay += static_cast<double>( stats.PadToDieDelay );
+        }
+    }
+
+    // kicad-custom: the trunk edges in walk order, end A → end B.  Zero-length ties (pad layer
+    // stitches, off-centre joins, T-junction ties) carry nothing and are left out.
+    for( size_t i = trunkEdges.size(); i-- > 0; )
+    {
+        const Edge& e = graph.edges[trunkEdges[i]];
+        const int   from = trunkNodes[i + 1];
+        const int   to = trunkNodes[i];
+
+        if( !e.sourceItem && !e.padA && e.length == 0.0 )
+            continue;
+
+        TRUNK_EDGE edge;
+        edge.item = e.sourceItem;
+        edge.bridgePadA = e.nodeA == from ? e.padA : e.padB;
+        edge.bridgePadB = e.nodeA == from ? e.padB : e.padA;
+        edge.a = graph.nodePos[from];
+        edge.b = graph.nodePos[to];
+        edge.layer = graph.nodeLayer[from];
+        edge.toLayer = graph.nodeLayer[to];
+        edge.length = e.length;
+        edge.delay = e.delay;
+        m_trunk.push_back( edge );
     }
 
     // Stub identification: BFS from each non-trunk node not yet on a stub
