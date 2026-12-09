@@ -21,6 +21,7 @@
 #define PCBNEW_NET_CHAIN_BRIDGING_H
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <set>
 #include <tuple>
@@ -31,6 +32,23 @@
 class BOARD;
 class FOOTPRINT;
 class PAD;
+
+
+/*
+ * kicad-custom (xSignals): when the board's builder made a chain of this name
+ * (BOARD::GetNetChains().Find()), every function below uses exactly the builder's bridges
+ * (one pad pair per series part; parallel parts, DNP parts, power and diff-pair parts
+ * excluded) and NetChainBridgeDelay() for their delay.  Chains tagged by hand (no builder
+ * chain of that name) keep upstream's inference unchanged.
+ */
+
+
+/**
+ * The propagation delay (attoseconds) of the straight line between two bridge pads, priced
+ * like a track of the netclass of @a aA's net, on @a aA's footprint layer, at that netclass's
+ * track width.  0 when that netclass has no time-domain tuning profile for the layer.
+ */
+int64_t NetChainBridgeDelay( const BOARD& aBoard, const PAD& aA, const PAD& aB );
 
 
 /**
@@ -61,6 +79,9 @@ double BoardChainBridgingLength( const BOARD* aBoard, const wxString& aNetChain 
  * Pick a single per-IU-per-mm delay for a given chain.  Walks the chain's tracks until it
  * finds one with a tuning profile defined; returns aDefaultBridgeUnitDelay if none found. Shared
  * between the aggregate and per-edge bridge helpers so they always apply the same scaling.
+ *
+ * kicad-custom: for a builder chain, the delay per mm of the first bridge's context (see
+ * NetChainBridgeDelay()), or 0 when the chain has no bridge.
  */
 double ChainBridgingDelayPerMm( const BOARD* aBoard, const wxString& aNetChain, double aDefaultBridgeUnitDelay = 0.0 );
 

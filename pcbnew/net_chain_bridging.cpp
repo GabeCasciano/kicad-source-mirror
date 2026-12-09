@@ -25,16 +25,79 @@
 #include <base_units.h>
 #include <board.h>
 #include <footprint.h>
+#include <geometry/shape_line_chain.h>
+#include <length_delay_calculation/length_delay_calculation.h>
 #include <math/vector2d.h>
+#include <netclass.h>
 #include <netinfo.h>
 #include <pad.h>
 #include <pcb_track.h>
+#include <xsignals/net_chains.h>
+
+
+namespace
+{
+/// The builder's chain called @a aNetChain, or nullptr for hand-tagged (upstream) chains.
+const NET_CHAIN* builderChain( const BOARD* aBoard, const wxString& aNetChain )
+{
+    if( !aBoard || aNetChain.IsEmpty() )
+        return nullptr;
+
+    return aBoard->GetNetChains().Find( aNetChain );
+}
+
+
+TUNING_PROFILE_GEOMETRY_CONTEXT bridgeContext( const PAD& aA )
+{
+    NETINFO_ITEM*       net = aA.GetNet();
+    const NETCLASS*     netclass = net ? net->GetNetClass() : nullptr;
+    const FOOTPRINT*    footprint = aA.GetParentFootprint();
+
+    TUNING_PROFILE_GEOMETRY_CONTEXT ctx;
+    ctx.NetClass = netclass;
+    ctx.Layer = footprint ? footprint->GetLayer() : F_Cu;
+    ctx.Width = netclass ? netclass->GetTrackWidth() : 0;
+    return ctx;
+}
+
+
+int64_t delayOfLine( const BOARD& aBoard, const VECTOR2I& aFrom, const VECTOR2I& aTo,
+                     const TUNING_PROFILE_GEOMETRY_CONTEXT& aCtx )
+{
+    LENGTH_DELAY_CALCULATION* calc = aBoard.GetLengthCalculation();
+
+    if( !calc || !aCtx.NetClass )
+        return 0;
+
+    SHAPE_LINE_CHAIN line( { aFrom, aTo } );
+    return calc->CalculatePropagationDelayForShapeLineChain( line, aCtx );
+}
+} // namespace
+
+
+int64_t NetChainBridgeDelay( const BOARD& aBoard, const PAD& aA, const PAD& aB )
+{
+    return delayOfLine( aBoard, aA.GetCenter(), aB.GetCenter(), bridgeContext( aA ) );
+}
 
 
 double FootprintChainBridgingLength( const FOOTPRINT* aFootprint, const wxString& aNetChain )
 {
     if( !aFootprint || aNetChain.IsEmpty() )
         return 0.0;
+
+    if( const NET_CHAIN* chain = builderChain( aFootprint->GetBoard(), aNetChain ) )
+    {
+        double length = 0.0;
+
+        for( const NET_CHAIN_BRIDGE& bridge : chain->bridges )
+        {
+            if( bridge.footprint == aFootprint )
+                length += static_cast<double>( bridge.Length() );
+        }
+
+        return length;
+    }
 
     std::vector<const PAD*> chainPads;
 
@@ -82,6 +145,16 @@ double BoardChainBridgingLength( const BOARD* aBoard, const wxString& aNetChain 
     if( !aBoard || aNetChain.IsEmpty() )
         return 0.0;
 
+    if( const NET_CHAIN* chain = builderChain( aBoard, aNetChain ) )
+    {
+        double length = 0.0;
+
+        for( const NET_CHAIN_BRIDGE& bridge : chain->bridges )
+            length += static_cast<double>( bridge.Length() );
+
+        return length;
+    }
+
     double total = 0.0;
 
     for( const FOOTPRINT* fp : aBoard->Footprints() )
@@ -93,10 +166,19 @@ double BoardChainBridgingLength( const BOARD* aBoard, const wxString& aNetChain 
 
 double ChainBridgingDelayPerMm( const BOARD* aBoard, const wxString& aNetChain, const double aDefaultBridgeUnitDelay )
 {
+    // kicad-custom: a builder chain prices its bridges like a track in the first bridge's
+    // context (one millimetre of it), 0 without bridges.
+    if( const NET_CHAIN* chain = builderChain( aBoard, aNetChain ) )
+    {
+        if( chain->bridges.empty() || !chain->bridges.front().padA )
+            return 0.0;
+
+        return static_cast<double>( delayOfLine( *aBoard, VECTOR2I( 0, 0 ), VECTOR2I( pcbIUScale.mmToIU( 1.0 ), 0 ),
+                                                 bridgeContext( *chain->bridges.front().padA ) ) );
+    }
+
     // kicad-custom (port): KiCad 10.0.8 tuning profiles have no net-chain bridge propagation
-    // delay field (upstream a5e880ee32), so every chain uses the caller's default.
-    wxUnusedVar( aBoard );
-    wxUnusedVar( aNetChain );
+    // delay field (upstream a5e880ee32), so hand-tagged chains use the caller's default.
     return aDefaultBridgeUnitDelay;
 }
 
@@ -106,6 +188,22 @@ std::tuple<double, double> BoardChainBridging( const BOARD* aBoard, const wxStri
 {
     if( !aBoard || aNetChain.IsEmpty() )
         return { 0.0, 0.0 };
+
+    // kicad-custom: a builder chain sums each bridge's own delay (bridges on different
+    // layers price differently).
+    if( builderChain( aBoard, aNetChain ) )
+    {
+        double lengthIU = 0.0;
+        double delayIU = 0.0;
+
+        for( const CHAIN_BRIDGE& bridge : EnumerateChainBridges( aBoard, aNetChain ) )
+        {
+            lengthIU += bridge.length;
+            delayIU += bridge.delay;
+        }
+
+        return { lengthIU, delayIU };
+    }
 
     double lengthIU = BoardChainBridgingLength( aBoard, aNetChain );
 
@@ -126,6 +224,23 @@ std::vector<CHAIN_BRIDGE> EnumerateChainBridges( const BOARD* aBoard, const wxSt
 
     if( !aBoard || aNetChain.IsEmpty() )
         return bridges;
+
+    if( const NET_CHAIN* chain = builderChain( aBoard, aNetChain ) )
+    {
+        for( const NET_CHAIN_BRIDGE& bridge : chain->bridges )
+        {
+            if( !bridge.padA || !bridge.padB )
+                continue;
+
+            // CHAIN_BRIDGE carries mutable pads (upstream API); the builder never changes them.
+            bridges.push_back( CHAIN_BRIDGE{ const_cast<PAD*>( bridge.padA ), const_cast<PAD*>( bridge.padB ),
+                                             static_cast<double>( bridge.Length() ),
+                                             static_cast<double>( NetChainBridgeDelay( *aBoard, *bridge.padA,
+                                                                                       *bridge.padB ) ) } );
+        }
+
+        return bridges;
+    }
 
     const double delayIUPerMm = ChainBridgingDelayPerMm( aBoard, aNetChain, aDefaultBridgeUnitDelay );
 
