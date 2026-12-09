@@ -45,7 +45,7 @@ Branch `feature/si-reflection`; worktree `~/Documents/Project/KiCAD-Mods/worktre
 pairs; return-path/plane effects (feature 3); kicad-cli; DRC on SI results; power-aware IBIS; package parasitics.
 
 **Dependencies and exact APIs consumed**
-- Feature 2 (hard; phase 3): `STACKUP_IMPEDANCE::GetReferenceLayers( PCB_LAYER_ID ) → std::pair<PCB_LAYER_ID,
+- Feature 2 (hard; phase 3): `BOARD_IMPEDANCE::GetReferenceLayers( PCB_LAYER_ID ) → std::pair<PCB_LAYER_ID,
   PCB_LAYER_ID>` and `Analyse( layer, int aWidth, std::optional<int> aGap, refs ) → { z0, zdiff?, eps_eff,
   delay_ps_per_mm }`, **plus** `z0_even`, `z0_odd`, `delay_even_ps_per_mm`, `delay_odd_ps_per_mm` and a failure
   flag/message (the core already computes Z0_E/Z0_O/UNIT_PROP_DELAY_EVEN/ODD; ask feature 2 to expose them, else
@@ -570,13 +570,13 @@ SI_TOPOLOGY SiBuildTopology( const BOARD& aBoard, const std::vector<int>& aNetCo
 
 **Files:**
 - Create: `pcbnew/si/si_line_params.{h,cpp}`
-- Modify, only if feature 2 merged without them: feature 2's `STACKUP_IMPEDANCE` result. Add `z0_even`, `z0_odd`,
+- Modify, only if feature 2 merged without them: feature 2's `LINE_IMPEDANCE` result (`pcbnew` adapter `BOARD_IMPEDANCE`; feature 2 plan Task 2 already includes them). Add `z0_even`, `z0_odd`,
   `delay_even_ps_per_mm`, `delay_odd_ps_per_mm` (from the core's `Z0_E`, `Z0_O`, `UNIT_PROP_DELAY_EVEN/ODD`; ps/cm ÷ 10),
   plus `valid`/`error`.
 - Test: `qa/tests/pcbnew/si/test_si_line_params.cpp`, on feature 2's JLC 4-layer fixture board.
 
 **Interfaces:**
-- Consumes: `STACKUP_IMPEDANCE::GetReferenceLayers`, `::Analyse` (feature 2; see §1).
+- Consumes: `BOARD_IMPEDANCE::GetReferenceLayers`, `BOARD_IMPEDANCE::Analyse`/`AnalyseTrack` → `LINE_IMPEDANCE` (feature 2; see §1).
 - Produces:
 ```cpp
 class SI_LINE_PARAMS_SOURCE {
