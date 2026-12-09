@@ -221,6 +221,7 @@ set( PCBNEW_DIALOGS
     dialogs/panel_setup_tuning_patterns_base.cpp
     dialogs/panel_setup_tuning_profiles_base.cpp
     dialogs/panel_setup_tuning_profiles.cpp
+    dialogs/panel_setup_xsignals.cpp
     dialogs/panel_setup_tuning_profile_info_base.cpp
     dialogs/panel_setup_tuning_profile_info.cpp
     dialogs/panel_setup_zones.cpp
@@ -419,6 +420,7 @@ set( PCBNEW_CLASS_SRCS
     net_chain_bridging.cpp
     xsignals/net_chain_path.cpp
     xsignals/net_chain_totals.cpp
+    xsignals/xsignals_panel_model.cpp
     menubar_footprint_editor.cpp
     menubar_pcb_editor.cpp
     padstack.cpp
