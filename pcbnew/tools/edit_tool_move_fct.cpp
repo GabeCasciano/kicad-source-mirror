@@ -1035,6 +1035,17 @@ bool EDIT_TOOL::doMoveSelection( const TOOL_EVENT& aEvent, BOARD_COMMIT* aCommit
                     break;
                 }
 
+                // Rotated grid: the 45/90 snap lines follow the grid's own axes.  Directions are
+                // integer vectors, so give the turned ones a long length to keep them exact.
+                if( !grid.GetGridRotation().IsZero() )
+                {
+                    for( VECTOR2I& dir : directions )
+                    {
+                        VECTOR2D turned = grid.GridDirectionToWorld( VECTOR2D( dir ) );
+                        dir = KiROUND( turned.Resize( 1e9 ) );
+                    }
+                }
+
                 grid.SetSnapLineDirections( directions );
 
                 if( directions.empty() )
@@ -1146,7 +1157,19 @@ bool EDIT_TOOL::doMoveSelection( const TOOL_EVENT& aEvent, BOARD_COMMIT* aCommit
                     m_cursor = grid.BestSnapAnchor( mousePos, layers, selectionGrid, sel_items );
                 }
 
-                if( axisLock == AXIS_LOCK::HORIZONTAL )
+                if( axisLock != AXIS_LOCK::NONE && !grid.GetGridRotation().IsZero() )
+                {
+                    // Rotated grid: lock to the grid's own horizontal/vertical axis.
+                    VECTOR2D local = grid.WorldDirectionToGrid( VECTOR2D( m_cursor - prevPos ) );
+
+                    if( axisLock == AXIS_LOCK::HORIZONTAL )
+                        local.y = 0.0;
+                    else
+                        local.x = 0.0;
+
+                    m_cursor = prevPos + KiROUND( grid.GridDirectionToWorld( local ) );
+                }
+                else if( axisLock == AXIS_LOCK::HORIZONTAL )
                     m_cursor.y = prevPos.y;
                 else if( axisLock == AXIS_LOCK::VERTICAL )
                     m_cursor.x = prevPos.x;
