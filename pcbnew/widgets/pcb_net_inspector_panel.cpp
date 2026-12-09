@@ -29,6 +29,7 @@
 #include <footprint.h>
 #include <length_delay_calculation/length_delay_calculation.h>
 #include <length_delay_calculation/length_delay_calculation_item.h>
+#include <net_chain_bridging.h>
 #include <pad.h>
 #include <pcb_edit_frame.h>
 #include <pcb_painter.h>
@@ -38,6 +39,8 @@
 #include <validators.h>
 #include <wildcards_and_files_ext.h>
 #include <eda_pattern_match.h>
+#include <map>
+#include <cmath>
 
 #include <wx/wupdlock.h>
 #include <wx/filedlg.h>
@@ -110,41 +113,53 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
 
     // Set up the column display vector
     m_columns.emplace_back( 0u, UNDEFINED_LAYER, _( "Name" ), _( "Net Name" ), CSV_COLUMN_DESC::CSV_QUOTE, false );
-    m_columns.emplace_back( 1u, UNDEFINED_LAYER, _( "Netclass" ), _( "Netclass" ), CSV_COLUMN_DESC::CSV_QUOTE, false );
+    m_columns.emplace_back( 1u, UNDEFINED_LAYER, _( "Net Chain" ), _( "Net Chain" ), CSV_COLUMN_DESC::CSV_QUOTE, false );
+    m_columns.emplace_back( 2u, UNDEFINED_LAYER, _( "Netclass" ), _( "Netclass" ), CSV_COLUMN_DESC::CSV_QUOTE, false );
 
     if( m_showTimeDomainDetails )
     {
-        m_columns.emplace_back( 2u, UNDEFINED_LAYER, _( "Total Delay" ), _( "Net Delay" ), CSV_COLUMN_DESC::CSV_NONE,
+        m_columns.emplace_back( 3u, UNDEFINED_LAYER, _( "Total Delay" ), _( "Net Delay" ), CSV_COLUMN_DESC::CSV_NONE,
                                 true );
     }
     else
     {
-        m_columns.emplace_back( 2u, UNDEFINED_LAYER, _( "Total Length" ), _( "Net Length" ), CSV_COLUMN_DESC::CSV_NONE,
+        m_columns.emplace_back( 3u, UNDEFINED_LAYER, _( "Total Length" ), _( "Net Length" ), CSV_COLUMN_DESC::CSV_NONE,
                                 true );
     }
-
-    m_columns.emplace_back( 3u, UNDEFINED_LAYER, _( "Via Count" ), _( "Via Count" ), CSV_COLUMN_DESC::CSV_NONE, false );
 
     if( m_showTimeDomainDetails )
     {
-        m_columns.emplace_back( 4u, UNDEFINED_LAYER, _( "Via Delay" ), _( "Via Delay" ), CSV_COLUMN_DESC::CSV_NONE,
-                                true );
-        m_columns.emplace_back( 5u, UNDEFINED_LAYER, _( "Track Delay" ), _( "Track Delay" ), CSV_COLUMN_DESC::CSV_NONE,
-                                true );
-        m_columns.emplace_back( 6u, UNDEFINED_LAYER, _( "Die Delay" ), _( "Die Delay" ), CSV_COLUMN_DESC::CSV_NONE,
-                                true );
-    }
-    else
-    {
-        m_columns.emplace_back( 4u, UNDEFINED_LAYER, _( "Via Length" ), _( "Via Length" ), CSV_COLUMN_DESC::CSV_NONE,
-                                true );
-        m_columns.emplace_back( 5u, UNDEFINED_LAYER, _( "Track Length" ), _( "Track Length" ),
+        m_columns.emplace_back( 4u, UNDEFINED_LAYER, _( "Net Chain Delay" ), _( "Net Chain Delay" ),
                                 CSV_COLUMN_DESC::CSV_NONE, true );
-        m_columns.emplace_back( 6u, UNDEFINED_LAYER, _( "Die Length" ), _( "Die Length" ), CSV_COLUMN_DESC::CSV_NONE,
+    }
+    else
+    {
+        m_columns.emplace_back( 4u, UNDEFINED_LAYER, _( "Net Chain Length" ), _( "Net Chain Length" ),
+                                CSV_COLUMN_DESC::CSV_NONE, true );
+    }
+
+    m_columns.emplace_back( 5u, UNDEFINED_LAYER, _( "Via Count" ), _( "Via Count" ), CSV_COLUMN_DESC::CSV_NONE, false );
+
+    if( m_showTimeDomainDetails )
+    {
+        m_columns.emplace_back( 6u, UNDEFINED_LAYER, _( "Via Delay" ), _( "Via Delay" ), CSV_COLUMN_DESC::CSV_NONE,
+                                true );
+        m_columns.emplace_back( 7u, UNDEFINED_LAYER, _( "Track Delay" ), _( "Track Delay" ), CSV_COLUMN_DESC::CSV_NONE,
+                                true );
+        m_columns.emplace_back( 8u, UNDEFINED_LAYER, _( "Die Delay" ), _( "Die Delay" ), CSV_COLUMN_DESC::CSV_NONE,
+                                true );
+    }
+    else
+    {
+        m_columns.emplace_back( 6u, UNDEFINED_LAYER, _( "Via Length" ), _( "Via Length" ), CSV_COLUMN_DESC::CSV_NONE,
+                                true );
+        m_columns.emplace_back( 7u, UNDEFINED_LAYER, _( "Track Length" ), _( "Track Length" ),
+                                CSV_COLUMN_DESC::CSV_NONE, true );
+        m_columns.emplace_back( 8u, UNDEFINED_LAYER, _( "Die Length" ), _( "Die Length" ), CSV_COLUMN_DESC::CSV_NONE,
                                 true );
     }
 
-    m_columns.emplace_back( 7u, UNDEFINED_LAYER, _( "Pad Count" ), _( "Pad Count" ), CSV_COLUMN_DESC::CSV_NONE, false );
+    m_columns.emplace_back( 9u, UNDEFINED_LAYER, _( "Pad Count" ), _( "Pad Count" ), CSV_COLUMN_DESC::CSV_NONE, false );
 
     const std::vector<std::function<void( void )>> add_col{
         [&]()
@@ -152,6 +167,12 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
             m_netsList->AppendTextColumn( m_columns[COLUMN_NAME].display_name, m_columns[COLUMN_NAME],
                                           wxDATAVIEW_CELL_INERT, -1, wxALIGN_LEFT,
                                           wxDATAVIEW_COL_RESIZABLE|wxDATAVIEW_COL_SORTABLE );
+        },
+        [&]()
+        {
+            m_netsList->AppendTextColumn( m_columns[COLUMN_NET_CHAIN].display_name, m_columns[COLUMN_NET_CHAIN],
+                                          wxDATAVIEW_CELL_INERT, -1, wxALIGN_LEFT,
+                                          wxDATAVIEW_COL_RESIZABLE|wxDATAVIEW_COL_REORDERABLE|wxDATAVIEW_COL_SORTABLE );
         },
         [&]()
         {
@@ -163,6 +184,12 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
         {
             m_netsList->AppendTextColumn( m_columns[COLUMN_TOTAL_LENGTH].display_name, m_columns[COLUMN_TOTAL_LENGTH],
                                           wxDATAVIEW_CELL_INERT, -1, wxALIGN_CENTER,
+                                          wxDATAVIEW_COL_RESIZABLE|wxDATAVIEW_COL_REORDERABLE|wxDATAVIEW_COL_SORTABLE );
+        },
+        [&]()
+        {
+            m_netsList->AppendTextColumn( m_columns[COLUMN_NET_CHAIN_LENGTH].display_name,
+                                          m_columns[COLUMN_NET_CHAIN_LENGTH], wxDATAVIEW_CELL_INERT, -1, wxALIGN_CENTER,
                                           wxDATAVIEW_COL_RESIZABLE|wxDATAVIEW_COL_REORDERABLE|wxDATAVIEW_COL_SORTABLE );
         },
         [&]()
@@ -228,10 +255,15 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
         }
     }
 
-    // Check that all rows are unique to protect against corrupted settings data
+    // Check that all columns are unique and in range to protect against corrupted settings data
     std::set<int> col_order_set( cfg->col_order.begin(), cfg->col_order.end() );
+    bool          invalidColumn = std::any_of( cfg->col_order.begin(), cfg->col_order.end(),
+                                               [totalNumColumns]( int aColumn )
+                                               {
+                                                   return aColumn < 0 || aColumn >= totalNumColumns;
+                                               } );
 
-    if( col_order_set.size() != cfg->col_order.size() )
+    if( col_order_set.size() != cfg->col_order.size() || invalidColumn )
     {
         for( std::size_t i = 0; i < cfg->col_order.size(); ++i )
             cfg->col_order[i] = static_cast<int>( i );
@@ -454,6 +486,7 @@ void PCB_NET_INSPECTOR_PANEL::buildNetsList( const bool rebuildColumns )
     m_showZeroPadNets = cfg->show_zero_pad_nets;
     m_showTimeDomainDetails = cfg->show_time_domain_details;
     m_groupByNetclass = cfg->group_by_netclass;
+    m_groupByNetChain = cfg->group_by_net_chain;
     m_groupByConstraint = cfg->group_by_constraint;
 
     // Attempt to keep any expanded groups open
@@ -670,6 +703,32 @@ PCB_NET_INSPECTOR_PANEL::calculateNets( const std::vector<NETINFO_ITEM*>& aNetCo
 {
     std::vector<std::unique_ptr<LIST_ITEM>> results;
 
+    // A chain total needs every member net, so pull in the siblings.
+    std::vector<NETINFO_ITEM*> netCodes( aNetCodes );
+    std::set<wxString>         chains;
+
+    for( NETINFO_ITEM* net : netCodes )
+    {
+        if( !net->GetNetChain().IsEmpty() )
+            chains.insert( net->GetNetChain() );
+    }
+
+    if( !chains.empty() )
+    {
+        for( NETINFO_ITEM* net : m_board->GetNetInfo() )
+        {
+            if( chains.count( net->GetNetChain() ) )
+                netCodes.push_back( net );
+        }
+
+        std::sort( netCodes.begin(), netCodes.end(),
+                   []( const NETINFO_ITEM* a, const NETINFO_ITEM* b )
+                   {
+                       return a->GetNetCode() < b->GetNetCode();
+                   } );
+        netCodes.erase( std::unique( netCodes.begin(), netCodes.end() ), netCodes.end() );
+    }
+
     LENGTH_DELAY_CALCULATION*   calc = m_board->GetLengthCalculation();
     const std::vector<CN_ITEM*> conItems = relevantConnectivityItems();
 
@@ -680,9 +739,9 @@ PCB_NET_INSPECTOR_PANEL::calculateNets( const std::vector<NETINFO_ITEM*>& aNetCo
     std::vector<NETINFO_ITEM*>                                          foundNets;
 
     auto itemItr = conItems.begin();
-    auto netCodeItr = aNetCodes.begin();
+    auto netCodeItr = netCodes.begin();
 
-    while( itemItr != conItems.end() && netCodeItr != aNetCodes.end() )
+    while( itemItr != conItems.end() && netCodeItr != netCodes.end() )
     {
         const int curNetCode = ( *netCodeItr )->GetNetCode();
         const int curItemNetCode = ( *itemItr )->Net();
@@ -706,7 +765,7 @@ PCB_NET_INSPECTOR_PANEL::calculateNets( const std::vector<NETINFO_ITEM*>& aNetCo
         else if( curItemNetCode > curNetCode )
         {
             // Fast-forward through required net codes
-            while( netCodeItr != aNetCodes.end() && curItemNetCode > ( *netCodeItr )->GetNetCode() )
+            while( netCodeItr != netCodes.end() && curItemNetCode > ( *netCodeItr )->GetNetCode() )
                 ++netCodeItr;
         }
     }
@@ -752,12 +811,90 @@ PCB_NET_INSPECTOR_PANEL::calculateNets( const std::vector<NETINFO_ITEM*>& aNetCo
                     if( m_showTimeDomainDetails )
                         new_item->SetLayerWireDelays( *lengthDetails.LayerDelays );
 
+                    new_item->SetNetChainName( foundNets[i]->GetNetChain() );
+
                     std::scoped_lock lock( resultsMutex );
                     results.emplace_back( std::move( new_item ) );
                 }
             } );
 
     resultsFuture.get();
+
+    std::map<wxString, int64_t> netChainLengths;
+    std::map<wxString, int64_t> netChainDelays;
+
+    for( const std::unique_ptr<LIST_ITEM>& item : results )
+    {
+        if( !item->GetNetChainName().IsEmpty() )
+        {
+            netChainLengths[item->GetNetChainName()] += item->GetTotalLength();
+
+            if( m_showTimeDomainDetails )
+                netChainDelays[item->GetNetChainName()] += item->GetTotalDelay();
+        }
+    }
+
+    // Cache per-chain delay-per-mm so we only sample the chain tracks once.
+    std::map<wxString, double> chainDelayPerIU;
+
+    auto delayPerIUFor = [&]( const wxString& aChain ) -> double
+    {
+        auto it = chainDelayPerIU.find( aChain );
+
+        if( it != chainDelayPerIU.end() )
+            return it->second;
+
+        double perIU = ChainBridgingDelayPerMm( m_board, aChain ) / pcbIUScale.IU_PER_MM;
+        chainDelayPerIU.emplace( aChain, perIU );
+        return perIU;
+    };
+
+    for( FOOTPRINT* fp : m_board->Footprints() )
+    {
+        std::vector<PAD*> chainPads;
+
+        for( PAD* pad : fp->Pads() )
+        {
+            if( pad->GetNet() && !pad->GetNet()->GetNetChain().IsEmpty() )
+                chainPads.push_back( pad );
+        }
+
+        for( size_t i = 0; i < chainPads.size(); ++i )
+        {
+            for( size_t j = i + 1; j < chainPads.size(); ++j )
+            {
+                NETINFO_ITEM* netA = chainPads[i]->GetNet();
+                NETINFO_ITEM* netB = chainPads[j]->GetNet();
+
+                if( netA->GetNetChain() == netB->GetNetChain()
+                        && netA->GetNetCode() != netB->GetNetCode() )
+                {
+                    VECTOR2I p1 = chainPads[i]->GetPosition();
+                    VECTOR2I p2 = chainPads[j]->GetPosition();
+                    int64_t dx = p1.x - p2.x;
+                    int64_t dy = p1.y - p2.y;
+                    int64_t dist = KiROUND( std::hypot( (double) dx, (double) dy ) );
+                    const wxString& chain = netA->GetNetChain();
+
+                    netChainLengths[chain] += dist;
+
+                    if( m_showTimeDomainDetails )
+                        netChainDelays[chain] += KiROUND( delayPerIUFor( chain ) * (double) dist );
+                }
+            }
+        }
+    }
+
+    for( std::unique_ptr<LIST_ITEM>& item : results )
+    {
+        if( !item->GetNetChainName().IsEmpty() )
+        {
+            item->SetNetChainLength( netChainLengths[item->GetNetChainName()] );
+
+            if( m_showTimeDomainDetails )
+                item->SetNetChainDelay( netChainDelays[item->GetNetChainName()] );
+        }
+    }
 
     return results;
 }
@@ -966,6 +1103,9 @@ void PCB_NET_INSPECTOR_PANEL::updateNets( const std::vector<NETINFO_ITEM*>& aNet
             curListItem->SetViaLength( newListItem->GetViaLength() );
             curListItem->SetViaDelay( newListItem->GetViaDelay() );
             curListItem->SetLayerWireLengths( newListItem->GetLayerWireLengths() );
+            curListItem->SetNetChainName( newListItem->GetNetChainName() );
+            curListItem->SetNetChainLength( newListItem->GetNetChainLength() );
+            curListItem->SetNetChainDelay( newListItem->GetNetChainDelay() );
 
             if( m_showTimeDomainDetails )
                 curListItem->SetLayerWireDelays( newListItem->GetLayerWireDelays() );
@@ -1268,6 +1408,12 @@ void PCB_NET_INSPECTOR_PANEL::OnConfigButton( wxCommandEvent& event )
     menu.Append( groupNetclass );
     groupNetclass->Check( m_groupByNetclass );
 
+    wxMenuItem* groupSignal = new wxMenuItem( &menu, ID_GROUP_BY_NET_CHAIN,
+                                              _( "Group by Net Chain" ),
+                                              wxEmptyString, wxITEM_CHECK );
+    menu.Append( groupSignal );
+    groupSignal->Check( m_groupByNetChain );
+
     menu.AppendSeparator();
 
     wxMenuItem* addGroup = new wxMenuItem( &menu, ID_ADD_GROUP, _( "Add Custom Group..." ),
@@ -1379,6 +1525,10 @@ void PCB_NET_INSPECTOR_PANEL::onContextMenuSelection( wxCommandEvent& event )
 
     case ID_GROUP_BY_NETCLASS:
         m_groupByNetclass = !m_groupByNetclass;
+        break;
+
+    case ID_GROUP_BY_NET_CHAIN:
+        m_groupByNetChain = !m_groupByNetChain;
         break;
 
     case ID_FILTER_BY_NET_NAME:
@@ -1869,6 +2019,7 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
     cfg.filter_by_net_name = m_filterByNetName;
     cfg.filter_by_netclass = m_filterByNetclass;
     cfg.group_by_netclass = m_groupByNetclass;
+    cfg.group_by_net_chain = m_groupByNetChain;
     cfg.group_by_constraint = m_groupByConstraint;
     cfg.show_zero_pad_nets = m_showZeroPadNets;
     cfg.show_unconnected_nets = m_showUnconnectedNets;
