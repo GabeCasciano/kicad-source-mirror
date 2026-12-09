@@ -1,5 +1,7 @@
 # Feature 7: any-angle routing with obstacle hugging
 
+Status: **approved with all defaults** (Gabriel, 2026-12-09).
+
 Proposal for Gabriel's approval, 2026-12-09. **No feature code until section 1 is approved.** Inputs: the research
 report `research/feature-7-any-angle-routing.md` (upstream has no any-angle router and no MR; free angle works only in
 Highlight collisions), roadmap item 7, `kicad-custom/AGENTS.md`. Code refs are `custom/10.0` @ d30d5b7255.

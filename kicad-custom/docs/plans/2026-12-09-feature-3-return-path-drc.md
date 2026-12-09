@@ -1,6 +1,6 @@
 # Feature 3: Return-path (reference-plane) DRC — design summary, questions, plan
 
-Status: draft for Gabriel's OK (2026-12-09). Branch `feature/return-path-drc` from `custom/10.0`.
+Status: **approved with all defaults** (Gabriel, 2026-12-09). Branch `feature/return-path-drc` from `custom/10.0`.
 Inputs: roadmap item 3, `kicad-custom/AGENTS.md` working rules, the upstream research
 (`scratchpad/research/feature-3-return-path-drc.md`), feature 2's design (`scratchpad/2026-12-09-impedance-panel-design.md`).
 Upstream: `return_path` exists only on master (v11), only for net-chain members, against one named layer, with zero

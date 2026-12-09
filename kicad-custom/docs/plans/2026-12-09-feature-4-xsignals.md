@@ -1,6 +1,6 @@
 # Feature 4: xSignals (length/delay through series parts) — design summary, questions, plan
 
-Status: draft for Gabriel's OK (2026-12-09). Branch `feature/xsignals` from `custom/10.0`. Inputs: roadmap item 4,
+Status: **approved** (Gabriel, 2026-12-09): defaults for Q1–Q4; Q5 → resistor arrays are IN (Task 2, +1 day). Branch `feature/xsignals` from `custom/10.0`. Inputs: roadmap item 4,
 `kicad-custom/AGENTS.md`, research `scratchpad/research/feature-4-xsignals.md` (copied into the fork in Task 0),
 upstream master @ d74cd5af30 (MR !2565 + pcbnew follow-ups), feature 2's design, feature 5's plan (it consumes chains).
 
@@ -87,6 +87,7 @@ Answer "defaults are fine" to take all five.
 5. **Resistor arrays (e.g. 4 × 22 Ω in one 8-pad part) in DDR lanes.**
    - Default: not in this feature; only 2-pad parts bridge.
    - Alternative: field `xSignal = array` makes pads n ↔ N+1−n bridges (+1 day).
+   - **Gabriel's answer: include arrays (+1 day).** Pinned in Task 2 ("Array rule") and Task 8 (`DdrByteLaneWithArrays`).
    - Reason: the spec says 2-pin parts, and arrays need a pad-pairing rule we would have to invent.
 
 Answers touch only: Q1 → Tasks 2 and 12; Q2, Q4 → Task 3; Q3 → Task 4; Q5 → Task 2.
@@ -266,6 +267,17 @@ struct XSIGNALS_BOARD       // BOARD + default project (SETTINGS_MANAGER::LoadPr
 ```
   Layout convention (all mm, F.Cu): 0.5 × 0.5 SMD rect pads; 0.2 mm tracks between consecutive pad centres. `AddSeriesLine` puts end pads on `U1` at (0, y) and `U2` at (aEndX, y) (both footprints also get a `GND` pad, pin type `power_in`, so they never bridge) and part k (`R1`, `R2`, … numbered across the board) at (x_k, y) / (x_k + 1, y) between `aNets[k]` and `aNets[k+1]`. KiCad 10 drops 0.25 mm of each track end inside a pad, so a line with k parts totals E − 0.5·(k+1).
 
+- **Array rule (pinned; Gabriel's Q5 answer):** a footprint with 2N pads (N ≥ 2, pad numbers 1…2N) is an *isolated
+  array* when its `xSignal` field is `array`, or — with no `xSignal` field — its FPID item name starts with
+  `R_Array_Convex_` or `R_Array_Concave_` (KiCad's Resistor_SMD arrays; CAT16/YC164-style isolated parts). Each element
+  is pad n ↔ pad 2N+1−n and is judged exactly like a 2-pad part (nets > 0 and different, not power, not diff-paired,
+  mode/class as above); each qualifying element becomes its own `NET_CHAIN_BRIDGE` (same `footprint`, that element's
+  `padA`/`padB`), so one array can sit in several chains. DNP → no element bridges. `xSignal=array` on a part whose pad
+  count is odd or < 4, or whose pads aren't numbered 1…2N → no bridges and the note "<ref>: xSignal=array needs pads
+  1…2N". Bussed arrays (a common pin) are never arrays unless forced; their common pad lands on a power net or the
+  pairing fails the rule. `IsBridge()` keeps its 2-pad meaning; add
+  `static std::vector<std::pair<const PAD*, const PAD*>> ArrayElements( const FOOTPRINT& aFootprint, wxString* aNote );`
+  (empty = not an array) to `NET_CHAIN_BUILDER`. `parallelParts` stays per footprint.
 - [ ] **Step 1: Failing tests** (suite `NetChainBuilder`; upstream's `NetChainTerminalPadAssignment` ported as is)
   - `ModeOffBuildsNothing`: `AddSeriesLine({"L1","L1_B"}, 0, {10}, 62)`, mode OFF → `All().empty()`, `Net("L1")->GetNetChain().IsEmpty()`.
   - `OneSeriesPartJoinsTwoNets`: same, AUTO → 1 chain, members {L1, L1_B}, 1 bridge on `R1`; `Net("L1_B")->GetNetChain() == chain.name`.
@@ -277,6 +289,10 @@ struct XSIGNALS_BOARD       // BOARD + default project (SETTINGS_MANAGER::LoadPr
   - `FieldOverridesMode`: AUTO + R1 field `xSignal=Block` → no chain; MARKED + `xSignal=force` → chain; `force` on R9 (to `+3V3`) → chain.
   - `MarkedModeUsesComponentClass`: MARKED; R1 static component class `xSignal`, R2 none → only R1 bridges.
   - `ParallelPartsCountOnce`: R1 (pads 1.0 apart) and R2 (2.0 apart) both between `L1` and `L1_B` → 1 bridge (R1); `parallelParts == {R2}`.
+  - `ResistorArrayBridgesPadPairs`: AUTO; RN1 with 8 pads, pads 1–4 at (10, 0/2/4/6) on `A0…A3`, pads 8–5 at (11, 0/2/4/6) on `A0_R…A3_R`, field `xSignal=array` → 4 chains `{Ai, Ai_R}`, each with exactly one bridge on RN1 whose pads are (1,8), (2,7), (3,6), (4,5) respectively; bridge `Length()` = 1 mm.
+  - `ResistorArrayByFootprintName`: same layout, no field, FPID `Resistor_SMD:R_Array_Convex_4x0402` → the same 4 chains; FPID `Resistor_SMD:R_0402_1005Metric` with 8 pads and no field → no chain.
+  - `ArrayElementRulesApplyPerElement`: as `ResistorArrayBridgesPadPairs` but pad 5 on `+3V3` (a `power_in` pad elsewhere) → 3 chains (A0…A2), A3 none; with RN1 DNP → no chain.
+  - `MalformedArrayIsNoBridge`: `xSignal=array` on a 5-pad part → no chain, `notes` of the affected nets' page rows contain "xSignal=array needs pads 1…2N".
 - [ ] **Step 2:** `$NB … --target qa_pcbnew` → FAIL (compile: no `NET_CHAIN_BUILDER`).
 - [ ] **Step 3:** Port commit, then implement the interfaces (fork commit).
 - [ ] **Step 4:** `qa_pcbnew -t 'NetChainBuilder:NetChainTerminalPadAssignment'` → `*** No errors detected`.
@@ -443,6 +459,7 @@ NET_CHAIN_PATH GetNetChainPath( BOARD& aBoard, const NET_CHAIN& aChain );
   - `MatchedGroupOfChains` (**spec test 2**): `CH0`…`CH3` at y = 0, 2, 4, 6, parts {10, 31}, end 62 except CH2 at 61 → totals 60.5 / 60.5 / 59.5 / 60.5. `(condition "A.inNetChain('CH*')") (constraint net_chain_skew (max 0.5mm))` → 1 violation, on CH2's items; `(max 1.1mm)` → 0; stock `(constraint skew (max 0.5mm))`, same condition → 9.
   - `DiffPairThroughAcCaps`: `{"TX_P","TX_AC_P"}` y 0, C at {10}, end 40 → 39.0; `{"TX_N","TX_AC_N"}` y 1, C at {12}, end 40.6 → 39.6. Condition `A.inNetChain('TX_*')`: `net_chain_skew (max 0.5mm) (within_diff_pairs)` → 1; `(max 0.7mm)` → 0; stock `skew (max 0.7mm) (within_diff_pairs)` → 2 (per-net 9.5/11.5 and 28.5/27.1).
   - `DdrByteLane` (**spec test 3**): `DQ0`…`DQ7`, `DM0` (nets `DQi`/`DQi_R`, `DM0`/`DM0_R`) at y = 0, 2, …, 16, one part at x = 5 + 3i, end 40 except DQ5 at 39.2; `DQS0_P`/`DQS0_N` plain at y = 18, 19, end 39.5 → every entry 39.0 except DQ5 38.2. Condition `A.inNetChain('DQ*') || A.inNetChain('DM0') || A.NetName == 'DQS0_*'`: `net_chain_skew (max 0.5mm)` → 1 (DQ5); stock `skew (max 0.5mm)` → 18; with `SetTimeDomainProfile( 6.0, 7.0 )`: `net_chain_skew (max 3ps)` → 1 (4.8 ps), `(max 5ps)` → 0.
+  - `DdrByteLaneWithArrays` (Gabriel's Q5): the same lane with DQ0–DQ3 through RN1 and DQ4–DQ7 through RN2 (`R_Array_Convex_4x0402`, element pads 1 mm apart, at the parts' x) and DM0 through a 2-pad R → identical results to `DdrByteLane` (`net_chain_skew (max 0.5mm)` → 1, DQ5).
 - [ ] **Steps 2–4:** FAIL (unknown token) → implement → `qa_pcbnew -t 'DRCNetChain:DRCSkew'` passes.
 - [ ] **Step 5:** Save the `DdrByteLane` board as `qa/data/pcbnew/xsignals/byte_lane.*` (mode auto; rules: the 0.5 mm `net_chain_skew` and `net_chain_length (min 38.8mm) (opt 39mm) (max 39.2mm)` on `A.inNetChain('DQ*')`) for Tasks 10–13. Commit `xsignals: net_chain_skew (matched chain groups, P/N chains through AC caps)`.
 
@@ -554,4 +571,4 @@ public:
 - [ ] **Step 3: Stock 10 stand-in** (kicad-rotgrid is 10.0.8 without this feature; read-only use, scratch config): copy `byte_lane.*` to a temp dir; `KICAD_CONFIG_HOME=$(mktemp -d) ~/opt/kicad-rotgrid/bin/kicad-cli pcb drc --output <tmp>/r.rpt <tmp>/byte_lane.kicad_pcb` → with the `.kicad_dru` removed: exit 0 and a report; with it: the report names a rules error (expected, documented). `kicad_custom_xsignals` is still in the `.kicad_pro`.
 - [ ] **Step 4:** In the worktree, build `kicad-cli` and run `build/kicad/kicad-cli pcb drc` on `byte_lane` → the report lists the DQ5 `net_chain_skew` violation and DQ5's `net_chain_length` violation.
 - [ ] **Step 5:** Full `qa_pcbnew` and `qa_common` → no failures beyond `../baseline-xsignals.txt`; `$NB $WT/kicad-custom/scripts/build.sh --no-install --tests` passes.
-- [ ] **Step 6:** Notes: AGENTS.md gets the file table, limitations (resistor arrays; branched chains' tuner extras approximate; stock v11 ignores fork chains; new rule tokens are a rules error in stock 10) and the manual recipe from Tasks 10–12. Commit `kicad-custom: xSignals done — notes, roadmap`. Push the branch to the fork; stop for Gabriel's review (no merge, no install).
+- [ ] **Step 6:** Notes: AGENTS.md gets the file table, limitations (bussed/odd arrays never bridge; arrays only by field or `R_Array_*` name; branched chains' tuner extras approximate; stock v11 ignores fork chains; new rule tokens are a rules error in stock 10) and the manual recipe from Tasks 10–12. Commit `kicad-custom: xSignals done — notes, roadmap`. Push the branch to the fork; stop for Gabriel's review (no merge, no install).

@@ -1,6 +1,6 @@
 # Feature 6: PDN DC IR-drop analysis — design summary, questions, plan
 
-Status: draft for Gabriel's OK (2026-12-09). Branch `feature/pdn-ir-drop` from `custom/10.0`.
+Status: **approved with all defaults** (Gabriel, 2026-12-09). Branch `feature/pdn-ir-drop` from `custom/10.0`.
 Inputs: roadmap item 6, `kicad-custom/AGENTS.md` working rules, the upstream research
 (`scratchpad/research/feature-6-pdn-ir-drop.md`; copied into the fork in Task 1). Upstream has no
 DC IR-drop solver on master or 10.0 and no open MR (MR !1210, sparselizard/PETSc/gmsh, closed unmerged).
