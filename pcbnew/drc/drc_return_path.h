@@ -133,7 +133,8 @@ std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CO
 PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
                                const std::vector<PCB_LAYER_ID>& aRefs );
 
-/// The first reference zone on aLayer (net matching aNetPattern) whose outline contains aPos.
+/// The highest-priority zone on aLayer whose outline contains aPos, if its net matches
+/// aNetPattern (empty = any net); else nullptr.
 const ZONE* ReferenceZoneAt( const BOARD& aBoard, PCB_LAYER_ID aLayer, const VECTOR2I& aPos,
                              const wxString& aNetPattern );
 

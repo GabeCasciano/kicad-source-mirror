@@ -516,13 +516,25 @@ PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSign
 const ZONE* ReferenceZoneAt( const BOARD& aBoard, PCB_LAYER_ID aLayer, const VECTOR2I& aPos,
                              const wxString& aNetPattern )
 {
-    return findZone( aBoard,
-                     [&]( const ZONE* aZone )
-                     {
-                         return IsReferenceZone( *aZone, aLayer, aNetPattern )
-                                && aZone->GetBoundingBox().Contains( aPos )
-                                && aZone->Outline()->Contains( aPos );
-                     } );
+    // The copper at aPos belongs to the highest-priority zone there (as in the zone filler),
+    // whatever its net; it is the reference only if it matches the pattern.
+    const ZONE* top = nullptr;
+
+    findZone( aBoard,
+              [&]( const ZONE* aZone )
+              {
+                  if( IsReferenceZone( *aZone, aLayer, wxEmptyString )
+                      && ( !top || aZone->GetAssignedPriority() > top->GetAssignedPriority() )
+                      && aZone->GetBoundingBox().Contains( aPos )
+                      && aZone->Outline()->Contains( aPos ) )
+                  {
+                      top = aZone;
+                  }
+
+                  return false;     // visit every zone
+              } );
+
+    return top && IsReferenceZone( *top, aLayer, aNetPattern ) ? top : nullptr;
 }
 
 } // namespace RETURN_PATH

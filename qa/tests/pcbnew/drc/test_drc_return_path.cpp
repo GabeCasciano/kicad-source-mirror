@@ -1032,4 +1032,42 @@ BOOST_AUTO_TEST_CASE( CapacitorTooFarFlagged )
 }
 
 
+// Final review: the plane at the via is the highest-priority zone there, like the filler's.
+// In2 is a GND pour with a higher-priority PWR island around the via, so F (GND on In1) to
+// In2 (PWR) needs a capacitor; the GND via beside it is not enough.
+BOOST_AUTO_TEST_CASE( HigherPriorityIslandDecidesPlaneNet )
+{
+    Stackup( { 0.2, 1.0, 0.2 } );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In2_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    ZONE* island = Zone( In2_Cu, 20, 10, 40, 30, wxS( "PWR" ) );
+    island->SetAssignedPriority( 1 );
+    Track( F_Cu, 10, 20, 30, 20 );
+    Via( 30, 20, wxS( "SIG" ) );
+    Track( B_Cu, 30, 20, 50, 20 );
+    Via( 30, 20.9, wxS( "GND" ) );
+
+    auto hits = stitchHits( Run( Rule( STITCH_1MM ) ) );
+
+    BOOST_REQUIRE_EQUAL( hits.size(), 1 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "PWR" ) ), detail( hits[0] ) );
+}
+
+
+// Final review: a GND track changing layer at a GND via between two GND planes is its own
+// stitch, even when the rule also matches GND.
+BOOST_AUTO_TEST_CASE( PlaneNetViaStitchesItself )
+{
+    sixLayerRoute( *this, false );
+    Track( F_Cu, 10, 25, 30, 25, wxS( "GND" ) );
+    Via( 30, 25, wxS( "GND" ) );
+    Track( B_Cu, 30, 25, 50, 25, wxS( "GND" ) );
+
+    wxString rules = wxS( "(version 1)\n(rule rp (condition \"A.NetName == 'GND'\")\n"
+                          "  (constraint return_path (stitch_distance 1mm)))\n" );
+
+    BOOST_CHECK_EQUAL( Count( Run( rules ), DRCE_RETURN_PATH_STITCHING ), 0 );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

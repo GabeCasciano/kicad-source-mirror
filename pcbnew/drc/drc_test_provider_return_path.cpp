@@ -671,7 +671,8 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkStitching()
 
                     for( const BOARD_CONNECTED_ITEM* stitch : stitchesByNet[n1] )
                     {
-                        if( stitch == site || !stitch->IsOnLayer( r1 ) || !stitch->IsOnLayer( r2 ) )
+                        // The site itself counts: a plane-net via joins its own planes.
+                        if( !stitch->IsOnLayer( r1 ) || !stitch->IsOnLayer( r2 ) )
                             continue;
 
                         int64_t d2 = ( stitch->GetPosition() - pos ).SquaredEuclideanNorm();
