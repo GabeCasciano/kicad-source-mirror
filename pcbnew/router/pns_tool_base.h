@@ -58,6 +58,21 @@ protected:
 
     const VECTOR2I snapToItem( ITEM* aSnapToItem, const VECTOR2I& aP);
 
+    /**
+     * Rotated grid: the router works in a frame turned by the grid rotation about the grid
+     * origin (see PNS::FRAME).  Cursor and snap points stay in board coordinates; these convert
+     * at the router boundary.  Identity when the grid isn't rotated.
+     */
+    VECTOR2I toFrame( const VECTOR2I& aBoardPoint ) const;
+    VECTOR2I toBoard( const VECTOR2I& aFramePoint ) const;
+
+    /// Point the router's frame at the current grid rotation/origin; re-syncs the world if it
+    /// changed.  Call before anything that queries or starts the router.
+    void syncRoutingFrame();
+
+    /// The router's visible-area hint, converted into the routing frame.
+    BOX2I viewAreaToFrame( const BOX2D& aBoardArea ) const;
+
     virtual ITEM* pickSingleItem( const VECTOR2I& aWhere, NET_HANDLE aNet = nullptr,
                                   int aLayer = -1, bool aIgnorePads = false,
                                   const std::vector<ITEM*> aAvoidItems = {} );

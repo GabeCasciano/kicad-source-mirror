@@ -108,9 +108,58 @@ void TOOL_BASE::Reset( RESET_REASON aReason )
 }
 
 
-ITEM* TOOL_BASE::pickSingleItem( const VECTOR2I& aWhere, NET_HANDLE aNet, int aLayer,
+VECTOR2I TOOL_BASE::toFrame( const VECTOR2I& aBoardPoint ) const
+{
+    return m_iface ? m_iface->RoutingFrame().ToFrame( aBoardPoint ) : aBoardPoint;
+}
+
+
+VECTOR2I TOOL_BASE::toBoard( const VECTOR2I& aFramePoint ) const
+{
+    return m_iface ? m_iface->RoutingFrame().ToBoard( aFramePoint ) : aFramePoint;
+}
+
+
+void TOOL_BASE::syncRoutingFrame()
+{
+    if( !m_iface || !m_router )
+        return;
+
+    KIGFX::GAL*     gal = m_toolMgr->GetView()->GetGAL();
+    const EDA_ANGLE rotation = gal->GetGridRotation();
+    const VECTOR2I  origin( gal->GetGridOrigin() );
+
+    if( !m_iface->RoutingFrame().Matches( rotation, origin ) )
+    {
+        m_iface->SetRoutingFrame( rotation, origin );
+        m_router->SyncWorld();
+    }
+}
+
+
+BOX2I TOOL_BASE::viewAreaToFrame( const BOX2D& aBoardArea ) const
+{
+    if( !m_iface || m_iface->RoutingFrame().IsIdentity() )
+        return BOX2ISafe( aBoardArea );
+
+    const PNS::FRAME& frame = m_iface->RoutingFrame();
+    const VECTOR2D    o = aBoardArea.GetOrigin();
+    const VECTOR2D    e = aBoardArea.GetEnd();
+    BOX2D             box( frame.ToFrame( o ), VECTOR2D( 0, 0 ) );
+
+    for( const VECTOR2D& corner : { VECTOR2D( e.x, o.y ), VECTOR2D( o.x, e.y ), e } )
+        box.Merge( frame.ToFrame( corner ) );
+
+    return BOX2ISafe( box );
+}
+
+
+ITEM* TOOL_BASE::pickSingleItem( const VECTOR2I& aBoardWhere, NET_HANDLE aNet, int aLayer,
                                  bool aIgnorePads, const std::vector<ITEM*> aAvoidItems )
 {
+    // Callers pass board coordinates; the router's items live in the routing frame.
+    const VECTOR2I aWhere = toFrame( aBoardWhere );
+
     int tl = aLayer > 0 ? aLayer
                         : m_router->GetInterface()->GetPNSLayerFromBoardLayer(
                                   static_cast<PCB_LAYER_ID>( getView()->GetTopLayer() ) );
@@ -350,6 +399,7 @@ void TOOL_BASE::updateStartItem( const TOOL_EVENT& aEvent, bool aIgnorePads )
     m_gridHelper->SetUseGrid( gal->GetGridSnapping() && !aEvent.DisableGridSnapping()  );
     m_gridHelper->SetSnap( !aEvent.Modifier( MD_SHIFT ) );
 
+    syncRoutingFrame();
     m_startItem = pickSingleItem( pos, nullptr, -1, aIgnorePads );
 
     if( !m_gridHelper->GetUseGrid() && m_startItem && !m_startItem->Layers().Overlaps( tl ) )
@@ -456,13 +506,14 @@ const VECTOR2I TOOL_BASE::snapToItem( ITEM* aItem, const VECTOR2I& aP )
         SOLID* solid = static_cast<SOLID*>( aItem );
 
         if( solid->AnchorPoints().empty() )
-            return solid->Anchor( 0 );
+            return toBoard( solid->Anchor( 0 ) );
 
         VECTOR2I anchor;
         SEG::ecoord minDist = std::numeric_limits<SEG::ecoord>::max();
 
-        for( VECTOR2I anchorCandidate : solid->AnchorPoints() )
+        for( const VECTOR2I& frameCandidate : solid->AnchorPoints() )
         {
+            VECTOR2I    anchorCandidate = toBoard( frameCandidate );
             SEG::ecoord distSq = ( aP - anchorCandidate ).SquaredEuclideanNorm();
 
             if( distSq < minDist )
@@ -476,14 +527,14 @@ const VECTOR2I TOOL_BASE::snapToItem( ITEM* aItem, const VECTOR2I& aP )
     }
 
     case ITEM::VIA_T:
-        return static_cast<VIA*>( aItem )->Pos();
+        return toBoard( static_cast<VIA*>( aItem )->Pos() );
 
     case ITEM::SEGMENT_T:
     case ITEM::ARC_T:
     {
         LINKED_ITEM* li = static_cast<LINKED_ITEM*>( aItem );
-        VECTOR2I     A = li->Anchor( 0 );
-        VECTOR2I     B = li->Anchor( 1 );
+        VECTOR2I     A = toBoard( li->Anchor( 0 ) );
+        VECTOR2I     B = toBoard( li->Anchor( 1 ) );
         SEG::ecoord  w_sq = SEG::Square( li->Width() / 2 );
         SEG::ecoord  distA_sq = ( aP - A ).SquaredEuclideanNorm();
         SEG::ecoord  distB_sq = ( aP - B ).SquaredEuclideanNorm();
@@ -495,13 +546,14 @@ const VECTOR2I TOOL_BASE::snapToItem( ITEM* aItem, const VECTOR2I& aP )
         else if( aItem->Kind() == ITEM::SEGMENT_T )
         {
             // TODO(snh): Clean this up
-            SEGMENT* seg = static_cast<SEGMENT*>( li );
-            return m_gridHelper->AlignToSegment( aP, seg->Seg() );
+            return m_gridHelper->AlignToSegment( aP, SEG( A, B ) );
         }
         else if( aItem->Kind() == ITEM::ARC_T )
         {
             ARC* arc = static_cast<ARC*>( li );
-            return m_gridHelper->AlignToArc( aP, *static_cast<const SHAPE_ARC*>( arc->Shape( -1 ) ) );
+            return m_gridHelper->AlignToArc(
+                    aP, m_iface->RoutingFrame().ArcToBoard(
+                                *static_cast<const SHAPE_ARC*>( arc->Shape( -1 ) ) ) );
         }
 
         break;

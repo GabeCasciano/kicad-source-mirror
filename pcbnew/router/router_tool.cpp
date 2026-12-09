@@ -776,7 +776,7 @@ void ROUTER_TOOL::handleCommonEvents( TOOL_EVENT& aEvent )
     if( aEvent.Category() == TC_VIEW || aEvent.Category() == TC_MOUSE )
     {
         BOX2D viewAreaD = getView()->GetGAL()->GetVisibleWorldExtents();
-        m_router->SetVisibleViewArea( BOX2ISafe( viewAreaD ) );
+        m_router->SetVisibleViewArea( viewAreaToFrame( viewAreaD ) );
     }
 
     if( !ADVANCED_CFG::GetCfg().m_EnableRouterDump )
@@ -841,7 +841,7 @@ int ROUTER_TOOL::handlePnSCornerModeChange( const TOOL_EVENT& aEvent )
     {
         UpdateMessagePanel();
         updateEndItem( aEvent );
-        m_router->Move( m_endSnapPoint, m_endItem );        // refresh
+        m_router->Move( toFrame( m_endSnapPoint ), m_endItem );        // refresh
     }
 
     return 0;
@@ -1040,7 +1040,7 @@ int ROUTER_TOOL::onViaCommand( const TOOL_EVENT& aEvent )
         frame()->SetActiveLayer(
                 m_iface->GetBoardLayerFromPNSLayer( m_router->GetCurrentLayer() ) );
         updateEndItem( aEvent );
-        m_router->Move( m_endSnapPoint, m_endItem );
+        m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
     }
 
     UpdateMessagePanel();
@@ -1168,7 +1168,7 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
         {
             updateEndItem( aEvent );
             updateSizesAfterRouterEvent( m_iface->GetPNSLayerFromBoardLayer( targetLayer ), m_endSnapPoint );
-            m_router->Move( m_endSnapPoint, m_endItem );        // refresh
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );        // refresh
             return 0;
         }
     }
@@ -1367,7 +1367,7 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
     if( m_router->RoutingInProgress() )
     {
         updateEndItem( aEvent );
-        m_router->Move( m_endSnapPoint, m_endItem );
+        m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
     }
     else
     {
@@ -1404,7 +1404,13 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
     m_iface->SetStartLayerFromPCBNew( pcbLayer );
 
     frame()->GetBoard()->GetDesignSettings().m_TempOverrideTrackWidth = false;
-    m_iface->ImportSizes( sizes, m_startItem, nullptr, aStartPosition );
+    // (0,0) means "no start position" to ImportSizes(); don't convert it.
+    VECTOR2D startPos = aStartPosition;
+
+    if( startPos != VECTOR2D() )
+        startPos = toFrame( KiROUND( startPos ) );
+
+    m_iface->ImportSizes( sizes, m_startItem, nullptr, startPos );
     sizes.AddLayerPair( m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_TOP ),
                         m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_BOTTOM ) );
 
@@ -1425,7 +1431,7 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
 
     controls()->SetAutoPan( true );
 
-    if( !m_router->StartRouting( m_startSnapPoint, m_startItem, pnsLayer ) )
+    if( !m_router->StartRouting( toFrame( m_startSnapPoint ), m_startItem, pnsLayer ) )
     {
         // It would make more sense to leave the net highlighted as the higher-contrast mode
         // makes the router clearances more visible.  However, since we just started routing
@@ -1538,7 +1544,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         if( evt->IsMotion() )
         {
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
         }
         else if( evt->IsAction( &PCB_ACTIONS::routerUndoLastSegment )
                     || evt->IsAction( &ACTIONS::doDelete )
@@ -1546,12 +1552,12 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         {
             if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
             {
-                getViewControls()->WarpMouseCursor( last.value(), true );
+                getViewControls()->WarpMouseCursor( toBoard( last.value() ), true );
                 evt->SetMousePosition( last.value() );
             }
 
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
         }
         else if( evt->IsAction( &PCB_ACTIONS::routerAttemptFinish ) )
         {
@@ -1581,7 +1587,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
                 }
 
                 // Warp the mouse so the user is at the point we managed to route to
-                controls()->WarpMouseCursor( m_router->Placer()->CurrentEnd(), true, true );
+                controls()->WarpMouseCursor( toBoard( m_router->Placer()->CurrentEnd() ), true, true );
             }
         }
         else if( evt->IsAction( &PCB_ACTIONS::routerContinueFromEnd ) )
@@ -1591,11 +1597,11 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             if( m_router->ContinueFromEnd( &m_startItem ) )
             {
                 syncRouterAndFrameLayer();
-                m_startSnapPoint = m_router->Placer()->CurrentStart();
+                m_startSnapPoint = toBoard( m_router->Placer()->CurrentStart() );
                 updateEndItem( *evt );
 
                 // Warp the mouse to wherever we actually ended up routing to
-                controls()->WarpMouseCursor( m_router->Placer()->CurrentEnd(), true, true );
+                controls()->WarpMouseCursor( toBoard( m_router->Placer()->CurrentEnd() ), true, true );
 
                 // We want the next router commit to be one undo at the UI layer
                 m_iface->SetCommitFlags( needsAppend ? APPEND_UNDO : 0 );
@@ -1613,7 +1619,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             bool needLayerSwitch = m_router->IsPlacingVia();
             bool forceCommit = false;
 
-            if( m_router->FixRoute( m_endSnapPoint, m_endItem, false, forceCommit ) )
+            if( m_router->FixRoute( toFrame( m_endSnapPoint ), m_endItem, false, forceCommit ) )
                 break;
 
             if( needLayerSwitch )
@@ -1629,14 +1635,14 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             syncRouterAndFrameLayer();
 
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
             m_startItem = nullptr;
         }
         else if( evt->IsAction( &ACT_SwitchPosture ) )
         {
             m_router->FlipPosture();
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );        // refresh
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );        // refresh
         }
         else if( evt->IsAction( &PCB_ACTIONS::properties ) )
         {
@@ -1655,7 +1661,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             bool forceFinish = true;
             bool forceCommit = false;
 
-            m_router->FixRoute( m_endSnapPoint, m_endItem, forceFinish, forceCommit );
+            m_router->FixRoute( toFrame( m_endSnapPoint ), m_endItem, forceFinish, forceCommit );
             break;
         }
         else if( evt->IsCancelInteractive() || evt->IsAction( &PCB_ACTIONS::cancelCurrentItem )
@@ -1781,7 +1787,7 @@ void ROUTER_TOOL::breakTrack()
         return;
 
     if( m_startItem->OfKind( PNS::ITEM::SEGMENT_T | PNS::ITEM::ARC_T ) )
-        m_router->BreakSegmentOrArc( m_startItem, m_startSnapPoint );
+        m_router->BreakSegmentOrArc( m_startItem, toFrame( m_startSnapPoint ) );
 }
 
 
@@ -1796,6 +1802,8 @@ int ROUTER_TOOL::RouteSelected( const TOOL_EVENT& aEvent )
 
     if( m_router->RoutingInProgress() )
         return 0;
+
+    syncRoutingFrame();
 
     // Save selection then clear it for interactive routing
     PCB_SELECTION selection = m_toolMgr->GetTool<PCB_SELECTION_TOOL>()->GetSelection();
@@ -2095,7 +2103,7 @@ void ROUTER_TOOL::performDragging( int aMode )
             return;
     }
 
-    bool dragStarted = m_router->StartDragging( m_startSnapPoint, m_startItem, aMode );
+    bool dragStarted = m_router->StartDragging( toFrame( m_startSnapPoint ), m_startItem, aMode );
 
     if( !dragStarted )
     {
@@ -2121,7 +2129,7 @@ void ROUTER_TOOL::performDragging( int aMode )
         if( evt->IsMotion() )
         {
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
 
             if( PNS::DRAG_ALGO* dragger = m_router->GetDragger() )
             {
@@ -2151,7 +2159,7 @@ void ROUTER_TOOL::performDragging( int aMode )
             bool forceFinish = false;
             bool forceCommit = evt->Modifier( MD_CTRL );
 
-            if( m_router->FixRoute( m_endSnapPoint, m_endItem, forceFinish, forceCommit ) )
+            if( m_router->FixRoute( toFrame( m_endSnapPoint ), m_endItem, forceFinish, forceCommit ) )
                 break;
         }
         else if( evt->IsClick( BUT_RIGHT ) )
@@ -2408,6 +2416,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
 
     // The PNS world may be stale if the board has been modified since the last sync (e.g. by
     // a Move operation). Sync it now so that FindItemByParent and joint lookups work correctly.
+    syncRoutingFrame();
     m_router->SyncWorld();
 
     if( !footprints.empty() )
@@ -2505,7 +2514,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
             if( !shape )
                 continue;
 
-            SEG::ecoord distSq = shape->SquaredDistance( p0, 0 );
+            SEG::ecoord distSq = shape->SquaredDistance( toFrame( p0 ), 0 );
 
             if( distSq < closestDistSq )
             {
@@ -2553,7 +2562,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
 
     int dragMode = aEvent.Parameter<int> ();
 
-    bool dragStarted = m_router->StartDragging( p, itemsToDrag, dragMode );
+    bool dragStarted = m_router->StartDragging( toFrame( p ), itemsToDrag, dragMode );
 
     if( !dragStarted )
     {
@@ -2592,10 +2601,10 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
 
     // Set the initial visible area
     BOX2D viewAreaD = getView()->GetGAL()->GetVisibleWorldExtents();
-    m_router->SetVisibleViewArea( BOX2ISafe( viewAreaD ) );
+    m_router->SetVisibleViewArea( viewAreaToFrame( viewAreaD ) );
 
     // Send an initial movement to prime the collision detection
-    m_router->Move( p, nullptr );
+    m_router->Move( toFrame( p ), nullptr );
 
     UI_UPDATE_INTERVAL_GUARD uiGuard( 200 );
 
@@ -2620,7 +2629,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
         {
             hasMouseMoved = true;
             updateEndItem( *evt );
-            m_router->Move( m_endSnapPoint, m_endItem );
+            m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
 
             view()->ClearPreview();
 
@@ -2714,7 +2723,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
             bool forceCommit = evt->Modifier( MD_CTRL );
 
             updateEndItem( *evt );
-            m_router->FixRoute( m_endSnapPoint, m_endItem, forceFinish, forceCommit );
+            m_router->FixRoute( toFrame( m_endSnapPoint ), m_endItem, forceFinish, forceCommit );
             leaderSegments = m_router->GetLastCommittedLeaderSegments();
 
             break;
@@ -2907,7 +2916,7 @@ int ROUTER_TOOL::onTrackViaSizeChanged( const TOOL_EVENT& aEvent )
     // move routine without changing the destination
     // Update end item first to avoid moving to an invalid/missing item
     updateEndItem( aEvent );
-    m_router->Move( m_endSnapPoint, m_endItem );
+    m_router->Move( toFrame( m_endSnapPoint ), m_endItem );
 
     UpdateMessagePanel();
 

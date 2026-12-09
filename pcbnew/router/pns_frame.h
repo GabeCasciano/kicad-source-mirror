@@ -62,12 +62,20 @@ public:
     /// True if this frame would convert points the same way as one set with these parameters.
     bool Matches( const EDA_ANGLE& aRotation, const VECTOR2I& aPivot ) const;
 
-    /// Forget the remembered board points (call before re-syncing the world).
-    void ClearSnapBack() { m_snapBack.clear(); }
+    /// Forget the remembered point pairs (call before re-syncing the world).
+    void ClearSnapBack()
+    {
+        m_snapBack.clear();
+        m_snapForward.clear();
+    }
 
-    // Points (absolute positions)
-    VECTOR2I ToFrame( const VECTOR2I& aBoardPoint ) const;  ///< remembers the board point
-    VECTOR2I ToBoard( const VECTOR2I& aFramePoint ) const;  ///< exact for remembered points
+    /**
+     * Points (absolute positions).  Both directions remember the pair they produce, so any point
+     * converted one way and back returns exactly: an existing track end stays an existing track
+     * end, and a route continued from where the router left off starts exactly there.
+     */
+    VECTOR2I ToFrame( const VECTOR2I& aBoardPoint ) const;
+    VECTOR2I ToBoard( const VECTOR2I& aFramePoint ) const;
     VECTOR2D ToFrame( const VECTOR2D& aBoardPoint ) const;  ///< no rounding, nothing remembered
     VECTOR2D ToBoard( const VECTOR2D& aFramePoint ) const;  ///< no rounding
 
@@ -99,8 +107,15 @@ private:
     double    m_cos = 1.0;
     double    m_sin = 0.0;
 
-    /// frame point -> the board point it came from
+    /// frame point -> board point, and the reverse; filled by both conversions
     mutable std::unordered_map<VECTOR2I, VECTOR2I> m_snapBack;
+    mutable std::unordered_map<VECTOR2I, VECTOR2I> m_snapForward;
+
+    void remember( const VECTOR2I& aBoardPoint, const VECTOR2I& aFramePoint ) const
+    {
+        m_snapBack.emplace( aFramePoint, aBoardPoint );       // first pair wins
+        m_snapForward.emplace( aBoardPoint, aFramePoint );
+    }
 };
 
 } // namespace PNS

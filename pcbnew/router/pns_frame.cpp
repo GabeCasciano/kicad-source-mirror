@@ -36,7 +36,7 @@ void FRAME::Set( const EDA_ANGLE& aRotation, const VECTOR2I& aPivot )
     m_identity = m_rotation.IsZero();
     m_cos = m_rotation.Cos();
     m_sin = m_rotation.Sin();
-    m_snapBack.clear();
+    ClearSnapBack();
 }
 
 
@@ -65,10 +65,13 @@ VECTOR2I FRAME::ToFrame( const VECTOR2I& aBoardPoint ) const
     if( m_identity )
         return aBoardPoint;
 
+    if( auto it = m_snapForward.find( aBoardPoint ); it != m_snapForward.end() )
+        return it->second;
+
     const VECTOR2I framePoint =
             KiROUND( VECTOR2D( m_pivot ) + rotate( VECTOR2D( aBoardPoint - m_pivot ), -m_sin ) );
 
-    m_snapBack.emplace( framePoint, aBoardPoint );
+    remember( aBoardPoint, framePoint );
     return framePoint;
 }
 
@@ -81,7 +84,11 @@ VECTOR2I FRAME::ToBoard( const VECTOR2I& aFramePoint ) const
     if( auto it = m_snapBack.find( aFramePoint ); it != m_snapBack.end() )
         return it->second;
 
-    return KiROUND( VECTOR2D( m_pivot ) + rotate( VECTOR2D( aFramePoint - m_pivot ), m_sin ) );
+    const VECTOR2I boardPoint =
+            KiROUND( VECTOR2D( m_pivot ) + rotate( VECTOR2D( aFramePoint - m_pivot ), m_sin ) );
+
+    remember( boardPoint, aFramePoint );
+    return boardPoint;
 }
 
 
