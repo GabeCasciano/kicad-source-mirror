@@ -28,6 +28,7 @@
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
 #include <project/project_file.h>
+#include <project/xsignals_settings.h>
 #include <settings/settings_manager.h>
 #include <wildcards_and_files_ext.h>
 #include <wx/filename.h>
@@ -503,6 +504,167 @@ BOOST_AUTO_TEST_CASE( RotatedGridAngleDefaultsToZero )
     SETTINGS_MANAGER settingsManager;
     settingsManager.LoadProject( wxString( proPath.string() ) );
     BOOST_CHECK_EQUAL( settingsManager.Prj().GetProjectFile().m_GridRotationDeg, 0.0 );
+}
+
+
+/**
+ * xSignals (kicad-custom feature 4): the per-project setting lives under its own top-level key
+ * "kicad_custom_xsignals". Off by default; an untouched project is never rewritten.
+ */
+BOOST_AUTO_TEST_CASE( XSignalsDefaultsToOff )
+{
+    fs::path projectDir = m_tempDir / "xsig_default";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_default.kicad_pro";
+
+    {
+        std::ofstream seed( proPath );
+        seed << R"({"meta":{"version":3}})";
+        seed.close();
+
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+        BOOST_REQUIRE( mgr.SaveProject() );
+        mgr.UnloadProject( &mgr.Prj(), false );
+    }
+
+    auto readFile = []( const fs::path& aPath )
+    {
+        std::ifstream     in( aPath );
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        return buffer.str();
+    };
+
+    // A project written before the setting existed has no key at all.
+    {
+        nlohmann::json js = nlohmann::json::parse( readFile( proPath ) );
+        js.erase( "kicad_custom_xsignals" );
+        js["board"].erase( "ipc2581" );
+        js["schematic"].erase( "bus_aliases" );
+
+        std::ofstream out( proPath );
+        out << std::setw( 2 ) << js << std::endl;
+        out.close();
+    }
+
+    std::string before = readFile( proPath );
+    BOOST_REQUIRE( before.find( "kicad_custom_xsignals" ) == std::string::npos );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+
+    PROJECT_FILE& projectFile = mgr.Prj().GetProjectFile();
+
+    BOOST_CHECK( projectFile.m_XSignals.m_Mode == XSIGNALS_MODE::OFF );
+    BOOST_CHECK( projectFile.m_XSignals.m_ChainNames.empty() );
+    BOOST_CHECK( projectFile.m_XSignals.m_Terminals.empty() );
+    BOOST_CHECK( !projectFile.m_XSignals.IsReadOnly() );
+
+    BOOST_CHECK( !projectFile.SaveToFile( wxString( projectDir.string() ) ) );
+    BOOST_CHECK_EQUAL( before, readFile( proPath ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsRoundTrip )
+{
+    fs::path projectDir = m_tempDir / "xsig_rt";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_rt.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "xsig_rt.kicad_pro", "version": 3 },
+                        "rotated_grid": { "angle_deg": 21.0 },
+                        "kicad_custom_xsignals": { "version": 1, "mode": "auto",
+                            "chain_names": { "/DQ0_R": "BL0_DQ0" },
+                            "terminals": { "BL0_DQ0": [ "U1.A3", "U5.B2" ] } } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        XSIGNALS_SETTINGS& xs = settingsManager.Prj().GetProjectFile().m_XSignals;
+
+        BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::AUTO );
+        BOOST_REQUIRE_EQUAL( xs.m_ChainNames.size(), 1u );
+        BOOST_CHECK_EQUAL( xs.m_ChainNames[wxS( "/DQ0_R" )], wxS( "BL0_DQ0" ) );
+        BOOST_REQUIRE_EQUAL( xs.m_Terminals.size(), 1u );
+        BOOST_CHECK_EQUAL( xs.m_Terminals[wxS( "BL0_DQ0" )].first, wxS( "U1.A3" ) );
+        BOOST_CHECK_EQUAL( xs.m_Terminals[wxS( "BL0_DQ0" )].second, wxS( "U5.B2" ) );
+
+        xs.m_Mode = XSIGNALS_MODE::MARKED;
+        settingsManager.SaveProject();
+    }
+
+    {
+        std::ifstream  in( proPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        const nlohmann::json& xs = saved["kicad_custom_xsignals"];
+
+        BOOST_CHECK_EQUAL( xs["version"].get<int>(), 1 );
+        BOOST_CHECK_EQUAL( xs["mode"].get<std::string>(), "marked" );
+        BOOST_CHECK_EQUAL( xs["chain_names"]["/DQ0_R"].get<std::string>(), "BL0_DQ0" );
+        BOOST_CHECK_EQUAL( xs["terminals"]["BL0_DQ0"][0].get<std::string>(), "U1.A3" );
+        BOOST_CHECK_EQUAL( xs["terminals"]["BL0_DQ0"][1].get<std::string>(), "U5.B2" );
+        BOOST_CHECK_CLOSE( saved["rotated_grid"]["angle_deg"].get<double>(), 21.0, 1e-9 );
+        BOOST_CHECK( saved.contains( "meta" ) );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        BOOST_CHECK( settingsManager.Prj().GetProjectFile().m_XSignals.m_Mode == XSIGNALS_MODE::MARKED );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsUnknownModeIsOff )
+{
+    XSIGNALS_SETTINGS xs;
+    xs.m_Mode = XSIGNALS_MODE::AUTO;
+
+    BOOST_CHECK_NO_THROW( xs.FromJson( nlohmann::json::parse(
+            R"({ "version": 1, "mode": "bogus", "chain_names": [ 1, 2 ], "terminals": { "X": [ "U1.1" ] } })" ) ) );
+    BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::OFF );
+    BOOST_CHECK( xs.m_ChainNames.empty() );
+    BOOST_CHECK( xs.m_Terminals.empty() );
+
+    BOOST_CHECK_NO_THROW( xs.FromJson( nlohmann::json( 42 ) ) );
+    BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::OFF );
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsNewerVersionKeptVerbatim )
+{
+    fs::path projectDir = m_tempDir / "xsig_v2";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_v2.kicad_pro";
+
+    nlohmann::json future = nlohmann::json::parse( R"({ "version": 2, "mode": "auto", "future": 1 })" );
+
+    {
+        nlohmann::json pro = nlohmann::json::parse( R"({ "meta": { "filename": "xsig_v2.kicad_pro", "version": 3 } })" );
+        pro["kicad_custom_xsignals"] = future;
+        std::ofstream proFile( proPath );
+        proFile << pro.dump( 2 );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        PROJECT_FILE& projectFile = settingsManager.Prj().GetProjectFile();
+
+        BOOST_CHECK( projectFile.m_XSignals.IsReadOnly() );
+        BOOST_CHECK( projectFile.m_XSignals.m_Mode == XSIGNALS_MODE::OFF );
+
+        projectFile.m_GridRotationDeg = 5.0;   // force a real save
+        settingsManager.SaveProject();
+    }
+
+    std::ifstream  in( proPath );
+    nlohmann::json saved = nlohmann::json::parse( in );
+    BOOST_CHECK_EQUAL( saved["kicad_custom_xsignals"], future );
 }
 
 

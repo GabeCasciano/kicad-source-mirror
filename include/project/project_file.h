@@ -25,6 +25,7 @@
 #include <common.h> // needed for wxstring hash template
 #include <kiid.h>
 #include <project/board_project_settings.h>
+#include <project/xsignals_settings.h>
 #include <settings/json_settings.h>
 #include <settings/nested_settings.h>
 
@@ -260,6 +261,10 @@ public:
     /// Board editor grid rotation, degrees counter-clockwise about the grid origin.
     /// Stored under its own top-level key ("rotated_grid"), which stock KiCad keeps untouched.
     double                        m_GridRotationDeg = 0.0;
+
+    /// kicad-custom xSignals (chains through series parts). Stored under its own top-level key
+    /// ("kicad_custom_xsignals"), which stock KiCad keeps untouched; {} when unused.
+    XSIGNALS_SETTINGS             m_XSignals;
 
 private:
     /**

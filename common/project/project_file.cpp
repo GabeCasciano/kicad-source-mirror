@@ -211,6 +211,18 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
     m_params.emplace_back( new PARAM<double>( "rotated_grid.angle_deg", &m_GridRotationDeg, 0.0,
                                               -3600.0, 3600.0 ) );
 
+    // kicad-custom xSignals.  A top-level key of its own (like rotated_grid), versioned inside.
+    m_params.emplace_back( new PARAM_LAMBDA<nlohmann::json>( "kicad_custom_xsignals",
+            [&]() -> nlohmann::json
+            {
+                return m_XSignals.ToJson();
+            },
+            [&]( const nlohmann::json& aJson )
+            {
+                m_XSignals.FromJson( aJson );
+            },
+            nlohmann::json::object() ) );
+
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );
     registerMigration( 2, 3, std::bind( &PROJECT_FILE::migrateSchema2To3, this ) );
