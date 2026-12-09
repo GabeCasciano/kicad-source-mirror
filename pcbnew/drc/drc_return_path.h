@@ -25,10 +25,12 @@
 #include <geometry/shape_line_chain.h>
 #include <geometry/shape_poly_set.h>
 #include <layer_ids.h>
+#include <lset.h>
 #include <math/box2.h>
 #include <wx/string.h>
 
 class BOARD;
+class BOARD_CONNECTED_ITEM;
 class BOARD_STACKUP;
 class ZONE;
 
@@ -114,6 +116,26 @@ SHAPE_POLY_SET UncoveredRegion( const SHAPE_POLY_SET& aCopper, const SHAPE_POLY_
  * returned in order of their first region; indices within a group are ascending.
  */
 std::vector<std::vector<int>> GroupTouching( const std::vector<SHAPE_POLY_SET>& aRegions );
+
+/**
+ * The reference layers of aItem on aSignalLayer, top first.
+ *  1. aExplicit, if not empty: those layers minus aSignalLayer (not checked against the board).
+ *  2. Else the item's netclass tuning-profile row for aSignalLayer (its defined top and bottom
+ *     references).
+ *  3. Else, walking the board's copper stack up and down from aSignalLayer, the first layer
+ *     each way with a reference zone (any net) whose bounding box meets the item's.
+ */
+std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CONNECTED_ITEM& aItem,
+                                             PCB_LAYER_ID aSignalLayer, const LSET& aExplicit );
+
+/// The reference with the smallest DielectricGap (the upper one on a tie); UNDEFINED_LAYER if
+/// aRefs is empty.
+PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
+                               const std::vector<PCB_LAYER_ID>& aRefs );
+
+/// The first reference zone on aLayer (net matching aNetPattern) whose outline contains aPos.
+const ZONE* ReferenceZoneAt( const BOARD& aBoard, PCB_LAYER_ID aLayer, const VECTOR2I& aPos,
+                             const wxString& aNetPattern );
 
 } // namespace RETURN_PATH
 

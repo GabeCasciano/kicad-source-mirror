@@ -24,8 +24,13 @@
 #include <numeric>
 
 #include <board.h>
+#include <board_connected_item.h>
 #include <board_stackup_manager/board_stackup.h>
 #include <footprint.h>
+#include <netclass.h>
+#include <project.h>
+#include <project/project_file.h>
+#include <project/tuning_profiles.h>
 #include <string_utils.h>
 #include <zone.h>
 
@@ -355,6 +360,169 @@ std::vector<std::vector<int>> GroupTouching( const std::vector<SHAPE_POLY_SET>& 
     }
 
     return groups;
+}
+
+namespace
+{
+
+/// Calls aFunc for every zone of the board, footprint-owned zones included; stops when it
+/// returns true.  Returns that zone, or nullptr.
+template <typename FUNC>
+const ZONE* findZone( const BOARD& aBoard, FUNC aFunc )
+{
+    for( const ZONE* zone : aBoard.Zones() )
+    {
+        if( aFunc( zone ) )
+            return zone;
+    }
+
+    for( const FOOTPRINT* footprint : aBoard.Footprints() )
+    {
+        for( const ZONE* zone : footprint->Zones() )
+        {
+            if( aFunc( zone ) )
+                return zone;
+        }
+    }
+
+    return nullptr;
+}
+
+} // namespace
+
+
+std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CONNECTED_ITEM& aItem,
+                                             PCB_LAYER_ID aSignalLayer, const LSET& aExplicit )
+{
+    std::vector<PCB_LAYER_ID> result;
+
+    // 1. the rule's (layer ...)s
+    if( ( aExplicit & LSET::AllCuMask() ).any() )
+    {
+        for( PCB_LAYER_ID layer : LSET( aExplicit & LSET::AllCuMask() ).CuStack() )
+        {
+            if( layer != aSignalLayer )
+                result.push_back( layer );
+        }
+
+        return result;
+    }
+
+    // 2. the netclass's tuning-profile row for this layer
+    PROJECT*  project = aBoard.GetProject();
+    NETCLASS* netclass = aItem.GetEffectiveNetClass();
+
+    if( project && netclass && netclass->HasTuningProfile() )
+    {
+        std::shared_ptr<TUNING_PROFILES> params = project->GetProjectFile().TuningProfileParameters();
+        const wxString                   name = netclass->GetTuningProfile();
+
+        if( params )
+        {
+            for( const TUNING_PROFILE& profile : params->GetTuningProfiles() )
+            {
+                if( profile.m_ProfileName != name )
+                    continue;
+
+                for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& row : profile.m_TrackPropagationEntries )
+                {
+                    if( row.GetSignalLayer() != aSignalLayer )
+                        continue;
+
+                    for( PCB_LAYER_ID ref : { row.GetTopReferenceLayer(), row.GetBottomReferenceLayer() } )
+                    {
+                        if( IsCopperLayer( ref ) && ref != aSignalLayer
+                            && std::find( result.begin(), result.end(), ref ) == result.end() )
+                        {
+                            result.push_back( ref );
+                        }
+                    }
+
+                    break;
+                }
+
+                break;
+            }
+        }
+
+        if( !result.empty() )
+            return result;
+    }
+
+    // 3. the nearest copper layer above and below with a zone under the item
+    LSEQ  stack = LSET( aBoard.GetEnabledLayers() & LSET::AllCuMask() ).CuStack();
+    BOX2I itemBox = aItem.GetBoundingBox();
+    auto  self = std::find( stack.begin(), stack.end(), aSignalLayer );
+
+    if( self == stack.end() )
+        return result;
+
+    auto hasZoneUnder =
+            [&]( PCB_LAYER_ID aLayer )
+            {
+                return findZone( aBoard,
+                                 [&]( const ZONE* aZone )
+                                 {
+                                     return IsReferenceZone( *aZone, aLayer, wxEmptyString )
+                                            && aZone->GetBoundingBox().Intersects( itemBox );
+                                 } ) != nullptr;
+            };
+
+    for( auto up = self; up != stack.begin(); )
+    {
+        --up;
+
+        if( hasZoneUnder( *up ) )
+        {
+            result.push_back( *up );
+            break;
+        }
+    }
+
+    for( auto down = self + 1; down != stack.end(); ++down )
+    {
+        if( hasZoneUnder( *down ) )
+        {
+            result.push_back( *down );
+            break;
+        }
+    }
+
+    return result;
+}
+
+
+PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
+                               const std::vector<PCB_LAYER_ID>& aRefs )
+{
+    PCB_LAYER_ID best = UNDEFINED_LAYER;
+    int          bestGap = std::numeric_limits<int>::max();
+
+    for( PCB_LAYER_ID ref : aRefs )
+    {
+        int gap = DielectricGap( aStackup, aSignalLayer, ref );
+
+        if( gap < bestGap )
+        {
+            best = ref;
+            bestGap = gap;
+        }
+    }
+
+    return best;
+}
+
+
+const ZONE* ReferenceZoneAt( const BOARD& aBoard, PCB_LAYER_ID aLayer, const VECTOR2I& aPos,
+                             const wxString& aNetPattern )
+{
+    return findZone( aBoard,
+                     [&]( const ZONE* aZone )
+                     {
+                         return IsReferenceZone( *aZone, aLayer, aNetPattern )
+                                && aZone->GetBoundingBox().Contains( aPos )
+                                && aZone->Outline()->Contains( aPos );
+                     } );
 }
 
 } // namespace RETURN_PATH

@@ -39,6 +39,7 @@
 #include <drc/drc_item.h>
 #include <drc/drc_return_path.h>
 #include <footprint.h>
+#include <netclass.h>
 #include <netinfo.h>
 #include <pad.h>
 #include <pcb_marker.h>
@@ -498,6 +499,148 @@ BOOST_AUTO_TEST_CASE( GroupTouchingMergesAdjacent )
     BOOST_REQUIRE_EQUAL( groups.size(), 2 );
     BOOST_CHECK( groups[0] == std::vector<int>( { 0, 1 } ) );
     BOOST_CHECK( groups[1] == std::vector<int>( { 2 } ) );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---------------------------------------------------------------------------------------------
+// Reference-layer resolution
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+
+const std::vector<double> FOUR_LAYER = { 0.2, 1.0, 0.2 };
+
+// F / In1 / In2 / In3 / In4 / B: h(In2,In1) = 0.3, h(In2,In4) = 0.5 + In3 copper
+const std::vector<double> SIX_LAYER = { 0.1, 0.3, 0.2, 0.3, 0.1 };
+
+std::vector<PCB_LAYER_ID> refs( const BOARD& aBoard, const PCB_TRACK* aTrack, const LSET& aExplicit = LSET() )
+{
+    return RETURN_PATH::ResolveReferences( aBoard, *aTrack, aTrack->GetLayer(), aExplicit );
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( DRCReturnPathRefs, RETURN_PATH_FIXTURE )
+
+
+BOOST_AUTO_TEST_CASE( MicrostripPicksNearestPlane )
+{
+    Stackup( FOUR_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In2_Cu, 5, 5, 55, 35, wxS( "PWR" ) );
+    PCB_TRACK* top = Track( F_Cu, 10, 20, 50, 20 );
+    PCB_TRACK* bottom = Track( B_Cu, 10, 25, 50, 25 );
+
+    BOOST_CHECK( refs( *m_board, top ) == std::vector<PCB_LAYER_ID>( { In1_Cu } ) );
+    BOOST_CHECK( refs( *m_board, bottom ) == std::vector<PCB_LAYER_ID>( { In2_Cu } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( StriplinePicksBothPlanes )
+{
+    Stackup( SIX_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( In2_Cu, 10, 20, 50, 20 );
+
+    // zone-less In3 is skipped
+    BOOST_CHECK( refs( *m_board, track ) == std::vector<PCB_LAYER_ID>( { In1_Cu, In4_Cu } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( LocalPourBecomesReference )
+{
+    Stackup( SIX_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( In2_Cu, 10, 20, 50, 20 );
+
+    ZONE* pour = Zone( In3_Cu, 8, 15, 52, 25, wxS( "GND" ) );
+    BOOST_CHECK( refs( *m_board, track ) == std::vector<PCB_LAYER_ID>( { In1_Cu, In3_Cu } ) );
+
+    m_board->Remove( pour );
+    delete pour;
+
+    Zone( In3_Cu, 5, 30, 55, 35, wxS( "GND" ) );     // not under the track
+    BOOST_CHECK( refs( *m_board, track ) == std::vector<PCB_LAYER_ID>( { In1_Cu, In4_Cu } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ProfileRowWins )
+{
+    Stackup( FOUR_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In2_Cu, 5, 5, 55, 35, wxS( "PWR" ) );
+    PCB_TRACK* track = Track( F_Cu, 10, 20, 50, 20 );
+
+    DELAY_PROFILE_TRACK_PROPAGATION_ENTRY row;
+    row.SetSignalLayer( F_Cu );
+    row.SetTopReferenceLayer( UNDEFINED_LAYER );
+    row.SetBottomReferenceLayer( In2_Cu );
+    row.SetWidth( mm( 0.2 ) );
+
+    TUNING_PROFILE profile;
+    profile.m_ProfileName = wxS( "HS50" );
+    profile.m_Type = TUNING_PROFILE::PROFILE_TYPE::SINGLE;
+    profile.m_TrackPropagationEntries.push_back( row );
+    m_board->GetProject()->GetProjectFile().TuningProfileParameters()->AddTuningProfile( std::move( profile ) );
+
+    std::shared_ptr<NET_SETTINGS>& netSettings = m_board->GetDesignSettings().m_NetSettings;
+    std::shared_ptr<NETCLASS>      hs = std::make_shared<NETCLASS>( wxS( "HS" ) );
+    hs->SetTuningProfile( wxS( "HS50" ) );
+    netSettings->SetNetclass( wxS( "HS" ), hs );
+    netSettings->SetNetclassPatternAssignment( wxS( "SIG" ), wxS( "HS" ) );
+    m_board->SynchronizeNetsAndNetClasses( false );
+
+    BOOST_REQUIRE( track->GetEffectiveNetClass()->GetTuningProfile() == wxS( "HS50" ) );
+    BOOST_CHECK( refs( *m_board, track ) == std::vector<PCB_LAYER_ID>( { In2_Cu } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ExplicitLayersWin )
+{
+    Stackup( FOUR_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( F_Cu, 10, 20, 50, 20 );
+
+    BOOST_CHECK( refs( *m_board, track, LSET( { In2_Cu } ) ) == std::vector<PCB_LAYER_ID>( { In2_Cu } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( NoPlaneNoReference )
+{
+    Stackup( FOUR_LAYER );
+    PCB_TRACK* track = Track( F_Cu, 10, 20, 50, 20 );
+
+    BOOST_CHECK( refs( *m_board, track ).empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( PrimaryIsNearest )
+{
+    Stackup( SIX_LAYER );
+
+    const BOARD_STACKUP stackup = m_board->GetStackupOrDefault();
+
+    BOOST_CHECK_EQUAL( RETURN_PATH::PrimaryReference( stackup, In2_Cu, { In1_Cu, In4_Cu } ), In1_Cu );
+    BOOST_CHECK_EQUAL( RETURN_PATH::PrimaryReference( stackup, In2_Cu, {} ), UNDEFINED_LAYER );
+}
+
+
+BOOST_AUTO_TEST_CASE( ReferenceZoneAtFindsNet )
+{
+    Stackup( FOUR_LAYER );
+    ZONE* gnd = Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+
+    BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In1_Cu, pt( 30, 20 ), wxEmptyString ) == gnd );
+    BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In1_Cu, pt( 30, 20 ), wxS( "GND" ) ) == gnd );
+    BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In1_Cu, pt( 30, 20 ), wxS( "PWR" ) ) == nullptr );
+    BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In2_Cu, pt( 30, 20 ), wxEmptyString ) == nullptr );
 }
 
 
