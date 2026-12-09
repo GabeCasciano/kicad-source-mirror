@@ -103,19 +103,55 @@ wxString GetProductName()
 }
 
 
+namespace
+{
+/// A character that continues a (Latin) word: "KiCad" next to one is part of a longer word.
+bool isWordChar( wxUniChar aChar )
+{
+    const wxUint32 c = aChar.GetValue();
+
+    return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '_';
+}
+} // namespace
+
+
 wxString BrandAboutTitle( const wxString& aTitle )
 {
     const wxString product = GetProductName();
     const wxString kicad = wxS( "KiCad" );
+    wxString       result;
+    size_t         start = 0;
 
-    if( !aTitle.StartsWith( kicad ) || aTitle.StartsWith( product ) )
-        return aTitle;
+    for( size_t at = aTitle.find( kicad ); at != wxString::npos; at = aTitle.find( kicad, start ) )
+    {
+        const size_t end = at + kicad.length();
+        const size_t productEnd = at + product.length();
 
-    // Only the word "KiCad", not a longer word that starts with it
-    if( aTitle.length() > kicad.length() && aTitle[kicad.length()] != ' ' )
-        return aTitle;
+        result += aTitle.substr( start, end - start );
+        start = end;
 
-    return product + aTitle.Mid( kicad.length() );
+        // Only the word "KiCad", not part of a longer word ("KiCadette", an inflected "KiCadu")
+        if( ( at > 0 && isWordChar( aTitle[at - 1] ) )
+            || ( end < aTitle.length() && isWordChar( aTitle[end] ) ) )
+        {
+            continue;
+        }
+
+        // Already the product name
+        if( productEnd <= aTitle.length() && aTitle.compare( at, product.length(), product ) == 0
+            && ( productEnd == aTitle.length() || !isWordChar( aTitle[productEnd] ) ) )
+        {
+            result += aTitle.substr( end, productEnd - end );
+            start = productEnd;
+            continue;
+        }
+
+        result.RemoveLast( kicad.length() );
+        result += product;
+    }
+
+    result += aTitle.substr( start );
+    return result;
 }
 
 

@@ -26,6 +26,7 @@
 
 #include <build_version.h>
 #include <paths.h>
+#include <tool/actions.h>
 
 #include <wx/utils.h>
 
@@ -132,6 +133,29 @@ BOOST_AUTO_TEST_CASE( AboutTitles )
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCadette" ) ), wxS( "KiCadette" ) );
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "\u00c9diteur de PCB" ) ), wxS( "\u00c9diteur de PCB" ) );
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxEmptyString ), wxEmptyString );
+
+    // The word "KiCad" anywhere in the title, so translated titles and "About KiCad" (and its
+    // translations) name the product too
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "About KiCad" ) ), wxS( "About KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "About KiCad Custom" ) ), wxS( "About KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "\u00dcber KiCad" ) ), wxS( "\u00dcber KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad \u306b\u3064\u3044\u3066" ) ),
+                       wxS( "KiCad Custom \u306b\u3064\u3044\u3066" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "Tietoja KiCad:ist\u00e4" ) ),
+                       wxS( "Tietoja KiCad Custom:ist\u00e4" ) );
+    // ... but not inside a longer word (an inflected form): that stays as translated
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "O KiCadu" ) ), wxS( "O KiCadu" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AboutMenuItemNamesTheProduct )
+{
+    BOOST_CHECK_EQUAL( ACTIONS::about.GetFriendlyName(), wxS( "About KiCad Custom" ) );
+    BOOST_TEST_INFO( "menu item: " << ACTIONS::about.GetMenuItem() );
+    BOOST_CHECK( ACTIONS::about.GetMenuItem().StartsWith( wxS( "About KiCad Custom" ) ) );
+
+    // other strings that mention KiCad (here: the upstream documentation) are left alone
+    BOOST_CHECK_EQUAL( ACTIONS::gettingStarted.GetFriendlyName(), wxS( "Getting Started with KiCad" ) );
 }
 
 

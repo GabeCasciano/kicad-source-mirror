@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <bitmaps.h>
+#include <build_version.h>
 #include <hotkeys_basic.h>
 
 #include <core/wx_stl_compat.h>
@@ -148,6 +149,11 @@ wxString TOOL_ACTION::GetFriendlyName() const
 {
     if( m_friendlyName.empty() )
         return wxEmptyString;
+
+    // kicad-custom: Help > "About KiCad" names this build ("About KiCad Custom").  The string to
+    // translate stays "About KiCad", so its existing translations still apply.
+    if( m_name == "common.SuiteControl.about" )
+        return BrandAboutTitle( wxGetTranslation( m_friendlyName ) );
 
     return wxGetTranslation( m_friendlyName );
 }
