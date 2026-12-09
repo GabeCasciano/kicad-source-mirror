@@ -35,9 +35,42 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
 
 ## Current status
 
-- Rename to kicad-custom: plan `docs/plans/2026-12-09-kicad-custom-rename.md`
-  (design `…-design.md`), branch `feature/kicad-custom`. Waiting for Gabriel to
-  approve the plan and pick how it's executed.
+- **Rename to kicad-custom: done** (2026-12-09), merged into `custom/10.0`,
+  installed to `~/opt/kicad-custom` from the `worktrees/custom` checkout.
+  Plan `docs/plans/2026-12-09-kicad-custom-rename.md`, design `…-design.md`.
+- **kicad-custom replaces the flatpak** (Gabriel, 2026-12-09): it is the default
+  app for KiCad files; libraries in `~/opt/kicad-libraries/10.0`. The flatpak
+  (`org.kicad.KiCad` + 4 `.Library.*` packages) gets uninstalled only after
+  Gabriel has tried kicad-custom and says go; leave `~/.var/app/org.kicad.KiCad`.
+- Next: feature 2 (impedance profiles) — brainstorming with Gabriel; research
+  in `docs/research/2026-12-09-feature-2-impedance.md`.
+
+## What the rename changed (every place)
+
+Names: product **KiCad Custom**, folder/app name **kicad-custom**, desktop app
+id **org.kicad.kicad-custom**, version suffix **-custom**. File formats are
+untouched: boards still say `(generator "pcbnew") (generator_version "10.0")`.
+
+| Where | What |
+|---|---|
+| `CMakeLists.txt` | `KICAD_CONFIG_DIR` defaults to `kicad-custom`; new cache vars `KICAD_USER_DIR_NAME` (`kicad-custom`) and `KICAD_PRODUCT_NAME` (`KiCad Custom`), passed to C++ as compile definitions |
+| `common/CMakeLists.txt` | `KICAD_VERSION_EXTRA` defaults to `custom` → full version `10.0.8-<n>-g<sha>-custom` |
+| `include/paths.h` | Linux data/cache folder name (`KICAD_PATH_STR`) comes from `KICAD_USER_DIR_NAME` → `~/.local/share/kicad-custom`, `~/.cache/kicad-custom` |
+| `include/build_version.h`, `common/build_version.cpp` | `GetProductName()`, `BrandAboutTitle()` (leading "KiCad" → "KiCad Custom"; titles not starting with "KiCad " untouched), `BrandWindowTitle()` (appends " — KiCad Custom" unless already present or empty) |
+| `include/eda_base_frame.h`, `common/eda_base_frame.cpp` | every frame's About title goes through `BrandAboutTitle`; `SetTitle()` override brands window titles |
+| `kicad/kicad_manager_frame.cpp`, `kicad/kicad.cpp` | project manager title and app display name use the product name |
+| `cmake/KiCadAppNames.cmake` | non-flatpak builds use app id / icon / MIME prefixes `org.kicad.kicad-custom` |
+| `resources/CMakeLists.txt` | icons are renamed whenever `KICAD_ICON_PREFIX` is set (was flatpak only); product name passed to the metainfo step |
+| `resources/linux/launchers/*.desktop.in` (6), `resources/linux/metainfo/org.kicad.kicad.metainfo.xml.in` | `Name=`/`<name>` use `@KICAD_PRODUCT_NAME@` |
+| `qa/tests/common/test_custom_build_identity.cpp` | suite `CustomBuildIdentity` (folders, env overrides, version suffix, product name, About/window titles, shared instance checker) |
+| `kicad/cli/command_version.cpp` | `kicad-cli version` / `--version` / `--format plain` print the full build version (`10.0.8-…-custom`) |
+| `kicad-custom/scripts/` | `build.sh` (configure/build/test/install to `~/opt/kicad-custom`; refuses before building to install into `~/opt/kicad-rotgrid`, from another build's folder or over a running instance — `--check-only`; registers desktop entries, KiCad file types + icons for the user, and kicad-custom as default app), `install-libraries.sh` (official libraries → `~/opt/kicad-libraries/10.0`), `kicad-custom` launcher (one-time settings import from `~/.config/kicad/10.0`, libraries from `~/opt/kicad-libraries/10.0`), `link-fixups.cmake`, tests (`tests/test_*.sh`) |
+| KiCAD-Plugins `install.sh` | also links plugins into `~/.local/share/kicad-custom/10.0/plugins` |
+| KiCAD-Plugins `kicad-build/kicad-rotgrid` | legacy launcher prefers `~/opt/kicad-libraries/10.0` over the flatpak's libraries |
+
+Deliberately **not** renamed: file-format generator strings; the single-instance lock `/tmp/org.kicad.kicad` (shared, as
+upstream); `.kicad_pro` and every other file extension and MIME type. Stock
+config `~/.config/kicad` is only ever read (first-run copy), never written.
 
 ## History: rotated grid (branch `rotgrid/10.0`)
 
@@ -125,9 +158,12 @@ works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
   `~/.local/bin`).
 - Build deps installed; `sudo` works without a password. Linker: mold, with
   four side targets linked by GNU ld (`link-fixups.cmake`).
-- Stock KiCad is the **10.0.8 flatpak** (`org.kicad.KiCad`, system install);
-  its libraries are under
+- Stock KiCad was the **10.0.8 flatpak** (`org.kicad.KiCad`, system install),
+  being replaced by kicad-custom; its libraries (copied to
+  `~/opt/kicad-libraries/10.0`) are under
   `/var/lib/flatpak/runtime/org.kicad.KiCad.Library.*/x86_64/stable/active/files/`.
-- MIME defaults today: `.kicad_pcb` → flatpak pcbnew, `.kicad_sch` → flatpak
-  eeschema, `.kicad_pro` → `kicad-rotgrid.desktop` (since its install).
+  Its MIME package was the only definition of `*.kicad_pcb` etc. on this machine.
+- MIME defaults: kicad-custom for all KiCad types (explicit in
+  `~/.config/mimeapps.list`, written by `build.sh`). Before: `.kicad_pcb`/`.kicad_sch`
+  → flatpak, `.kicad_pro` → `kicad-rotgrid.desktop` (implicit).
 - Full cold build ≈ 25 min; build dir ≈ 26 GB.
