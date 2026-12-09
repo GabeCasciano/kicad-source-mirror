@@ -4,7 +4,7 @@
 <component type="desktop-application">
     <id>@KICAD_APP_NAME@</id>
 
-    <name>KiCad</name>
+    <name>@KICAD_PRODUCT_NAME@</name>
 
     <launchable type="desktop-id">@KICAD_APP_NAME@.desktop</launchable>
 

@@ -16,6 +16,7 @@ elseif( UNIX )
             -DKICAD_CMAKE_MODULE_PATH=${PROJECT_SOURCE_DIR}/cmake
             -DKICAD_APP_NAME=${KICAD_APP_NAME}
             -DKICAD_PROVIDES_APP_ID=${KICAD_PROVIDES_APP_ID}
+            "-DKICAD_PRODUCT_NAME=${KICAD_PRODUCT_NAME}"
             -P ${KICAD_CMAKE_MODULE_PATH}/BuildSteps/WritePlatformMetadata_linux.cmake
         DEPENDS ${KICAD_CMAKE_MODULE_PATH}/BuildSteps/WritePlatformMetadata_linux.cmake
         COMMENT "Configuring Linux metainfo"
@@ -105,8 +106,8 @@ elseif( UNIX )
           PATTERN "*.svg"
           )
 
-    if( KICAD_BUILD_FLATPAK )
-        # Rename all icons to start with KICAD_ICON_PREFIX
+    if( KICAD_ICON_PREFIX )
+        # Rename all icons to start with KICAD_ICON_PREFIX (flatpak builds and kicad-custom)
         file( GLOB_RECURSE _ALL_ICONS
               LIST_DIRECTORIES false
               ${PROJECT_BINARY_DIR}/resources/linux/icons/*.png
