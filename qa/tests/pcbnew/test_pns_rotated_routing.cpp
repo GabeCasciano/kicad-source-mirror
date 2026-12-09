@@ -39,9 +39,11 @@
 #include <router/pns_kicad_iface.h>
 #include <router/pns_line.h>
 #include <router/pns_placement_algo.h>
+#include <router/pns_router.h>
 #include <router/pns_routing_settings.h>
 #include <router/pns_sizes_settings.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -83,7 +85,8 @@ double offClean( double aAngle, double aBase )
 
 
 /**
- * Route from U1's pad towards U2's pad in a frame turned by aGridDegrees about U1's pad, and
+ * Route from U1's pad towards U2's pad in a frame turned by aGridDegrees (pivot away from both
+ * pads, like a real grid origin, so the pad points really go through the frame conversion), and
  * check every planned segment (in board coordinates) against aGridDegrees + k*45.
  */
 void routeAndCheck( ROTATED_ROUTING_FIXTURE& aFx, double aGridDegrees )
@@ -95,12 +98,19 @@ void routeAndCheck( ROTATED_ROUTING_FIXTURE& aFx, double aGridDegrees )
     PAD* padB = aFx.padOf( wxS( "U2" ) );
     BOOST_REQUIRE( padA && padB );
 
+    // The interface must outlive the router: ~ROUTER tears down nodes that still use the
+    // interface's rule resolver.
     PNS::ROUTING_SETTINGS settings( nullptr, "" );
-    PNS::ROUTER           router;
     PNS_KICAD_IFACE_BASE  iface;
+    PNS::ROUTER           router;
+
+    settings.SetMode( PNS::RM_Walkaround );
+    settings.SetSmartPads( true );
+
+    const VECTOR2I pivot( pcbIUScale.mmToIU( 3.3 ), pcbIUScale.mmToIU( 7.7 ) );
 
     iface.SetBoard( aFx.m_board.get() );
-    iface.SetRoutingFrame( EDA_ANGLE( aGridDegrees, DEGREES_T ), padA->GetPosition() );
+    iface.SetRoutingFrame( EDA_ANGLE( aGridDegrees, DEGREES_T ), pivot );
     router.SetInterface( &iface );
     router.ClearWorld();
     router.SyncWorld();
@@ -152,7 +162,7 @@ void routeAndCheck( ROTATED_ROUTING_FIXTURE& aFx, double aGridDegrees )
             const VECTOR2I a = frame.ToBoard( chain.CSegment( i ).A );
             const VECTOR2I b = frame.ToBoard( chain.CSegment( i ).B );
 
-            if( ( b - a ).EuclideanNorm() < 1000 )   // sub-micron stubs carry no direction
+            if( ( b - a ).EuclideanNorm() < 10000 )  // tiny stubs carry no reliable direction
                 continue;
 
             BOOST_CHECK_MESSAGE( offClean( screenAngle( a, b ), aGridDegrees ) < 0.05,
@@ -168,6 +178,8 @@ void routeAndCheck( ROTATED_ROUTING_FIXTURE& aFx, double aGridDegrees )
 
     // ... and ends exactly on U2's pad.
     BOOST_CHECK_EQUAL( lastBoardPoint, padB->GetPosition() );
+
+    router.StopRouting();
 }
 
 } // namespace

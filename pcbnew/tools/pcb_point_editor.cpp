@@ -2525,6 +2525,11 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
                                                  std::abs( d.y ) > grid.GetGrid().y / 2.0 ? dg.y : 0.0 );
 
                             pos = last + KiROUND( grid.GridDirectionToWorld( step ) );
+
+                            // A single-axis step isn't a whole grid step in world coordinates;
+                            // put the point back on the rotated grid if it started there.
+                            if( last == grid.AlignGrid( last, grid.GetItemGrid( item ) ) )
+                                pos = grid.AlignGrid( pos, grid.GetItemGrid( item ) );
                         }
                         else
                         {

@@ -2388,7 +2388,7 @@ void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
 {
     // Remembered frame<->board point pairs are kept across re-syncs (so a track routed at
     // exactly 0/45/90 in the frame re-enters exactly there); only cap their growth.
-    if( m_frame.SnapBackSize() > 2000000 )
+    if( m_frame.SnapBackSize() > 200000 )
         m_frame.ClearSnapBack();
 
     if( !m_board )
