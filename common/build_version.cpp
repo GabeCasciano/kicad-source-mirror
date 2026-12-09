@@ -97,6 +97,39 @@ wxString GetBuildVersion()
 }
 
 
+wxString GetProductName()
+{
+    return wxString::FromUTF8( KICAD_PRODUCT_NAME );
+}
+
+
+wxString BrandAboutTitle( const wxString& aTitle )
+{
+    const wxString product = GetProductName();
+    const wxString kicad = wxS( "KiCad" );
+
+    if( !aTitle.StartsWith( kicad ) || aTitle.StartsWith( product ) )
+        return aTitle;
+
+    // Only the word "KiCad", not a longer word that starts with it
+    if( aTitle.length() > kicad.length() && aTitle[kicad.length()] != ' ' )
+        return aTitle;
+
+    return product + aTitle.Mid( kicad.length() );
+}
+
+
+wxString BrandWindowTitle( const wxString& aTitle )
+{
+    const wxString product = GetProductName();
+
+    if( aTitle.IsEmpty() || aTitle.Contains( product ) )
+        return aTitle;
+
+    return aTitle + wxT( " \u2014 " ) + product;
+}
+
+
 wxString GetBaseVersion()
 {
     wxString msg = wxString::Format( wxT( "%s" ), wxT( KICAD_VERSION ) );

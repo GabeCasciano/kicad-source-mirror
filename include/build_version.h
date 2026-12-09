@@ -41,6 +41,24 @@ class wxString;
 KICOMMON_API wxString GetBuildVersion();
 
 /**
+ * kicad-custom: the product name this build shows ("KiCad Custom"; KICAD_PRODUCT_NAME).
+ */
+KICOMMON_API wxString GetProductName();
+
+/**
+ * Put the product name on an About-dialog title: a title that starts with the word "KiCad"
+ * ("KiCad PCB Editor") gets that word replaced by the product name ("KiCad Custom PCB Editor").
+ * Any other title, or one that already starts with the product name, is returned unchanged.
+ */
+KICOMMON_API wxString BrandAboutTitle( const wxString& aTitle );
+
+/**
+ * Put the product name on a window title: appends an em dash and the product name unless the
+ * title is empty or already contains the product name.
+ */
+KICOMMON_API wxString BrandWindowTitle( const wxString& aTitle );
+
+/**
  * Get the KiCad version string without the information added by the packagers.
  * It is created by CMake in the KICAD_VERSION variable.
  *

@@ -360,6 +360,12 @@ EDA_BASE_FRAME::~EDA_BASE_FRAME()
 }
 
 
+void EDA_BASE_FRAME::SetTitle( const wxString& aTitle )
+{
+    wxFrame::SetTitle( BrandWindowTitle( aTitle ) );
+}
+
+
 bool EDA_BASE_FRAME::ProcessEvent( wxEvent& aEvent )
 {
 #ifdef  __WXMAC__

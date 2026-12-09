@@ -33,6 +33,7 @@
 #define  EDA_BASE_FRAME_H_
 
 
+#include <build_version.h>
 #include <functional>
 #include <map>
 #include <optional>
@@ -541,9 +542,13 @@ public:
      */
     virtual void ProjectChanged() {}
 
-    wxString GetAboutTitle() const { return wxGetTranslation( m_aboutTitle ); }
+    /// kicad-custom: About titles carry the product name ("KiCad Custom PCB Editor").
+    wxString GetAboutTitle() const { return BrandAboutTitle( wxGetTranslation( m_aboutTitle ) ); }
 
-    const wxString& GetUntranslatedAboutTitle() const { return m_aboutTitle; }
+    wxString GetUntranslatedAboutTitle() const { return BrandAboutTitle( m_aboutTitle ); }
+
+    /// kicad-custom: every frame's window title ends with the product name.
+    void SetTitle( const wxString& aTitle ) override;
 
     /**
      * Get if the contents of the frame have been modified since the last save.

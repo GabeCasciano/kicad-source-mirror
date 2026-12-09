@@ -116,4 +116,34 @@ BOOST_AUTO_TEST_CASE( InstanceCheckerStaysShared )
 }
 
 
+BOOST_AUTO_TEST_CASE( ProductName )
+{
+    BOOST_CHECK_EQUAL( GetProductName(), wxS( "KiCad Custom" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AboutTitles )
+{
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad PCB Editor" ) ), wxS( "KiCad Custom PCB Editor" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad" ) ), wxS( "KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad Custom PCB Editor" ) ),
+                       wxS( "KiCad Custom PCB Editor" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCadette" ) ), wxS( "KiCadette" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "\u00c9diteur de PCB" ) ), wxS( "\u00c9diteur de PCB" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxEmptyString ), wxEmptyString );
+}
+
+
+BOOST_AUTO_TEST_CASE( WindowTitles )
+{
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "board \u2014 PCB Editor" ) ),
+                       wxS( "board \u2014 PCB Editor \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom 10.0" ) ),
+                       wxS( "proj \u2014 KiCad Custom 10.0" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxEmptyString ), wxEmptyString );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()
