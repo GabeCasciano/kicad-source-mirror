@@ -300,7 +300,11 @@ private:
     /// Router (frame) coordinates back to board coordinates, for DRC queries.
     VECTOR2I toBoard( const VECTOR2I& aPoint ) const
     {
-        return m_kicadIface ? m_kicadIface->RoutingFrame().ToBoard( aPoint ) : aPoint;
+        // DRC stand-ins don't need exact joins: plain conversion, nothing remembered.
+        if( !m_kicadIface || m_kicadIface->RoutingFrame().IsIdentity() )
+            return aPoint;
+
+        return KiROUND( m_kicadIface->RoutingFrame().ToBoard( VECTOR2D( aPoint ) ) );
     }
 
 private:
@@ -2382,7 +2386,10 @@ bool PNS_KICAD_IFACE::IsItemVisible( const PNS::ITEM* aItem ) const
 
 void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
 {
-    m_frame.ClearSnapBack();   // rebuilt below as items enter the routing frame
+    // Remembered frame<->board point pairs are kept across re-syncs (so a track routed at
+    // exactly 0/45/90 in the frame re-enters exactly there); only cap their growth.
+    if( m_frame.SnapBackSize() > 2000000 )
+        m_frame.ClearSnapBack();
 
     if( !m_board )
     {

@@ -20,8 +20,8 @@
 #ifndef PNS_FRAME_H
 #define PNS_FRAME_H
 
+#include <map>
 #include <memory>
-#include <unordered_map>
 
 #include <geometry/eda_angle.h>
 #include <math/vector2d.h>
@@ -62,7 +62,11 @@ public:
     /// True if this frame would convert points the same way as one set with these parameters.
     bool Matches( const EDA_ANGLE& aRotation, const VECTOR2I& aPivot ) const;
 
-    /// Forget the remembered point pairs (call before re-syncing the world).
+    /// Number of remembered point pairs (to cap memory in very long sessions).
+    size_t SnapBackSize() const { return m_snapBack.size(); }
+
+    /// Forget the remembered point pairs.  Set() does this when the frame changes; keep them
+    /// across world re-syncs so committed tracks re-enter the frame exactly where they were.
     void ClearSnapBack()
     {
         m_snapBack.clear();
@@ -107,9 +111,10 @@ private:
     double    m_cos = 1.0;
     double    m_sin = 0.0;
 
-    /// frame point -> board point, and the reverse; filled by both conversions
-    mutable std::unordered_map<VECTOR2I, VECTOR2I> m_snapBack;
-    mutable std::unordered_map<VECTOR2I, VECTOR2I> m_snapForward;
+    /// frame point -> board point, and the reverse; filled by both conversions.  (std::map:
+    /// KiCad deliberately deletes std::hash<VECTOR2I>.)
+    mutable std::map<VECTOR2I, VECTOR2I> m_snapBack;
+    mutable std::map<VECTOR2I, VECTOR2I> m_snapForward;
 
     void remember( const VECTOR2I& aBoardPoint, const VECTOR2I& aFramePoint ) const
     {

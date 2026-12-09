@@ -73,6 +73,7 @@
 #include <wx/filename.h>
 #include <zone.h>
 #include <confirm.h>
+#include <cmath>
 #include <dialogs/dialog_text_entry.h>
 #include <project/project_file.h>
 #include <kidialog.h>
@@ -852,12 +853,14 @@ int PCB_CONTROL::GridSetAngle( const TOOL_EVENT& aEvent )
         return 0;
 
     wxString text = dlg.GetValue();
-    text.Trim( true ).Trim( false );
     text.Replace( wxS( "°" ), wxEmptyString );
+    text.Trim( true ).Trim( false );
 
     double degrees = 0.0;
 
-    if( !text.ToCDouble( &degrees ) && !text.ToDouble( &degrees ) )
+    // Reject inf/nan/huge values: EDA_ANGLE::Normalize() loops on them.
+    if( ( !text.ToCDouble( &degrees ) && !text.ToDouble( &degrees ) ) || !std::isfinite( degrees )
+        || std::abs( degrees ) > 3600.0 )
     {
         DisplayErrorMessage( m_frame, wxString::Format( _( "'%s' is not an angle." ), text ) );
         return 0;

@@ -120,7 +120,7 @@ VECTOR2I TOOL_BASE::toBoard( const VECTOR2I& aFramePoint ) const
 }
 
 
-void TOOL_BASE::syncRoutingFrame()
+void TOOL_BASE::syncRoutingFrame( bool aResyncWorld )
 {
     if( !m_iface || !m_router )
         return;
@@ -132,7 +132,9 @@ void TOOL_BASE::syncRoutingFrame()
     if( !m_iface->RoutingFrame().Matches( rotation, origin ) )
     {
         m_iface->SetRoutingFrame( rotation, origin );
-        m_router->SyncWorld();
+
+        if( aResyncWorld )
+            m_router->SyncWorld();
     }
 }
 

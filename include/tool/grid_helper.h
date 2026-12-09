@@ -87,7 +87,7 @@ public:
     void SetGridSize( const VECTOR2D& aGrid ) { m_manualGrid = aGrid; }
     void SetVisibleGridSize( const VECTOR2D& aGrid ) { m_manualVisibleGrid = aGrid; }
     void SetOrigin( const VECTOR2I& aOrigin ) { m_manualOrigin = aOrigin; }
-    void SetGridRotation( const EDA_ANGLE& aRotation ) { m_manualRotation = aRotation; }
+    void SetGridRotation( const EDA_ANGLE& aRotation ) { m_manualRotation = aRotation.Normalized(); }
     void SetGridSnapping( bool aEnable ) { m_manualGridSnapping = aEnable; }
 
     void SetAuxAxes( bool aEnable, const VECTOR2I& aOrigin = VECTOR2I( 0, 0 ) );

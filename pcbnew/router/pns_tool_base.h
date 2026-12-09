@@ -68,7 +68,7 @@ protected:
 
     /// Point the router's frame at the current grid rotation/origin; re-syncs the world if it
     /// changed.  Call before anything that queries or starts the router.
-    void syncRoutingFrame();
+    void syncRoutingFrame( bool aResyncWorld = true );
 
     /// The router's visible-area hint, converted into the routing frame.
     BOX2I viewAreaToFrame( const BOX2D& aBoardArea ) const;

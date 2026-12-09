@@ -1553,7 +1553,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
             {
                 getViewControls()->WarpMouseCursor( toBoard( last.value() ), true );
-                evt->SetMousePosition( last.value() );
+                evt->SetMousePosition( toBoard( last.value() ) );
             }
 
             updateEndItem( *evt );
@@ -2416,7 +2416,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
 
     // The PNS world may be stale if the board has been modified since the last sync (e.g. by
     // a Move operation). Sync it now so that FindItemByParent and joint lookups work correctly.
-    syncRoutingFrame();
+    syncRoutingFrame( false );  // the SyncWorld() below picks up a changed frame
     m_router->SyncWorld();
 
     if( !footprints.empty() )

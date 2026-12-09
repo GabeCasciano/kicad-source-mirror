@@ -548,7 +548,7 @@ BOOST_AUTO_TEST_CASE( RotatedGridSnapsOntoRotatedLattice )
     for( double deg : { 21.0, 69.0, -21.0, 381.0, 159.0 } )
     {
         GRID_HELPER helper;
-    configureRotated( helper, deg, origin, pitch );
+        configureRotated( helper, deg, origin, pitch );
 
         for( int i = -20; i <= 20; i += 3 )
         {
