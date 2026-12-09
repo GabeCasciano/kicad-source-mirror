@@ -101,10 +101,34 @@ BOOST_AUTO_TEST_CASE( EnvOverrideStillWins )
 }
 
 
+// KICAD_DOCUMENTS_HOME and KICAD_CACHE_HOME name a base folder; kicad-custom keeps its own
+// "kicad-custom/<version>" folder inside it (upstream: "kicad/<version>"), so both builds can be
+// pointed at the same base side by side.  (KICAD_CONFIG_HOME, above, is used as is, as upstream.)
+BOOST_AUTO_TEST_CASE( DocumentsHomeOverrideKeepsKicadCustomFolder )
+{
+    wxSetEnv( wxS( "KICAD_DOCUMENTS_HOME" ), wxS( "/tmp/kc-docs" ) );
+
+    BOOST_CHECK_EQUAL( PATHS::GetUserPluginsPath(),
+                       wxS( "/tmp/kc-docs/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/plugins" ) );
+    BOOST_CHECK_EQUAL( PATHS::GetDefault3rdPartyPath(),
+                       wxS( "/tmp/kc-docs/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/3rdparty/" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( CacheHomeOverrideKeepsKicadCustomFolder )
+{
+    wxSetEnv( wxS( "KICAD_CACHE_HOME" ), wxS( "/tmp/kc-cache" ) );
+
+    BOOST_CHECK_EQUAL( PATHS::GetUserCachePath(),
+                       wxS( "/tmp/kc-cache/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/" ) );
+}
+
+
 BOOST_AUTO_TEST_CASE( VersionKeepsUpstreamNumberWithCustomSuffix )
 {
     BOOST_TEST_INFO( "build version: " << GetBuildVersion() );
-    BOOST_CHECK( GetBuildVersion().StartsWith( wxS( "10.0.8" ) ) );
+    BOOST_TEST_INFO( "upstream version: " << GetMajorMinorPatchVersion() );
+    BOOST_CHECK( GetBuildVersion().StartsWith( GetMajorMinorPatchVersion() + wxS( "-" ) ) );
     BOOST_CHECK( GetBuildVersion().EndsWith( wxS( "-custom" ) ) );
 }
 

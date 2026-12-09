@@ -39,8 +39,11 @@ What's in it so far:
 - KiCad files (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`, gerbers) open in
   kicad-custom; the install registers KiCad's file types for your user, so
   they are recognised without the flatpak.
-- `KICAD_CONFIG_HOME`, `KICAD_DOCUMENTS_HOME`, `KICAD_CACHE_HOME` still
-  override the folders, as upstream.
+- Overriding the folders: `KICAD_CONFIG_HOME=X` puts the settings in `X/10.0`,
+  as upstream (the launcher's first-start import goes there too).
+  `KICAD_DOCUMENTS_HOME=X` and `KICAD_CACHE_HOME=X` put data and cache in
+  `X/kicad-custom/10.0`, where upstream uses `X/kicad/10.0`, so both can share
+  one `X` side by side.
 
 ## Build, install, run
 
