@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Start kicad-custom (Gabriel's patched KiCad 10). It keeps its own settings
+# (~/.config/kicad-custom/10.0) apart from any upstream KiCad, and uses the stock flatpak's
+# libraries.
+#
+#   kicad-custom [file]                    project manager (or open a .kicad_pro)
+#   kicad-custom pcbnew|eeschema|gerbview|pcb_calculator|bitmap2component|pl_editor|kicad-cli [args]
+#   kicad-custom --build-tree [app] ...    run from this checkout's build folder
+#   kicad-custom --dry-run [app] ...       print the environment and command, don't start
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+PREFIX="${KICAD_PREFIX:-$HOME/opt/kicad-custom}"
+BUILD="${KICAD_BUILD:-$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE/../..")/build}"
+
+BUILD_TREE=0 DRY_RUN=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --build-tree) BUILD_TREE=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    *) break ;;
+  esac
+  shift
+done
+
+# The stock libraries come from the flatpak (system-wide or per-user install).
+lib() {
+  local d
+  for root in /var/lib/flatpak/runtime "$HOME/.local/share/flatpak/runtime"; do
+    d="$root/org.kicad.KiCad.Library.$1/x86_64/stable/active/files/$2"
+    if [[ -d "$d" ]]; then echo "$d"; return; fi
+  done
+  echo "kicad-custom: flatpak library $1 not found (install org.kicad.KiCad.Library.$1, or set KICAD10_*_DIR)" >&2
+}
+export KICAD10_SYMBOL_DIR="${KICAD10_SYMBOL_DIR:-$(lib Symbols symbols)}"
+export KICAD10_FOOTPRINT_DIR="${KICAD10_FOOTPRINT_DIR:-$(lib Footprints footprints)}"
+export KICAD10_3DMODEL_DIR="${KICAD10_3DMODEL_DIR:-$(lib Packages3D 3dmodels)}"
+export KICAD10_TEMPLATE_DIR="${KICAD10_TEMPLATE_DIR:-$(lib Templates template)}"
+
+# First start: take over the current native settings (the rotated-grid build's), or failing
+# that the flatpak's library tables. Never touch an existing kicad-custom settings folder.
+cfg_root="${XDG_CONFIG_HOME:-$HOME/.config}"
+cfg="$cfg_root/kicad-custom/10.0"
+native_cfg="$cfg_root/kicad/10.0"
+flat_cfg="$HOME/.var/app/org.kicad.KiCad/config/kicad/10.0"
+if [[ ! -e "$cfg" ]]; then
+  mkdir -p "$(dirname "$cfg")"
+  if [[ -d "$native_cfg" ]]; then
+    cp -a "$native_cfg" "$cfg"
+  else
+    mkdir -p "$cfg"
+    for t in sym-lib-table fp-lib-table design-block-lib-table; do
+      if [[ -e "$flat_cfg/$t" ]]; then cp "$flat_cfg/$t" "$cfg/$t"; fi
+    done
+  fi
+fi
+
+# Which program: a known app name first, otherwise the project manager.
+app=kicad
+case "${1:-}" in
+  kicad|pcbnew|eeschema|gerbview|pcb_calculator|bitmap2component|pl_editor|kicad-cli)
+    app="$1"; shift ;;
+esac
+
+if [[ $BUILD_TREE == 1 ]]; then
+  export KICAD_RUN_FROM_BUILD_DIR=1
+  case "$app" in
+    kicad|kicad-cli) dir=kicad ;;
+    pl_editor) dir=pagelayout_editor ;;
+    *) dir="$app" ;;
+  esac
+  exe="$BUILD/$dir/$app"
+else
+  exe="$PREFIX/bin/$app"
+fi
+
+if [[ $DRY_RUN == 1 ]]; then
+  env | grep -E '^(KICAD10_[A-Z0-9_]+_DIR|KICAD_RUN_FROM_BUILD_DIR)=' | sort
+  echo "exec: $exe $*"
+  exit 0
+fi
+exec "$exe" "$@"
