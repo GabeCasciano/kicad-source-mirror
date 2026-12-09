@@ -72,15 +72,17 @@ PANEL_SETUP_XSIGNALS::PANEL_SETUP_XSIGNALS( wxWindow* aParent, PCB_EDIT_FRAME* a
 
     mainSizer->Add( modeSizer, 0, wxALL, 5 );
 
+    // Short lines: a wxStaticText that has to wrap reports the wrong height and widens the dialog.
     wxString help = wxString::Format(
-            _( "A part bridges two nets when it has two signal pads (or is one element of an "
-               "isolated resistor array).  Footprint field '%s' = force, block or array overrides "
-               "the mode for one part; component class '%s' marks a part for 'Only marked parts'.\n"
+            _( "A series part bridges two nets: two signal pads, or one element of an isolated "
+               "resistor array.\n"
+               "Footprint field '%s' = force, block or array overrides the mode for one part.\n"
+               "Component class '%s' marks a part for 'Only marked parts'.\n"
                "Rule examples:\n"
-               "    (rule \"DQ length\" (condition \"A.inNetChain('DQ*')\") "
-               "(constraint net_chain_length (min 39.8mm) (max 40.2mm)))\n"
-               "    (rule \"Byte lane\" (condition \"A.inNetChain('DQ*')\") "
-               "(constraint net_chain_skew (max 0.5mm)))" ),
+               "    (rule \"DQ length\" (condition \"A.inNetChain('DQ*')\")\n"
+               "        (constraint net_chain_length (min 39.8mm) (max 40.2mm)))\n"
+               "    (rule \"Byte lane\" (condition \"A.inNetChain('DQ*')\")\n"
+               "        (constraint net_chain_skew (max 0.5mm)))" ),
             XSIGNALS_FIELD, XSIGNALS_COMPONENT_CLASS );
 
     wxStaticText* helpText = new wxStaticText( this, wxID_ANY, help );
@@ -105,6 +107,9 @@ PANEL_SETUP_XSIGNALS::PANEL_SETUP_XSIGNALS( wxWindow* aParent, PCB_EDIT_FRAME* a
         attr->SetReadOnly();
         m_grid->SetColAttr( col, attr );
     }
+
+    // The grid scrolls; don't let long member lists or notes widen the dialog.
+    m_grid->SetMinSize( FromDIP( wxSize( 400, 150 ) ) );
 
     m_grid->PushEventHandler( new GRID_TRICKS( m_grid ) );
     m_grid->Bind( wxEVT_GRID_CELL_CHANGED, &PANEL_SETUP_XSIGNALS::onCellChanged, this );
@@ -259,6 +264,7 @@ void PANEL_SETUP_XSIGNALS::fillGrid()
         boardNotes << ( boardNotes.IsEmpty() ? wxS( "" ) : wxS( "\n" ) ) << note;
 
     m_boardNotes->SetLabel( boardNotes );
+    m_boardNotes->Wrap( FromDIP( 600 ) );
     m_boardNotes->Show( !boardNotes.IsEmpty() );
 
     m_grid->AutoSizeColumns( false );
