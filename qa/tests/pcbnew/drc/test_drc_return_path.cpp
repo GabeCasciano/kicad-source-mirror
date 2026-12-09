@@ -645,3 +645,234 @@ BOOST_AUTO_TEST_CASE( ReferenceZoneAtFindsNet )
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---------------------------------------------------------------------------------------------
+// Gap check (provider)
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+
+// "Split": GND zones (5,5)-(29.5,35) and (30.5,5)-(55,35) on In1.
+void split( RETURN_PATH_FIXTURE& aFx, PCB_LAYER_ID aLayer = In1_Cu )
+{
+    aFx.Zone( aLayer, 5, 5, 29.5, 35, wxS( "GND" ) );
+    aFx.Zone( aLayer, 30.5, 5, 55, 35, wxS( "GND" ) );
+}
+
+wxString detail( const RETURN_PATH_FIXTURE::HIT& aHit )
+{
+    return aHit.item->GetErrorMessage( false );
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( DRCReturnPath, RETURN_PATH_FIXTURE )
+
+
+BOOST_AUTO_TEST_CASE( NoRuleNoMarkers )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    split( *this );
+
+    BOOST_CHECK_EQUAL( Count( Run( wxEmptyString ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( SolidPlaneClean )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( SlotUnderTrackFlagged )
+{
+    Stackup( { 0.2, 1.0, 0.2 } );   // h(F,In1) = 0.2 -> margin 0.6
+    PCB_TRACK* t = Track( F_Cu, 10, 20, 50, 20 );
+    split( *this );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+    BOOST_CHECK_EQUAL( hits[0].layer, F_Cu );
+    BOOST_CHECK( hits[0].item->GetMainItemID() == t->m_Uuid );
+}
+
+
+BOOST_AUTO_TEST_CASE( SplitToOtherNetFlagged )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 29.5, 35, wxS( "GND" ) );
+    Zone( In1_Cu, 30.5, 5, 55, 35, wxS( "PWR" ) );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\") (net \"GND\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 40.1, 20.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( SplitToOtherNetAnyNet )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 29.5, 35, wxS( "GND" ) );
+    Zone( In1_Cu, 30.5, 5, 55, 35, wxS( "PWR" ) );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( VoidUnderTrackFlagged )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ), { BOX2D( VECTOR2D( 25, 18 ), VECTOR2D( 2, 4 ) ) } );
+
+    auto hits = Run( Rule( wxEmptyString ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 26.0, 20.0 );
+}
+
+
+// Q5
+BOOST_AUTO_TEST_CASE( VoidBesideTrackIgnored )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ), { BOX2D( VECTOR2D( 25, 20.4 ), VECTOR2D( 2, 1.6 ) ) } );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxEmptyString ) ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( MarginFollowsStackup )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 20.5, wxS( "GND" ) );     // plane edge 0.4 mm from the copper
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxEmptyString ) ), DRCE_RETURN_PATH_GAP ), 1 );         // 0.6
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(margin_factor 2.5)" ) ) ), DRCE_RETURN_PATH_GAP ), 1 );
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(margin_factor 1.5)" ) ) ), DRCE_RETURN_PATH_GAP ), 0 );
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(margin 0.3mm)" ) ) ), DRCE_RETURN_PATH_GAP ), 0 );
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(margin 0mm)" ) ) ), DRCE_RETURN_PATH_GAP ), 0 );
+
+    Stackup( { 0.1, 1.0, 0.2 } );                     // h = 0.1 -> margin 0.3
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxEmptyString ) ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+// Review focus: the antipad of the track's own via must not be a gap.
+BOOST_AUTO_TEST_CASE( OwnViaAntipadExempt )
+{
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In2_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Track( F_Cu, 10, 20, 30, 20 );
+    Via( 30, 20, wxS( "SIG" ) );
+    Track( B_Cu, 30, 20, 50, 20 );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxEmptyString ) ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+// Review focus: a curved track over a slot is flagged like a straight one.
+BOOST_AUTO_TEST_CASE( ArcOverSlotFlagged )
+{
+    Arc( F_Cu, { 20, 20 }, { 30, 22 }, { 40, 20 } );
+    split( *this );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    BOOST_CHECK_SMALL( toMm( hits[0].pos.x ) - 30.0, 0.05 );
+    BOOST_CHECK( toMm( hits[0].pos.y ) >= 21.5 && toMm( hits[0].pos.y ) <= 22.5 );
+}
+
+
+// Q2: a stripline needs both planes.
+BOOST_AUTO_TEST_CASE( StriplineBothPlanes )
+{
+    Stackup( { 0.1, 0.3, 0.2, 0.3, 0.1 } );
+    Track( In2_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    split( *this, In4_Cu );
+
+    auto hits = Run( Rule( wxEmptyString ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "In4.Cu" ) ), detail( hits[0] ) );
+
+    BOOST_CHECK_EQUAL( Count( Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) ), DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( IgnoreSeverityRuleSilent )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    split( *this );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ), wxS( "(severity ignore)" ) ) );
+
+    BOOST_CHECK_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 0 );
+}
+
+
+// Review focus: a layer the board doesn't have gives a visible marker, never a silent zero.
+BOOST_AUTO_TEST_CASE( DisabledReferenceLayerReported )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+
+    auto hits = Run( Rule( wxS( "(layer \"In3.Cu\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "In3.Cu" ) ), detail( hits[0] ) );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "not enabled" ) ), detail( hits[0] ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( NoPlaneFlagged )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+
+    auto hits = Run( Rule( wxEmptyString ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    BOOST_CHECK_MESSAGE( detail( hits[0] ).Contains( wxS( "no reference plane" ) ), detail( hits[0] ) );
+}
+
+
+// Review focus: zones not filled when DRC runs (refill unticked) use their outlines.
+BOOST_AUTO_TEST_CASE( UnfilledZoneUsesOutline )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    split( *this );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ) ), false );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    CHECK_AT( hits[0], 30.0, 20.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( MarkerShowsGapOutline )
+{
+    Track( F_Cu, 10, 20, 50, 20 );
+    split( *this );
+
+    auto hits = Run( Rule( wxS( "(layer \"In1.Cu\")" ) ) );
+
+    BOOST_REQUIRE_EQUAL( Count( hits, DRCE_RETURN_PATH_GAP ), 1 );
+    BOOST_CHECK_GE( hits[0].pathShapes, 4 );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
