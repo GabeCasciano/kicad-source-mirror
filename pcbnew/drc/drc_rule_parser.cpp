@@ -554,6 +554,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
     case T_net_chain_length:          c.m_Type = NET_CHAIN_LENGTH_CONSTRAINT;          break;
     case T_stub_length:               c.m_Type = NET_CHAIN_STUB_LENGTH_CONSTRAINT;     break;
     case T_skew:                      c.m_Type = SKEW_CONSTRAINT;                      break;
+    case T_net_chain_skew:            c.m_Type = NET_CHAIN_SKEW_CONSTRAINT;            break;
     case T_via_count:                 c.m_Type = VIA_COUNT_CONSTRAINT;                 break;
     case T_diff_pair_gap:             c.m_Type = DIFF_PAIR_GAP_CONSTRAINT;             break;
     case T_diff_pair_uncoupled:       c.m_Type = MAX_UNCOUPLED_CONSTRAINT;             break;
@@ -567,7 +568,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
                        "disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, "
                        "min_resolved_spokes, solder_mask_expansion, solder_mask_sliver, "
                        "solder_paste_abs_margin, solder_paste_rel_margin, length, net_chain_length, "
-                       "skew, via_count, via_dangling, via_diameter, diff_pair_gap, "
+                       "stub_length, skew, net_chain_skew, via_count, via_dangling, via_diameter, diff_pair_gap, "
                        "diff_pair_uncoupled or bridged_mask" ) );
         return;
     }
@@ -586,7 +587,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
 
     allowsTimeDomain = c.m_Type == LENGTH_CONSTRAINT || c.m_Type == NET_CHAIN_LENGTH_CONSTRAINT
                        || c.m_Type == NET_CHAIN_STUB_LENGTH_CONSTRAINT
-                       || c.m_Type == SKEW_CONSTRAINT;
+                       || c.m_Type == SKEW_CONSTRAINT || c.m_Type == NET_CHAIN_SKEW_CONSTRAINT;
 
     if( c.m_Type == DISALLOW_CONSTRAINT )
     {
@@ -717,7 +718,7 @@ void DRC_RULES_PARSER::parseConstraint( DRC_RULE* aRule )
         switch( token )
         {
         case T_within_diff_pairs:
-            if( c.m_Type == SKEW_CONSTRAINT )
+            if( c.m_Type == SKEW_CONSTRAINT || c.m_Type == NET_CHAIN_SKEW_CONSTRAINT )
                 c.SetOption( DRC_CONSTRAINT::OPTIONS::SKEW_WITHIN_DIFF_PAIRS );
             else
                 reportError( _( "within_diff_pairs option invalid for constraint type." ) );

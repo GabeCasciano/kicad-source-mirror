@@ -1416,6 +1416,7 @@ DRC_CONSTRAINT DRC_ENGINE::EvalRules( DRC_CONSTRAINT_T aConstraintType, const BO
                     break;
 
                 case SKEW_CONSTRAINT:
+                case NET_CHAIN_SKEW_CONSTRAINT:
                     REPORT( wxString::Format( _( "Checking %s max skew: %s." ),
                                               EscapeHTML( c->constraint.GetName() ),
                                               MessageTextFromValue( c->constraint.m_Value.Max() ) ) )
@@ -2702,7 +2703,8 @@ SHOWMATCH_DOMAIN_SPEC getShowMatchDomainSpec( DRC_CONSTRAINT_T aConstraint )
     case DIFF_PAIR_GAP_CONSTRAINT:
     case MAX_UNCOUPLED_CONSTRAINT:
     case LENGTH_CONSTRAINT:
-    case SKEW_CONSTRAINT: return { SHOWMATCH_DOMAIN::ROUTING_ITEMS };
+    case SKEW_CONSTRAINT:
+    case NET_CHAIN_SKEW_CONSTRAINT: return { SHOWMATCH_DOMAIN::ROUTING_ITEMS };
 
     case VIA_DIAMETER_CONSTRAINT:
     case VIA_COUNT_CONSTRAINT: return { SHOWMATCH_DOMAIN::VIAS };

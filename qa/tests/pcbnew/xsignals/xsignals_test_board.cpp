@@ -126,36 +126,37 @@ FOOTPRINT* XSIGNALS_BOARD::endFootprint( const wxString& aRef, double aX, double
 }
 
 
+void XSIGNALS_BOARD::EndPad( const wxString& aRef, double aX, double aY, const wxString& aNet )
+{
+    FOOTPRINT* fp = endFootprint( aRef, aX, aY );
+    int        number = 1;
+
+    for( PAD* existing : fp->Pads() )
+    {
+        if( existing->GetNumber() != wxS( "G" ) )
+            number++;
+    }
+
+    PAD* pad = new PAD( fp );
+    pad->SetAttribute( PAD_ATTRIB::SMD );
+    pad->SetLayerSet( PAD::SMDMask() );
+    pad->SetShape( PADSTACK::ALL_LAYERS, PAD_SHAPE::RECTANGLE );
+    pad->SetSize( PADSTACK::ALL_LAYERS, VECTOR2I( (int) XsMm( 0.5 ), (int) XsMm( 0.5 ) ) );
+    pad->SetPosition( VECTOR2I( (int) XsMm( aX ), (int) XsMm( aY ) ) );
+    pad->SetNumber( wxString::Format( wxS( "%d" ), number ) );
+    pad->SetNet( Net( aNet ) );
+    pad->SetPinType( wxS( "bidirectional" ) );
+    fp->Add( pad );
+}
+
+
 void XSIGNALS_BOARD::AddSeriesLine( const std::vector<wxString>& aNets, double aY, const std::vector<double>& aPartX,
                                     double aEndX, const wxString& aPartPrefix )
 {
     BOOST_REQUIRE_EQUAL( aNets.size(), aPartX.size() + 1 );
 
-    auto addEndPad = [&]( const wxString& aRef, double aX, const wxString& aNet )
-    {
-        FOOTPRINT* fp = endFootprint( aRef, aX, aY );
-        int        number = 1;
-
-        for( PAD* existing : fp->Pads() )
-        {
-            if( existing->GetNumber() != wxS( "G" ) )
-                number++;
-        }
-
-        PAD* pad = new PAD( fp );
-        pad->SetAttribute( PAD_ATTRIB::SMD );
-        pad->SetLayerSet( PAD::SMDMask() );
-        pad->SetShape( PADSTACK::ALL_LAYERS, PAD_SHAPE::RECTANGLE );
-        pad->SetSize( PADSTACK::ALL_LAYERS, VECTOR2I( (int) XsMm( 0.5 ), (int) XsMm( 0.5 ) ) );
-        pad->SetPosition( VECTOR2I( (int) XsMm( aX ), (int) XsMm( aY ) ) );
-        pad->SetNumber( wxString::Format( wxS( "%d" ), number ) );
-        pad->SetNet( Net( aNet ) );
-        pad->SetPinType( wxS( "bidirectional" ) );
-        fp->Add( pad );
-    };
-
-    addEndPad( wxS( "U1" ), 0.0, aNets.front() );
-    addEndPad( wxS( "U2" ), aEndX, aNets.back() );
+    EndPad( wxS( "U1" ), 0.0, aY, aNets.front() );
+    EndPad( wxS( "U2" ), aEndX, aY, aNets.back() );
 
     double x = 0.0;
 

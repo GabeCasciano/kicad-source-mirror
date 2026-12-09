@@ -28,6 +28,7 @@ inner
 layer
 length
 net_chain_length
+net_chain_skew
 stub_length
 max
 mechanical_clearance

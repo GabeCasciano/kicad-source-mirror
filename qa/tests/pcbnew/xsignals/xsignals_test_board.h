@@ -81,6 +81,9 @@ struct XSIGNALS_BOARD
     void AddSeriesLine( const std::vector<wxString>& aNets, double aY, const std::vector<double>& aPartX,
                         double aEndX, const wxString& aPartPrefix = wxS( "R" ) );
 
+    /// A signal pad on the end part @a aRef (U1, U2, …; created with a GND power_in pad).
+    void EndPad( const wxString& aRef, double aX, double aY, const wxString& aNet );
+
     PCB_TRACK* Track( double aX1, double aY1, double aX2, double aY2, const wxString& aNet,
                       PCB_LAYER_ID aLayer = F_Cu );
 

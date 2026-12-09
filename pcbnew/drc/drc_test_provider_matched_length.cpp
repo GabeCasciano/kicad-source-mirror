@@ -69,6 +69,14 @@ private:
                        const std::vector<CONNECTION>& aMatchedConnections, bool aNetChains = false );
     void checkSkews( const DRC_CONSTRAINT& aConstraint,
                      const std::vector<CONNECTION>& aMatchedConnections );
+
+    /// kicad-custom xSignals: net_chain_skew.  One entry per chain the matched nets belong to
+    /// (its ComputeNetChainTotals total) plus one per matched net in no chain; then KiCad's skew
+    /// check (checkSkews).  within_diff_pairs pairs chains by their P/N partner and plain nets by
+    /// DpCoupledNet; unpaired entries are skipped.  A chain entry has no netinfo: checkSkews
+    /// names the chain in its message and attaches every item of the chain.
+    void checkChainSkews( const DRC_CONSTRAINT& aConstraint,
+                          const std::vector<CONNECTION>& aMatchedConnections );
     void checkViaCounts( const DRC_CONSTRAINT& aConstraint,
                          const std::vector<CONNECTION>& aMatchedConnections );
     void checkStubLengths( const DRC_CONSTRAINT& aConstraint,
@@ -252,10 +260,22 @@ void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkSkews( const DRC_CONSTRAINT& aConstr
                                 MessageTextFromValue( reportTotal, true, dataType ) );
                 }
 
+                // kicad-custom: a net chain entry (no netinfo) names its chain and carries all of
+                // its items.
+                const bool isChain = ent.netinfo == nullptr;
+
+                if( isChain )
+                    msg = wxString::Format( _( "%s on net chain '%s'" ), msg, ent.netname );
+
                 drcItem->SetErrorDetail( msg );
 
                 for( BOARD_CONNECTED_ITEM* offendingTrack : ent.items )
-                    drcItem->SetItems( offendingTrack );
+                {
+                    if( isChain )
+                        drcItem->AddItem( offendingTrack );
+                    else
+                        drcItem->SetItems( offendingTrack );
+                }
 
                 drcItem->SetViolatingRule( aConstraint.GetParentRule() );
 
@@ -299,6 +319,108 @@ void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkSkews( const DRC_CONSTRAINT& aConstr
     {
         // Test all matched nets as a group
         checkSkewsImpl( aMatchedConnections );
+    }
+}
+
+
+void DRC_TEST_PROVIDER_MATCHED_LENGTH::checkChainSkews( const DRC_CONSTRAINT&          aConstraint,
+                                                        const std::vector<CONNECTION>& aMatchedConnections )
+{
+    const NET_CHAINS& chains = m_board->GetNetChains();
+
+    std::vector<CONNECTION>       entries;
+    std::vector<const NET_CHAIN*> entryChains;    // parallel to entries; null for a plain net
+    std::map<wxString, size_t>    chainEntries;   // chain name -> index into entries
+
+    for( const CONNECTION& conn : aMatchedConnections )
+    {
+        const NET_CHAIN* chain = conn.netinfo ? chains.ForNet( conn.netcode ) : nullptr;
+
+        if( !chain )
+        {
+            entries.push_back( conn );
+            entryChains.push_back( nullptr );
+            continue;
+        }
+
+        if( chainEntries.count( chain->name ) )
+            continue;
+
+        NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *m_board, *chain );
+        CONNECTION       ent = conn;
+
+        ent.netname = chain->name;
+        ent.netcode = -1;
+        ent.netinfo = nullptr;     // marks a chain entry for checkSkews()
+        ent.total = static_cast<double>( totals.length );
+        ent.totalDelay = static_cast<double>( totals.delay );
+        ent.totalRoute = static_cast<double>( totals.length );
+        ent.totalRouteDelay = static_cast<double>( totals.delay );
+        ent.totalVia = 0;
+        ent.totalViaDelay = 0;
+        ent.totalPadToDie = 0;
+        ent.totalPadToDieDelay = 0;
+        ent.items = NetChainItems( *m_board, *chain );
+
+        if( ent.items.empty() )
+            continue;
+
+        chainEntries[chain->name] = entries.size();
+        entries.push_back( std::move( ent ) );
+        entryChains.push_back( chain );
+    }
+
+    // The pairing is done here, so checkSkews() sees each group without within_diff_pairs.
+    DRC_CONSTRAINT groupConstraint = aConstraint;
+    groupConstraint.ClearOption( DRC_CONSTRAINT::OPTIONS::SKEW_WITHIN_DIFF_PAIRS );
+
+    if( !aConstraint.GetOption( DRC_CONSTRAINT::OPTIONS::SKEW_WITHIN_DIFF_PAIRS ) )
+    {
+        checkSkews( groupConstraint, entries );
+        return;
+    }
+
+    std::map<int, size_t> plainEntries;   // net code -> index into entries
+
+    for( size_t ii = 0; ii < entries.size(); ++ii )
+    {
+        if( !entryChains[ii] )
+            plainEntries[entries[ii].netcode] = ii;
+    }
+
+    std::vector<bool> paired( entries.size(), false );
+
+    for( size_t ii = 0; ii < entries.size(); ++ii )
+    {
+        if( paired[ii] )
+            continue;
+
+        std::optional<size_t> partner;
+
+        if( entryChains[ii] )
+        {
+            if( const NET_CHAIN* coupled = chains.Coupled( *entryChains[ii] ) )
+            {
+                auto it = chainEntries.find( coupled->name );
+
+                if( it != chainEntries.end() && it->second != ii && !paired[it->second] )
+                    partner = it->second;
+            }
+        }
+        else if( NETINFO_ITEM* coupled = m_board->DpCoupledNet( entries[ii].netinfo ) )
+        {
+            auto it = plainEntries.find( coupled->GetNetCode() );
+
+            if( it != plainEntries.end() && it->second != ii && !paired[it->second] )
+                partner = it->second;
+        }
+
+        if( !partner )
+            continue;
+
+        paired[ii] = true;
+        paired[*partner] = true;
+        checkSkews( groupConstraint, { entries[ii], entries[*partner] } );
     }
 }
 
@@ -388,7 +510,8 @@ bool DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal( bool aDelayReportMode )
 
                 for( DRC_CONSTRAINT_T jj : { LENGTH_CONSTRAINT, NET_CHAIN_LENGTH_CONSTRAINT,
                                              NET_CHAIN_STUB_LENGTH_CONSTRAINT,
-                                             SKEW_CONSTRAINT, VIA_COUNT_CONSTRAINT } )
+                                             SKEW_CONSTRAINT, NET_CHAIN_SKEW_CONSTRAINT,
+                                             VIA_COUNT_CONSTRAINT } )
                 {
                     DRC_CONSTRAINT constraint = m_drcEngine->EvalRules( jj, item, nullptr, item->GetLayer() );
 
@@ -638,6 +761,11 @@ bool DRC_TEST_PROVIDER_MATCHED_LENGTH::runInternal( bool aDelayReportMode )
 
             if( skewConstraint && skewConstraint->GetSeverity() != RPT_SEVERITY_IGNORE )
                 checkSkews( *skewConstraint, matchedConnections );
+
+            std::optional<DRC_CONSTRAINT> chainSkewConstraint = rule->FindConstraint( NET_CHAIN_SKEW_CONSTRAINT );
+
+            if( chainSkewConstraint && chainSkewConstraint->GetSeverity() != RPT_SEVERITY_IGNORE )
+                checkChainSkews( *chainSkewConstraint, matchedConnections );
 
             std::optional<DRC_CONSTRAINT> viaCountConstraint = rule->FindConstraint( VIA_COUNT_CONSTRAINT );
 

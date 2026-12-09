@@ -1,0 +1,12 @@
+{
+  "kicad_custom_xsignals": {
+    "chain_names": {},
+    "mode": "auto",
+    "terminals": {},
+    "version": 1
+  },
+  "meta": {
+    "filename": "byte_lane.kicad_pro",
+    "version": 3
+  }
+}
