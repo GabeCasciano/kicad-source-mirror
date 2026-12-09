@@ -72,6 +72,9 @@ public:
     /// isn't rotated).  E.g. GridDirectionToWorld( { 1, 0 } ) is the grid's "horizontal".
     VECTOR2D GridDirectionToWorld( const VECTOR2D& aDirection ) const;
 
+    /// The inverse of GridDirectionToWorld(): a world direction expressed in the grid's frame.
+    VECTOR2D WorldDirectionToGrid( const VECTOR2D& aDirection ) const;
+
     /**
      * Reset all internal state.  Used to remove any dangling pointers to items
      * that have been deleted.

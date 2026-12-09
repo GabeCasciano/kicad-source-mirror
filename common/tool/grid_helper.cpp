@@ -409,6 +409,19 @@ VECTOR2D GRID_HELPER::GridDirectionToWorld( const VECTOR2D& aDirection ) const
 }
 
 
+VECTOR2D GRID_HELPER::WorldDirectionToGrid( const VECTOR2D& aDirection ) const
+{
+    const EDA_ANGLE rotation = GetGridRotation();
+
+    if( rotation.IsZero() )
+        return aDirection;
+
+    const double c = rotation.Cos();
+    const double s = rotation.Sin();
+    return VECTOR2D( aDirection.x * c - aDirection.y * s, aDirection.x * s + aDirection.y * c );
+}
+
+
 GRID_HELPER_GRIDS GRID_HELPER::GetSelectionGrid( const SELECTION& aSelection ) const
 {
     GRID_HELPER_GRIDS grid = GetItemGrid( aSelection.Front() );

@@ -2489,8 +2489,10 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
 
                             // Effective grid spacing along the perpendicular direction. For an
                             // axis-aligned edge this reduces to the grid pitch on that axis.
-                            double step = std::hypot( gridSize.x * perpUnit.x,
-                                                      gridSize.y * perpUnit.y );
+                            // (Measured along the grid's own axes when the grid is rotated.)
+                            const VECTOR2D perpInGrid = grid.WorldDirectionToGrid( perpUnit );
+                            double step = std::hypot( gridSize.x * perpInGrid.x,
+                                                      gridSize.y * perpInGrid.y );
 
                             if( step > 0 )
                             {
@@ -2514,15 +2516,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
                                                                            grid.GetItemGrid( item ),
                                                                            { item } );
 
-                        if( abs( delta.x ) > grid.GetGrid().x / 2 )
-                            pos.x = last.x + deltaGrid.x;
-                        else
-                            pos.x = last.x;
+                        if( !grid.GetGridRotation().IsZero() )
+                        {
+                            // Rotated grid: the same per-axis rule along the grid's own axes.
+                            const VECTOR2D d = grid.WorldDirectionToGrid( VECTOR2D( delta ) );
+                            const VECTOR2D dg = grid.WorldDirectionToGrid( VECTOR2D( deltaGrid ) );
+                            const VECTOR2D step( std::abs( d.x ) > grid.GetGrid().x / 2.0 ? dg.x : 0.0,
+                                                 std::abs( d.y ) > grid.GetGrid().y / 2.0 ? dg.y : 0.0 );
 
-                        if( abs( delta.y ) > grid.GetGrid().y / 2 )
-                            pos.y = last.y + deltaGrid.y;
+                            pos = last + KiROUND( grid.GridDirectionToWorld( step ) );
+                        }
                         else
-                            pos.y = last.y;
+                        {
+                            if( abs( delta.x ) > grid.GetGrid().x / 2 )
+                                pos.x = last.x + deltaGrid.x;
+                            else
+                                pos.x = last.x;
+
+                            if( abs( delta.y ) > grid.GetGrid().y / 2 )
+                                pos.y = last.y + deltaGrid.y;
+                            else
+                                pos.y = last.y;
+                        }
                     }
                 }
             }

@@ -624,6 +624,14 @@ BOOST_AUTO_TEST_CASE( RotatedGridDirections )
     GRID_HELPER stock;
     configureRotated( stock, 0.0, VECTOR2I( 0, 0 ), 100 );
     BOOST_CHECK_EQUAL( stock.GridDirectionToWorld( VECTOR2D( 1, 1 ) ), VECTOR2D( 1, 1 ) );
+
+    // WorldDirectionToGrid undoes GridDirectionToWorld
+    GRID_HELPER odd;
+    configureRotated( odd, 21.0, VECTOR2I( 0, 0 ), 100 );
+    const VECTOR2D v( 3.5, -7.25 );
+    const VECTOR2D back = odd.WorldDirectionToGrid( odd.GridDirectionToWorld( v ) );
+    BOOST_CHECK_SMALL( back.x - v.x, 1e-12 );
+    BOOST_CHECK_SMALL( back.y - v.y, 1e-12 );
 }
 
 
