@@ -60,6 +60,12 @@ for spec in "sym-lib-table kicad-symbols" "fp-lib-table kicad-footprints"; do
   run mkdir -p "$DEST/template"
   run curl -fsSL -o "$DEST/template/$t" "https://gitlab.com/kicad/libraries/$repo/-/raw/$TAG/$t"
 done
+# kicad-symbols' table names source-format folders (X.kicad_symdir); its install step turns
+# them into X.kicad_sym files, which is what the flatpak copy holds. Match the table to that.
+if [[ $DRY == 0 && -f "$DEST/template/sym-lib-table" ]] && \
+   ! compgen -G "$DEST/symbols/*.kicad_symdir" >/dev/null && compgen -G "$DEST/symbols/*.kicad_sym" >/dev/null; then
+  sed -i 's|\.kicad_symdir"|.kicad_sym"|g' "$DEST/template/sym-lib-table"
+fi
 if [[ ! -e "$DEST/template/design-block-lib-table" ]]; then
   echo "design-block-lib-table: writing an empty one (KiCad's design-block library is empty)"
   if [[ $DRY == 0 ]]; then

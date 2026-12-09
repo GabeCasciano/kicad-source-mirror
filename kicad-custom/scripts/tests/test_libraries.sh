@@ -28,6 +28,9 @@ done
 for t in sym-lib-table fp-lib-table; do
   echo "($t)" > "$runtimes/org.kicad.KiCad.Library.Templates/x86_64/stable/active/files/template/$t"
 done
+# ...and the repo's table names source-format symbol folders (Device.kicad_symdir)
+printf '(sym_lib_table\n  (lib (name "Device")(type "KiCad")(uri "${KICAD10_SYMBOL_DIR}/Device.kicad_symdir")(options "")(descr ""))\n)\n' \
+  > "$runtimes/org.kicad.KiCad.Library.Templates/x86_64/stable/active/files/template/sym-lib-table"
 
 libs
 check "copies from the flatpak's library packages (exit $rc)" test "$rc" -eq 0
@@ -45,6 +48,8 @@ check "a second run succeeds (exit $rc)" test "$rc" -eq 0
 check "  ... and leaves existing library folders alone" \
       bash -c 'test -e "$1/symbols/mine.kicad_sym" && test ! -e "$1/symbols/New.kicad_sym"' _ "$dest"
 
+check "installed-format symbols (Device.kicad_sym): the stock table points at .kicad_sym files" \
+      grep -qF '${KICAD10_SYMBOL_DIR}/Device.kicad_sym"' "$dest/template/sym-lib-table"
 check "an empty design-block-lib-table is written (the stock design-block library is empty)" \
       grep -q "design_block_lib_table" "$dest/template/design-block-lib-table"
 rm "$dest/template/sym-lib-table"
