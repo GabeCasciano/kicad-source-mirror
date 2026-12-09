@@ -27,6 +27,8 @@ ignore
 inner
 layer
 length
+net_chain_length
+stub_length
 max
 mechanical_clearance
 mechanical_hole_clearance

@@ -162,6 +162,9 @@ set( QA_PCBNEW_SRCS
     drc/test_drc_orientation.cpp
     drc/test_drc_lengths.cpp
     drc/test_drc_chain_topology.cpp
+    drc/test_drc_chain_length_trunk.cpp
+    drc/test_drc_length_with_chain.cpp
+    drc/test_drc_stub_length.cpp
     drc/test_drc_tuner_agreement.cpp
     drc/test_drc_length_item_order.cpp
     drc/test_drc_skew_arc.cpp
