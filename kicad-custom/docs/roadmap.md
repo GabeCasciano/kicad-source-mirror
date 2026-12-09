@@ -9,7 +9,7 @@ plan, Gabriel's OK, build with tests, review, merge into `custom/10.0`, stop.
 | 1 | Rotated routing frame | — | — | **dropped**: already in the build (`rotgrid/10.0`: router runs in the rotated grid's frame, with shove/walkaround/drag) |
 | 2 | Stackup-driven impedance profiles | `feature/impedance-profiles` | 0 | designing with Gabriel (dockable panel + tolerance bar); research in `docs/research/` |
 | 3 | Return-path DRC check | `feature/return-path-drc` | 2 (reference layers for layer L) | not started |
-| 4 | xSignals: length/delay through series parts | `feature/xsignals` | 0 | in progress (plan `docs/plans/2026-12-09-xsignals.md`, approved 2026-12-09) |
+| 4 | xSignals: length/delay through series parts | `feature/xsignals` | 0 | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-xsignals.md`; not merged, not pushed) |
 | 5 | Reflection analysis via ngspice | `feature/si-reflection` | 2 (Z0 / delay per segment) | not started |
 | 6 | PDN DC IR drop | `feature/pdn-ir-drop` | 0 | not started |
 | 7 | Any-angle routing with obstacle hugging | `feature/any-angle-routing` | 0; architecture approved first | not started |

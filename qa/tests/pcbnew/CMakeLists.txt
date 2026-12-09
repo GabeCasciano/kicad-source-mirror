@@ -138,6 +138,7 @@ set( QA_PCBNEW_SRCS
     xsignals/test_drc_net_chain.cpp
     xsignals/test_xsignals_tuner.cpp
     xsignals/test_xsignals_panel_model.cpp
+    xsignals/test_xsignals_compat.cpp
 
     drc/test_custom_rule_severities.cpp
     drc/test_drc_backdrill_postmachining.cpp

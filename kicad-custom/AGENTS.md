@@ -45,6 +45,10 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   kept. A fresh machine gets the libraries from GitLab via `install-libraries.sh`.
 - Next: feature 2 (impedance profiles) — brainstorming with Gabriel; research
   in `docs/research/2026-12-09-feature-2-impedance.md`.
+- **Feature 4, xSignals: built, awaiting review** (2026-12-09) on
+  `feature/xsignals` (worktree `worktrees/xsignals`), not merged, not pushed,
+  not installed. Plan `docs/plans/2026-12-09-xsignals.md`; see
+  "Feature 4: xSignals" below.
 
 ## What the rename changed (every place)
 
@@ -151,6 +155,54 @@ works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
   - Next: Gabriel's manual GUI check (checklist in `kicad-build/README.md`),
     then fix what he finds. Not covered by tests yet: drag in a rotated frame
     (only routing is), Cairo grid drawing, diff pairs at odd angles.
+
+## Feature 4: xSignals (branch `feature/xsignals`)
+
+Chains of nets through series parts (2-pad R/C/L/ferrite, isolated resistor
+array elements); chain totals for length and delay; DRC, matched groups,
+tuner and net inspector on the totals. Upstream master's net-chain work
+(MRs 2026: bridging, topology, chain DRC, tuner, inspector) is ported in
+`port: …` commits; the fork's own logic is in `xsignals: …` commits. Mode Off
+(the default for every project) builds no chains: stock behaviour, no file
+changes. Nothing is written to `.kicad_pcb`; the settings live under the
+`.kicad_pro` key `kicad_custom_xsignals` (stock KiCad keeps unknown keys).
+
+| Where | What |
+|---|---|
+| `include/project/xsignals_settings.h`, `common/project/xsignals_settings.cpp`, `project_file.{h,cpp}` | `XSIGNALS_SETTINGS` (mode off/auto/marked, chain-name overrides, end pads), versioned JSON; newer versions kept verbatim and read-only |
+| `pcbnew/xsignals/net_chain_builder.*` | which parts bridge (mode, field `xSignal`=force/block/array, component class `xSignal`, `R_Array_Convex_*`/`R_Array_Concave_*`), chain naming, ends, P/N partners, notes |
+| `pcbnew/xsignals/net_chains.*`, `board.{h,cpp}`, `netinfo*` | `BOARD::GetNetChains()` (`ForNet`, `Find`, `Coupled`), rebuilt on load, net sync, part edits, Board Setup OK |
+| `pcbnew/net_chain_bridging.*`, `pcbnew/drc/drc_chain_topology.*` (port) | bridge delay, chain partition and trunk/stub topology |
+| `pcbnew/xsignals/net_chain_totals.*` | one chain total (trunk measured like net length, + bridges), `ChainRemaining` |
+| `pcbnew/xsignals/net_chain_path.*` | ordered chain path (trunk segments, stubs) for SI (feature 5) |
+| `pcbnew/drc/*`, `common/drc_rules.keywords`, `pcbexpr_functions.cpp` | `net_chain_length`, `stub_length`, `net_chain_skew` (fork), `inNetChain()`, `hasNetChain()`; rules help pages |
+| `pcbnew/router/pns_*meander*`, `pns_kicad_iface.*`, `pns_router.h` | tuners count the rest of the chain (`GetChainExtras`); P/N chain totals in skew and diff-pair tuners |
+| `pcbnew/generators/pcb_tuning_pattern.*` | HUD chain total and "Remaining" (green inside the rule) |
+| `pcbnew/widgets/pcb_net_inspector_panel*`, `tools/board_inspection_tool.*`, `pcb_selection_tool.*`, `pcb_actions.*` | inspector chain columns (hidden without chains), group by chain, highlight/select chain |
+| `pcbnew/dialogs/panel_setup_xsignals.*`, `pcbnew/xsignals/xsignals_panel_model.*`, `dialog_board_setup.*` | Board Setup ▸ Design Rules ▸ xSignals (mode, names, ends, preview); Import Settings brings it with Custom Rules |
+| `qa/tests/pcbnew/xsignals/`, `net_chains/`, `drc/test_drc_*chain*` | suites `XSignals*`, `NetChain*`, `DRCNetChain`, `DRCChainTopology`, …; boards in `qa/data/pcbnew/xsignals/` (`byte_lane` = DDR byte lane) |
+
+Limitations: bussed or odd-pin arrays never bridge; arrays bridge only by
+field `xSignal=array` or an `R_Array_Convex/Concave_*` footprint; a branched
+chain's tuner extras are approximate (trunk total minus the tuned net); an
+in-pad wiggle of several segments isn't straightened on the trunk; chains
+tagged by hand (upstream's net attribute) are plain nets to `net_chain_skew`;
+stock v11 ignores the fork's chains (it reads its own); the new rule tokens
+are a rules error in stock 10 (the board itself opens fine).
+
+Manual test recipe (fresh scratch config; `build/` binaries, run from build dir):
+1. Open `qa/data/pcbnew/xsignals/byte_lane.kicad_pro`. Board Setup ▸ xSignals:
+   Auto, 9 chains with totals (DQ5 39.2 mm, the rest 40.0 mm). Rename `DQ0` →
+   `BL0_DQ0`, OK, save, reopen: the name stays. Field `xSignal=block` on R6
+   (DQ5's part) → DQ5 leaves the list. Off → inspector chain columns vanish.
+2. DRC (Auto): DQ5 `net_chain_length` (39.2 < 39.8 mm) and `net_chain_skew`
+   (-0.8 mm vs DM0), each naming chain 'DQ5' and selecting its items.
+   `kicad-cli pcb drc` on the board reports the same two.
+3. Tune DQ5_R with the single-track tuner: HUD "DQ5_R | DQ5", chain 39.2 mm,
+   39.8/40.2, Remaining +0.800 mm, turning green once inside the window.
+4. Net inspector: Chain columns, Group by net chain. Right-click a DQ track ▸
+   Net Chains ▸ Highlight Net Chain, and ▸ Select ▸ Select All Tracks in Net
+   Chain. On a board without chains neither entry nor the columns show.
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 
