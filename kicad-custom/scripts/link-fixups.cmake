@@ -8,7 +8,7 @@
 
 include_guard( GLOBAL )
 
-function( _rotgrid_link_fixups )
+function( _kicad_custom_link_fixups )
     foreach( tgt idf2vrml qa_sexpr qa_kinng qa_gerbview )
         if( TARGET ${tgt} )
             set_property( TARGET ${tgt} APPEND PROPERTY LINK_OPTIONS -fuse-ld=bfd )
@@ -16,4 +16,4 @@ function( _rotgrid_link_fixups )
     endforeach()
 endfunction()
 
-cmake_language( DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _rotgrid_link_fixups )
+cmake_language( DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _kicad_custom_link_fixups )
