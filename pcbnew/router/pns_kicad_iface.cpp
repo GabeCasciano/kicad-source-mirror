@@ -297,8 +297,15 @@ public:
 private:
     BOARD_ITEM* getBoardItem( const PNS::ITEM* aItem, PCB_LAYER_ID aBoardLayer, int aIdx = 0 );
 
+    /// Router (frame) coordinates back to board coordinates, for DRC queries.
+    VECTOR2I toBoard( const VECTOR2I& aPoint ) const
+    {
+        return m_kicadIface ? m_kicadIface->RoutingFrame().ToBoard( aPoint ) : aPoint;
+    }
+
 private:
     PNS::ROUTER_IFACE* m_routerIface;
+    PNS_KICAD_IFACE_BASE* m_kicadIface; // m_routerIface, if it's ours (for the frame)
     BOARD*             m_board;
     PCB_TRACK          m_dummyTracks[2];
     PCB_ARC            m_dummyArcs[2];
@@ -318,6 +325,7 @@ private:
 PNS_PCBNEW_RULE_RESOLVER::PNS_PCBNEW_RULE_RESOLVER( BOARD* aBoard,
                                                     PNS::ROUTER_IFACE* aRouterIface ) :
     m_routerIface( aRouterIface ),
+    m_kicadIface( dynamic_cast<PNS_KICAD_IFACE_BASE*>( aRouterIface ) ),
     m_board( aBoard ),
     m_dummyTracks{ { aBoard }, { aBoard } },
     m_dummyArcs{ { aBoard }, { aBoard } },
@@ -376,7 +384,7 @@ bool PNS_PCBNEW_RULE_RESOLVER::IsNetTieExclusion( const PNS::ITEM* aItem,
     {
         return drcEngine->IsNetTieExclusion( NetCode( aItem->Net() ),
                                              m_routerIface->GetBoardLayerFromPNSLayer( aItem->Layer() ),
-                                             aCollisionPos, collidingItem );
+                                             toBoard( aCollisionPos ), collidingItem );
     }
 
     return false;
@@ -507,23 +515,23 @@ BOARD_ITEM* PNS_PCBNEW_RULE_RESOLVER::getBoardItem( const PNS::ITEM* aItem, PCB_
     case PNS::ITEM::ARC_T:
         m_dummyArcs[aIdx].SetLayer( aBoardLayer );
         m_dummyArcs[aIdx].SetNet( static_cast<NETINFO_ITEM*>( aItem->Net() ) );
-        m_dummyArcs[aIdx].SetStart( aItem->Anchor( 0 ) );
-        m_dummyArcs[aIdx].SetEnd( aItem->Anchor( 1 ) );
+        m_dummyArcs[aIdx].SetStart( toBoard( aItem->Anchor( 0 ) ) );
+        m_dummyArcs[aIdx].SetEnd( toBoard( aItem->Anchor( 1 ) ) );
         return &m_dummyArcs[aIdx];
 
     case PNS::ITEM::VIA_T:
     case PNS::ITEM::HOLE_T:
         m_dummyVias[aIdx].SetLayer( aBoardLayer );
         m_dummyVias[aIdx].SetNet( static_cast<NETINFO_ITEM*>( aItem->Net() ) );
-        m_dummyVias[aIdx].SetStart( aItem->Anchor( 0 ) );
+        m_dummyVias[aIdx].SetStart( toBoard( aItem->Anchor( 0 ) ) );
         return &m_dummyVias[aIdx];
 
     case PNS::ITEM::SEGMENT_T:
     case PNS::ITEM::LINE_T:
         m_dummyTracks[aIdx].SetLayer( aBoardLayer );
         m_dummyTracks[aIdx].SetNet( static_cast<NETINFO_ITEM*>( aItem->Net() ) );
-        m_dummyTracks[aIdx].SetStart( aItem->Anchor( 0 ) );
-        m_dummyTracks[aIdx].SetEnd( aItem->Anchor( 1 ) );
+        m_dummyTracks[aIdx].SetStart( toBoard( aItem->Anchor( 0 ) ) );
+        m_dummyTracks[aIdx].SetEnd( toBoard( aItem->Anchor( 1 ) ) );
         return &m_dummyTracks[aIdx];
 
     default:
@@ -622,8 +630,8 @@ bool PNS_PCBNEW_RULE_RESOLVER::QueryConstraint( PNS::CONSTRAINT_TYPE aType,
 
         for( int i = 0; i < chain.SegmentCount(); i++ )
         {
-            dummyTrack.SetStart( chain.CPoint( i ) );
-            dummyTrack.SetEnd( chain.CPoint( i + 1 ) );
+            dummyTrack.SetStart( toBoard( chain.CPoint( i ) ) );
+            dummyTrack.SetEnd( toBoard( chain.CPoint( i + 1 ) ) );
 
             DRC_CONSTRAINT segConstraint = aLineIsFirst
                 ? drcEngine->EvalRules( hostType, &dummyTrack, aOpposingItem, board_layer )
@@ -696,8 +704,8 @@ bool PNS_PCBNEW_RULE_RESOLVER::QueryConstraint( PNS::CONSTRAINT_TYPE aType,
                 bboxA.Normalize();
                 bboxA.Inflate( proximityThreshold );
 
-                dummyA.SetStart( ptA1 );
-                dummyA.SetEnd( ptA2 );
+                dummyA.SetStart( toBoard( ptA1 ) );
+                dummyA.SetEnd( toBoard( ptA2 ) );
 
                 for( int j = 0; j < chainB.SegmentCount(); j++ )
                 {
@@ -711,8 +719,8 @@ bool PNS_PCBNEW_RULE_RESOLVER::QueryConstraint( PNS::CONSTRAINT_TYPE aType,
                     if( !bboxA.Intersects( bboxB ) )
                         continue;
 
-                    dummyB.SetStart( ptB1 );
-                    dummyB.SetEnd( ptB2 );
+                    dummyB.SetStart( toBoard( ptB1 ) );
+                    dummyB.SetEnd( toBoard( ptB2 ) );
 
                     DRC_CONSTRAINT segConstraint =
                             drcEngine->EvalRules( hostType, &dummyA, &dummyB, board_layer );
@@ -1744,6 +1752,81 @@ std::vector<std::unique_ptr<PNS::SOLID>> PNS_KICAD_IFACE_BASE::syncPad( PAD* aPa
 }
 
 
+void PNS_KICAD_IFACE_BASE::itemToFrame( PNS::ITEM* aItem )
+{
+    if( !aItem || m_frame.IsIdentity() )
+        return;
+
+    switch( aItem->Kind() )
+    {
+    case PNS::ITEM::SEGMENT_T:
+    {
+        PNS::SEGMENT* seg = static_cast<PNS::SEGMENT*>( aItem );
+        const SEG     s = seg->Seg();
+        seg->SetEnds( m_frame.ToFrame( s.A ), m_frame.ToFrame( s.B ) );
+        break;
+    }
+
+    case PNS::ITEM::ARC_T:
+    {
+        PNS::ARC*       arc = static_cast<PNS::ARC*>( aItem );
+        const SHAPE_ARC a = arc->CArc();
+        arc->Arc() = SHAPE_ARC( m_frame.ToFrame( a.GetP0() ), m_frame.ToFrame( a.GetArcMid() ),
+                                m_frame.ToFrame( a.GetP1() ), a.GetWidth() );
+        break;
+    }
+
+    case PNS::ITEM::VIA_T:
+    {
+        PNS::VIA* via = static_cast<PNS::VIA*>( aItem );
+        via->SetPos( m_frame.ToFrame( via->Pos() ) );     // moves its pad shapes and hole too
+        break;
+    }
+
+    case PNS::ITEM::SOLID_T:
+    {
+        PNS::SOLID* solid = static_cast<PNS::SOLID*>( aItem );
+
+        // Rotated copies of the board-space shape and hole first: SetPos() moves the old ones.
+        std::unique_ptr<SHAPE> shape( m_frame.ShapeToFrame( solid->Shape( -1 ) ) );
+        std::unique_ptr<SHAPE> holeShape;
+        PNS_LAYER_RANGE        holeLayers;
+
+        if( solid->Hole() )
+        {
+            holeShape.reset( m_frame.ShapeToFrame( solid->Hole()->Shape( -1 ) ) );
+            holeLayers = solid->Hole()->Layers();
+        }
+
+        solid->SetPos( m_frame.ToFrame( solid->Pos() ) );
+
+        if( shape )
+            solid->SetShape( shape.release() );
+
+        if( holeShape )
+        {
+            solid->SetHole( new PNS::HOLE( holeShape.release() ) );
+            solid->Hole()->SetLayers( holeLayers );
+        }
+
+        solid->SetOffset( m_frame.VectorToFrame( solid->Offset() ) );
+        solid->SetOrientation( m_frame.AngleToFrame( solid->GetOrientation() ) );
+
+        std::vector<VECTOR2I> anchors;
+
+        for( const VECTOR2I& pt : solid->AnchorPoints() )
+            anchors.push_back( m_frame.ToFrame( pt ) );
+
+        solid->SetAnchorPoints( anchors );
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+
 std::unique_ptr<PNS::SEGMENT> PNS_KICAD_IFACE_BASE::syncTrack( PCB_TRACK* aTrack )
 {
     auto segment = std::make_unique<PNS::SEGMENT>( SEG( aTrack->GetStart(), aTrack->GetEnd() ), aTrack->GetNet() );
@@ -1944,6 +2027,8 @@ bool PNS_KICAD_IFACE_BASE::syncZone( PNS::NODE* aWorld, ZONE* aZone, SHAPE_POLY_
                 solid->SetIsCompoundShapePrimitive();
                 solid->SetRoutable( false );
 
+                itemToFrame( solid.get() );
+
                 aWorld->Add( std::move( solid ) );
             }
         }
@@ -1982,6 +2067,8 @@ bool PNS_KICAD_IFACE_BASE::syncTextItem( PNS::NODE* aWorld, BOARD_ITEM* aItem, P
     for( const VECTOR2I& pt : cornerBuffer.Outline( 0 ).CPoints() )
         shape->Append( pt );
 
+    itemToFrame( solid.get() );
+
     aWorld->Add( std::move( solid ) );
 
     return true;
@@ -2009,6 +2096,8 @@ bool PNS_KICAD_IFACE_BASE::syncDimension( PNS::NODE* aWorld, PCB_DIMENSION_BASE*
 
                     for( const VECTOR2I& pt : aPolys.Outline( ii ).CPoints() )
                         shape->Append( pt );
+
+                    itemToFrame( solid.get() );
 
                     aWorld->Add( std::move( solid ) );
                 }
@@ -2084,6 +2173,8 @@ bool PNS_KICAD_IFACE_BASE::syncGraphicalItem( PNS::NODE* aWorld, PCB_SHAPE* aIte
             if( shapes.size() > 1 )
                 solid->SetIsCompoundShapePrimitive();
 
+            itemToFrame( solid.get() );
+
             aWorld->Add( std::move( solid ) );
         }
 
@@ -2118,6 +2209,8 @@ bool PNS_KICAD_IFACE_BASE::syncBarcode( PNS::NODE* aWorld, PCB_BARCODE* aBarcode
 
             for( const VECTOR2I& pt : cornerBuffer.Outline( ii ).CPoints() )
                 shape->Append( pt );
+
+            itemToFrame( solid.get() );
 
             aWorld->Add( std::move( solid ) );
         }
@@ -2289,6 +2382,8 @@ bool PNS_KICAD_IFACE::IsItemVisible( const PNS::ITEM* aItem ) const
 
 void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
 {
+    m_frame.ClearSnapBack();   // rebuilt below as items enter the routing frame
+
     if( !m_board )
     {
         wxLogTrace( wxT( "PNS" ), wxT( "No board attached, aborting sync." ) );
@@ -2356,7 +2451,10 @@ void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
             std::vector<std::unique_ptr<PNS::SOLID>> solids = syncPad( pad );
 
             for( std::unique_ptr<PNS::SOLID>& solid : solids )
+            {
+                itemToFrame( solid.get() );
                 aWorld->Add( std::move( solid ) );
+            }
 
             std::optional<int> clearanceOverride = pad->GetClearanceOverrides( nullptr );
 
@@ -2366,7 +2464,7 @@ void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
             if( pad->GetProperty() == PAD_PROP::CASTELLATED )
             {
                 std::unique_ptr<SHAPE> hole;
-                hole.reset( pad->GetEffectiveHoleShape()->Clone() );
+                hole.reset( m_frame.ShapeToFrame( pad->GetEffectiveHoleShape().get() ) );
                 aWorld->AddEdgeExclusion( std::move( hole ) );
             }
         }
@@ -2426,17 +2524,26 @@ void PNS_KICAD_IFACE_BASE::SyncWorld( PNS::NODE *aWorld )
         if( type == PCB_TRACE_T )
         {
             if( std::unique_ptr<PNS::SEGMENT> segment = syncTrack( t ) )
+            {
+                itemToFrame( segment.get() );
                 aWorld->Add( std::move( segment ), true );
+            }
         }
         else if( type == PCB_ARC_T )
         {
             if( std::unique_ptr<PNS::ARC> arc = syncArc( static_cast<PCB_ARC*>( t ) ) )
+            {
+                itemToFrame( arc.get() );
                 aWorld->Add( std::move( arc ), true );
+            }
         }
         else if( type == PCB_VIA_T )
         {
             if( std::unique_ptr<PNS::VIA> via = syncVia( static_cast<PCB_VIA*>( t ) ) )
+            {
+                itemToFrame( via.get() );
                 aWorld->Add( std::move( via ) );
+            }
         }
     }
 
@@ -2628,7 +2735,7 @@ void PNS_KICAD_IFACE::RemoveItem( PNS::ITEM* aItem )
         PAD*   pad = static_cast<PAD*>( parent );
         VECTOR2I pos = static_cast<PNS::SOLID*>( aItem )->Pos();
 
-        m_fpOffsets[ pad ].p_old = pos;
+        m_fpOffsets[ pad ].p_old = m_frame.ToBoard( pos );
         return;
     }
 
@@ -2661,9 +2768,9 @@ void PNS_KICAD_IFACE::modifyBoardItem( PNS::ITEM* aItem )
 
         m_commit->Modify( arc_board );
 
-        arc_board->SetStart( VECTOR2I( arc_shape->GetP0() ) );
-        arc_board->SetEnd( VECTOR2I( arc_shape->GetP1() ) );
-        arc_board->SetMid( VECTOR2I( arc_shape->GetArcMid() ) );
+        arc_board->SetStart( m_frame.ToBoard( arc_shape->GetP0() ) );
+        arc_board->SetEnd( m_frame.ToBoard( arc_shape->GetP1() ) );
+        arc_board->SetMid( m_frame.ToBoard( arc_shape->GetArcMid() ) );
         arc_board->SetWidth( arc->Width() );
         break;
     }
@@ -2676,8 +2783,8 @@ void PNS_KICAD_IFACE::modifyBoardItem( PNS::ITEM* aItem )
 
         m_commit->Modify( track );
 
-        track->SetStart( VECTOR2I( s.A.x, s.A.y ) );
-        track->SetEnd( VECTOR2I( s.B.x, s.B.y ) );
+        track->SetStart( m_frame.ToBoard( s.A ) );
+        track->SetEnd( m_frame.ToBoard( s.B ) );
         track->SetWidth( seg->Width() );
         break;
     }
@@ -2689,7 +2796,7 @@ void PNS_KICAD_IFACE::modifyBoardItem( PNS::ITEM* aItem )
 
         m_commit->Modify( via_board );
 
-        via_board->SetPosition( VECTOR2I( via->Pos().x, via->Pos().y ) );
+        via_board->SetPosition( m_frame.ToBoard( via->Pos() ) );
         via_board->SetWidth( PADSTACK::ALL_LAYERS, via->Diameter( 0 ) );
         via_board->SetDrill( via->Drill() );
         via_board->SetNet( static_cast<NETINFO_ITEM*>( via->Net() ) );
@@ -2734,7 +2841,7 @@ void PNS_KICAD_IFACE::modifyBoardItem( PNS::ITEM* aItem )
             // Don't add to commit; we'll add the parent footprints when processing the m_fpOffsets
 
             m_fpOffsets[pad].p_old = pad->GetPosition();
-            m_fpOffsets[pad].p_new = pos;
+            m_fpOffsets[pad].p_new = m_frame.ToBoard( pos );
         }
         break;
     }
@@ -2770,7 +2877,8 @@ BOARD_CONNECTED_ITEM* PNS_KICAD_IFACE::createBoardItem( PNS::ITEM* aItem )
     case PNS::ITEM::ARC_T:
     {
         PNS::ARC* arc = static_cast<PNS::ARC*>( aItem );
-        PCB_ARC*  new_arc = new PCB_ARC( m_board, static_cast<const SHAPE_ARC*>( arc->Shape( -1 ) ) );
+        SHAPE_ARC boardArc = m_frame.ArcToBoard( *static_cast<const SHAPE_ARC*>( arc->Shape( -1 ) ) );
+        PCB_ARC*  new_arc = new PCB_ARC( m_board, &boardArc );
         new_arc->SetWidth( arc->Width() );
         new_arc->SetLayer( GetBoardLayerFromPNSLayer( arc->Layers().Start() ) );
         new_arc->SetNet( net );
@@ -2791,8 +2899,8 @@ BOARD_CONNECTED_ITEM* PNS_KICAD_IFACE::createBoardItem( PNS::ITEM* aItem )
         PNS::SEGMENT* seg = static_cast<PNS::SEGMENT*>( aItem );
         PCB_TRACK*    track = new PCB_TRACK( m_board );
         const SEG&    s = seg->Seg();
-        track->SetStart( VECTOR2I( s.A.x, s.A.y ) );
-        track->SetEnd( VECTOR2I( s.B.x, s.B.y ) );
+        track->SetStart( m_frame.ToBoard( s.A ) );
+        track->SetEnd( m_frame.ToBoard( s.B ) );
         track->SetWidth( seg->Width() );
         track->SetLayer( GetBoardLayerFromPNSLayer( seg->Layers().Start() ) );
         track->SetNet( net );
@@ -2812,7 +2920,7 @@ BOARD_CONNECTED_ITEM* PNS_KICAD_IFACE::createBoardItem( PNS::ITEM* aItem )
     {
         PCB_VIA*  via_board = new PCB_VIA( m_board );
         PNS::VIA* via = static_cast<PNS::VIA*>( aItem );
-        via_board->SetPosition( VECTOR2I( via->Pos().x, via->Pos().y ) );
+        via_board->SetPosition( m_frame.ToBoard( via->Pos() ) );
         via_board->SetWidth( PADSTACK::ALL_LAYERS, via->Diameter( 0 ) );
         via_board->SetDrill( via->Drill() );
         via_board->SetNet( net );
@@ -2860,7 +2968,7 @@ BOARD_CONNECTED_ITEM* PNS_KICAD_IFACE::createBoardItem( PNS::ITEM* aItem )
         PAD*     pad = static_cast<PAD*>( aItem->Parent() );
         VECTOR2I pos = static_cast<PNS::SOLID*>( aItem )->Pos();
 
-        m_fpOffsets[pad].p_new = pos;
+        m_fpOffsets[pad].p_new = m_frame.ToBoard( pos );
         return nullptr;
     }
 

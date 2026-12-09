@@ -45,6 +45,23 @@
 using namespace KIGFX;
 
 
+/**
+ * Rotated grid: the router works in a turned frame (see PNS::FRAME); preview shapes are drawn in
+ * board coordinates.  Takes ownership of aShape and returns the shape to draw.
+ */
+static SHAPE* toBoardFrame( PNS::ROUTER_IFACE* aIface, SHAPE* aShape )
+{
+    auto* iface = dynamic_cast<PNS_KICAD_IFACE_BASE*>( aIface );
+
+    if( !aShape || !iface || iface->RoutingFrame().IsIdentity() )
+        return aShape;
+
+    SHAPE* converted = iface->RoutingFrame().ShapeToBoard( aShape );
+    delete aShape;
+    return converted;
+}
+
+
 ROUTER_PREVIEW_ITEM::ROUTER_PREVIEW_ITEM( const PNS::ITEM* aItem, PNS::ROUTER_IFACE* aIface,
                                           KIGFX::VIEW* aView, int aFlags ) :
         EDA_ITEM( NOT_USED ),
@@ -69,14 +86,16 @@ ROUTER_PREVIEW_ITEM::ROUTER_PREVIEW_ITEM( const PNS::ITEM* aItem, PNS::ROUTER_IF
         case SH_LINE_CHAIN: static_cast<SHAPE_LINE_CHAIN*>( m_shape )->SetWidth( 0 ); break;
         default:            /* remaining shapes don't have width */                   break;
         }
+
+        m_shape = toBoardFrame( aIface, m_shape );
     }
     else if( aItem )
     {
         // TODO(JE) padstacks -- need to know the layer here
-        m_shape = aItem->Shape( -1 )->Clone();
+        m_shape = toBoardFrame( aIface, aItem->Shape( -1 )->Clone() );
 
         if( aItem->HasHole() )
-            m_hole = aItem->Hole()->Shape( -1 )->Clone();
+            m_hole = toBoardFrame( aIface, aItem->Hole()->Shape( -1 )->Clone() );
     }
 
     m_clearance = -1;
@@ -101,7 +120,7 @@ ROUTER_PREVIEW_ITEM::ROUTER_PREVIEW_ITEM( const SHAPE& aShape, PNS::ROUTER_IFACE
         m_iface( aIface ),
         m_flags( 0 )
 {
-    m_shape = aShape.Clone();
+    m_shape = toBoardFrame( aIface, aShape.Clone() );
     m_hole = nullptr;
 
     m_clearance = -1;
@@ -188,13 +207,13 @@ void ROUTER_PREVIEW_ITEM::Update( const PNS::ITEM* aItem )
         }
 
         if( aItem->Shape( shapeLayer ) )
-            m_shape = aItem->Shape( shapeLayer )->Clone();
+            m_shape = toBoardFrame( m_iface, aItem->Shape( shapeLayer )->Clone() );
 
         delete m_hole;
         m_hole = nullptr;
 
         if( aItem->HasHole() )
-            m_hole = aItem->Hole()->Shape( -1 )->Clone();
+            m_hole = toBoardFrame( m_iface, aItem->Hole()->Shape( -1 )->Clone() );
 
         break;
     }

@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "pns_frame.h"
 #include "pns_router.h"
 
 class PNS_PCBNEW_RULE_RESOLVER;
@@ -119,11 +120,21 @@ public:
     PNS::RULE_RESOLVER* GetRuleResolver() override;
     PNS::DEBUG_DECORATOR* GetDebugDecorator() override;
 
+    /// Rotated grid: route in a frame turned by aRotation about aPivot (see PNS::FRAME).
+    /// Takes effect at the next SyncWorld().
+    void SetRoutingFrame( const EDA_ANGLE& aRotation, const VECTOR2I& aPivot )
+    {
+        m_frame.Set( aRotation, aPivot );
+    }
+
+    const PNS::FRAME& RoutingFrame() const { return m_frame; }
+
 protected:
     PNS_PCBNEW_RULE_RESOLVER* m_ruleResolver;
     PNS::DEBUG_DECORATOR* m_debugDecorator;
 
     std::vector<std::unique_ptr<PNS::SOLID>> syncPad( PAD* aPad );
+    void itemToFrame( PNS::ITEM* aItem );  ///< board -> routing frame, before world->Add()
     std::unique_ptr<PNS::SEGMENT> syncTrack( PCB_TRACK* aTrack );
     std::unique_ptr<PNS::ARC>     syncArc( PCB_ARC* aArc );
     std::unique_ptr<PNS::VIA>     syncVia( PCB_VIA* aVia );
@@ -140,6 +151,7 @@ protected:
     PNS::NODE* m_world;
     BOARD*     m_board;
     int        m_startLayer; // The starting layer, in PNS layer coordinates
+    PNS::FRAME m_frame;      // Rotated-grid routing frame (identity = stock behaviour)
 };
 
 class PNS_KICAD_IFACE : public PNS_KICAD_IFACE_BASE
