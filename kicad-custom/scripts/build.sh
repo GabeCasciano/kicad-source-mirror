@@ -35,7 +35,11 @@ while [[ $# -gt 0 ]]; do
     --no-install) INSTALL=0 ;;
     --tests) TESTS=1 ;;
     --reconfigure) RECONF=1 ;;
-    --target) TARGET="$2"; INSTALL=0; shift ;;
+    --target)
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+        echo "--target needs a ninja target, e.g. --target pcbnew_kiface (see --help)" >&2; exit 2
+      fi
+      TARGET="$2"; INSTALL=0; shift ;;
     --desktop-only) DESKTOP_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
@@ -110,12 +114,19 @@ desktop_install() {
     mkdir -p "$d" && cp "$f" "$d/"
   done
 
+  local pngs png size best
   for f in "${entries[@]}"; do
     id="$(basename "$f")"
     name="$(sed -n 's/^Icon=//p' "$f" | head -n1)"
     icon="$icons/scalable/apps/$name.svg"
     if [[ ! -f "$icon" ]]; then
-      icon="$(ls -1 "$icons"/*/apps/"$name".png 2>/dev/null | sort -t/ -k1,1V | tail -n1)"
+      # the largest PNG (folders are named <size>x<size>); none: the Icon= line stays as it is
+      icon="" best=0
+      pngs=( "$icons"/*/apps/"$name".png )
+      for png in "${pngs[@]}"; do
+        size="${png#"$icons"/}"; size="${size%%x*}"
+        if [[ "$size" =~ ^[0-9]+$ ]] && (( size > best )); then best=$size icon="$png"; fi
+      done
     fi
     sed -e "s|^Exec=|Exec=$launcher |" -e "s|^TryExec=.*$||" \
         ${icon:+-e "s|^Icon=.*$|Icon=$icon|"} "$f" > "$apps/$id"

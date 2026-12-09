@@ -4,6 +4,7 @@
 #   - from a build folder configured for another install prefix or another config folder
 #     (e.g. the main checkout's rotgrid build dir);
 #   - over a kicad-custom that is running from the prefix.
+# Also: `--target` without a target is a usage error.
 # Uses `build.sh --check-only` in a scratch HOME; nothing is built or installed.
 set -uo pipefail
 
@@ -23,8 +24,9 @@ mkcache() {  # mkcache <dir> <install-prefix> <config-dir>
   mkdir -p "$1"
   printf 'CMAKE_INSTALL_PREFIX:PATH=%s\nKICAD_CONFIG_DIR:STRING=%s\n' "$2" "$3" > "$1/CMakeCache.txt"
 }
-guard() {  # guard <prefix> <build-dir>: run build.sh --check-only; output in $h/out, rc in $rc
-  env HOME="$h" KICAD_PREFIX="$1" KICAD_BUILD="$2" "$BUILD_SH" --check-only >"$h/out" 2>&1
+guard() {  # guard <prefix> <build-dir> [args...]: build.sh --check-only [args]; output in $h/out, rc in $rc
+  local pfx="$1" build="$2"; shift 2
+  env HOME="$h" KICAD_PREFIX="$pfx" KICAD_BUILD="$build" "$BUILD_SH" --check-only "$@" >"$h/out" 2>&1
   rc=$?
 }
 
@@ -63,6 +65,12 @@ guard "$prefix" "$h/good-build"
 check "installing while kicad-custom runs from the prefix is refused (exit $rc)" test "$rc" -ne 0
 check "  ... and the message says to close it" grep -qi "close it" "$h/out"
 kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; sleeper=""
+
+# usage errors
+guard "$prefix" "$h/fresh-build" --target
+check "--target without a target is a usage error (exit $rc)" test "$rc" -eq 2
+check "  ... that names --target, not a shell error" \
+      bash -c 'grep -qF -- "--target" "$1" && ! grep -q "unbound variable" "$1"' _ "$h/out"
 
 if [[ $fails -gt 0 ]]; then echo "$fails check(s) failed"; exit 1; fi
 echo "all build-guard checks passed"
