@@ -552,6 +552,7 @@ set( PCBNEW_SI_SRCS
 
 # kicad-custom PDN DC IR drop (mesher, solver, board model, panel)
 set( PCBNEW_PDN_SRCS
+    pdn/pdn_analysis.cpp
     pdn/pdn_board_model.cpp
     pdn/pdn_mesher.cpp
     pdn/pdn_solver.cpp

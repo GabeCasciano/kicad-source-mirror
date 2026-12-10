@@ -109,6 +109,14 @@ std::unique_ptr<BOARD> MakeStripBoard( ZONE_CONNECTION aConnection = ZONE_CONNEC
 /// 2 x 2 mm for four); +3V3 vias 0.3 / 0.6 mm at the origin or at (+-0.5, +-0.5).
 std::unique_ptr<BOARD> MakeViaBoard( int aVias );
 
+/// The strip board plus an identical GND strip on B.Cu; U1 and U2 each have pad "1" (+3V3,
+/// F.Cu) and pad "2" (GND, B.Cu) at the strip ends.
+std::unique_ptr<BOARD> MakeReturnStripBoard();
+
+/// The +3V3 strip with source U1 pad "1" over x = [0, 1] and sink U2 with pad "1" over
+/// [25.5, 26.5] and pad "2" over [51, 52], all full width.
+std::unique_ptr<BOARD> MakeTwoPadSinkBoard();
+
 PAD* FindPad( const BOARD& aBoard, const wxString& aRef, const wxString& aNumber );
 
 } // namespace PDN_TEST

@@ -347,6 +347,45 @@ std::unique_ptr<BOARD> MakeViaBoard( int aVias )
 }
 
 
+std::unique_ptr<BOARD> MakeReturnStripBoard()
+{
+    std::unique_ptr<BOARD> board = std::make_unique<BOARD>();
+    SetStackup( *board, STACKUP::S2 );
+
+    const int power = addNet( *board, wxS( "+3V3" ) );
+    const int gnd = addNet( *board, wxS( "GND" ) );
+
+    AddZone( *board, F_Cu, power, 0, 0, 52, 10 );
+    AddZone( *board, B_Cu, gnd, 0, 0, 52, 10 );
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 0.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, power, wxS( "1" ) );
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 0.5, 5 ), VECTOR2D( 1, 10 ), B_Cu, gnd, wxS( "2" ) );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 51.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, power, wxS( "1" ) );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 51.5, 5 ), VECTOR2D( 1, 10 ), B_Cu, gnd, wxS( "2" ) );
+
+    board->BuildConnectivity();
+    KI_TEST::FillZones( board.get() );
+    return board;
+}
+
+
+std::unique_ptr<BOARD> MakeTwoPadSinkBoard()
+{
+    std::unique_ptr<BOARD> board = std::make_unique<BOARD>();
+    SetStackup( *board, STACKUP::S2 );
+
+    const int net = addNet( *board, wxS( "+3V3" ) );
+
+    AddZone( *board, F_Cu, net, 0, 0, 52, 10 );
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 0.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, net );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 26, 5 ), VECTOR2D( 1, 10 ), F_Cu, net, wxS( "1" ) );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 51.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, net, wxS( "2" ) );
+
+    board->BuildConnectivity();
+    KI_TEST::FillZones( board.get() );
+    return board;
+}
+
+
 PAD* FindPad( const BOARD& aBoard, const wxString& aRef, const wxString& aNumber )
 {
     for( FOOTPRINT* fp : aBoard.Footprints() )
