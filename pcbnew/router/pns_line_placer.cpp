@@ -1114,6 +1114,9 @@ void LINE_PLACER::updatePStart( const LINE& tail )
 
 void LINE_PLACER::routeStep( const VECTOR2I& aP )
 {
+    if( Settings().AnyAngleActive() )   // kicad-custom: any-angle placement
+        return routeStepAnyAngle( aP );
+
     bool fail = false;
     bool go_back = false;
 
@@ -1266,6 +1269,14 @@ const ITEM_SET LINE_PLACER::Traces()
 
 void LINE_PLACER::FlipPosture()
 {
+    if( Settings().AnyAngleActive() )   // kicad-custom: '/' takes the other side
+    {
+        m_anyAngleSide = m_lastAnyAngleSide == ANY_ANGLE_WALKAROUND::SIDE::POS
+                                 ? ANY_ANGLE_WALKAROUND::SIDE::NEG
+                                 : ANY_ANGLE_WALKAROUND::SIDE::POS;
+        return;
+    }
+
     // In order to fix issue 12369 get the current line placer first direction
     // and copy it to the mouse trail tracer, as the current placer may have
     // changed the route.
@@ -1460,6 +1471,7 @@ void LINE_PLACER::initPlacement()
     m_tail.RemoveVia();
 
     m_last_p_end.reset();
+    m_anyAngleSide.reset();
     m_p_start = m_currentStart;
     m_direction = m_initial_direction;
 
@@ -1675,6 +1687,11 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
     {
         ssize_t arcIndex = l.ArcIndex( i );
 
+        // kicad-custom any angle: ArcIndex() files the segment leaving an arc under that arc, so
+        // a segment between an arc and a later piece would never be committed.
+        if( Settings().AnyAngleActive() && !l.IsArcSegment( i ) )
+            arcIndex = -1;
+
         if( arcIndex < 0 || ( lastArc >= 0 && i == lastV - 1 && !l.IsPtOnArc( lastV ) ) )
         {
             seg = SEGMENT( pl.CSegment( i ), m_currentNet );
@@ -1757,6 +1774,7 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
         m_idle = true;
     }
 
+    m_anyAngleSide.reset();
     return realEnd;
 }
 
@@ -2062,7 +2080,8 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
     }
     else
     {
-        if( Settings().GetFreeAngleMode() && Settings().Mode() == RM_MarkObstacles )
+        if( ( Settings().GetFreeAngleMode() && Settings().Mode() == RM_MarkObstacles )
+            || Settings().AnyAngleActive() )
         {
             l = SHAPE_LINE_CHAIN( { m_p_start, aP } );
         }
@@ -2128,6 +2147,65 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
     }
 
     return false; // via placement unsuccessful
+}
+
+
+void LINE_PLACER::routeStepAnyAngle( const VECTOR2I& aP )
+{
+    // The whole unfixed route is the head: the string runs from the last fixed point.
+    m_tail.Line().Clear();
+    m_tail.RemoveVia();
+    updatePStart( m_tail );
+
+    LINE newHead( m_head );
+
+    rhAnyAngle( aP, newHead );
+
+    m_head = std::move( newHead );
+
+    // as routeStep: show a zero-length line rather than nothing when stuck at the start
+    if( m_head.PointCount() < 2 )
+    {
+        m_head.Line().Clear();
+        m_head.Line().Append( m_p_start );
+        m_head.Line().Append( m_p_start, true );
+    }
+
+    m_last_p_end = aP;
+}
+
+
+bool LINE_PLACER::rhAnyAngle( const VECTOR2I& aP, LINE& aNewHead )
+{
+    LINE initial( m_head );
+    initial.RemoveVia();
+
+    buildInitialLine( aP, initial, RM_Walkaround, false );
+
+    // as rhWalkBase's aViaOk loop: a via that cannot go there is dropped
+    if( initial.EndsWithVia() && m_currentNode->CheckColliding( &initial.Via() ) )
+    {
+        initial.RemoveVia();
+        buildInitialLine( aP, initial, RM_Walkaround, true );
+    }
+
+    if( initial.PointCount() < 2 )
+    {
+        aNewHead = initial;
+        return true;
+    }
+
+    ANY_ANGLE_WALKAROUND walker( m_currentNode, Router() );
+    walker.SetDebugDecorator( Dbg() );
+    walker.SetLogger( Logger() );
+    walker.SetPreferredSide( m_anyAngleSide );
+
+    ANY_ANGLE_WALKAROUND::RESULT result = walker.Route( initial );
+
+    aNewHead = result.line;
+    m_lastAnyAngleSide = result.side;
+
+    return result.status == ANY_ANGLE_WALKAROUND::STATUS::DONE;
 }
 
 

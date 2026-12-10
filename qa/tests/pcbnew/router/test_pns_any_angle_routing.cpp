@@ -28,7 +28,26 @@
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
 
+#include "pns_route_script.h"
+
+#include <board.h>
+#include <drc/drc_item.h>
+#include <footprint.h>
+#include <pad.h>
+#include <pcb_track.h>
+#include <pcbnew_utils/board_test_utils.h>
+#include <settings/settings_manager.h>
+#include <geometry/shape_arc.h>
+#include <router/pns_kicad_iface.h>
+#include <router/pns_line.h>
+#include <router/pns_node.h>
+#include <router/pns_router.h>
 #include <router/pns_routing_settings.h>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <sstream>
 
 
 BOOST_AUTO_TEST_SUITE( PnsAnyAngleSettings )
@@ -75,6 +94,522 @@ BOOST_AUTO_TEST_CASE( ActiveOnlyInWalkaround )
                                  "any angle " << anyAngle << ", mode " << (int) mode );
         }
     }
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+using namespace KI_TEST;
+
+namespace
+{
+
+const wxString BOARD_NAME = wxS( "any_angle/hug_obstacles" );
+
+ROUTE_SCRIPT script( const std::string& aName, const wxString& aFrom, const wxString& aTo,
+                     std::vector<ROUTE_STEP> aSteps )
+{
+    return ROUTE_SCRIPT{ aName, BOARD_NAME, aFrom, aTo, std::move( aSteps ) };
+}
+
+
+// the plan's areas (section "Board")
+const ROUTE_SCRIPT A = script( "A", wxS( "TP1" ), wxS( "TP2" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 110, 90 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT B = script( "B", wxS( "TP3" ), wxS( "TP4" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 110, 98.5 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT C = script( "C", wxS( "TP5" ), wxS( "TP6" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 121.5, 91.5 ) },
+                                 { ROUTE_STEP::MOVE, MmPt( 126, 94.5 ) },
+                                 { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT D = script( "D", wxS( "TP7" ), wxS( "TP8" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 120.65, 103 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT E = script( "E", wxS( "TP9" ), wxS( "TP10" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 140, 90 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT F1 = script( "F1", wxS( "TP11" ), wxS( "TP12" ),
+                                { { ROUTE_STEP::MOVE, MmPt( 140, 99 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT F2 = script( "F2", wxS( "TP17" ), wxS( "TP18" ),
+                                { { ROUTE_STEP::MOVE, MmPt( 149, 112.5 ) }, { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT G = script( "G", wxS( "J1" ), wxS( "J2" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 106, 110.5 ) },
+                                 { ROUTE_STEP::VIA, {}, B_Cu },
+                                 { ROUTE_STEP::FIX, MmPt( 106, 110.5 ) },
+                                 { ROUTE_STEP::MOVE, MmPt( 115, 112 ) },
+                                 { ROUTE_STEP::FINISH } } );
+const ROUTE_SCRIPT H = script( "H", wxS( "TP13" ), wxS( "TP14" ),
+                               { { ROUTE_STEP::MOVE, MmPt( 134.563, 107.076 ) },
+                                 { ROUTE_STEP::FINISH } } );
+
+
+ROUTE_OPTIONS anyAngle( int aTrackWidth = 200000 )
+{
+    ROUTE_OPTIONS opts;
+    opts.mode = PNS::RM_Walkaround;
+    opts.anyAngle = true;
+    opts.trackWidth = aTrackWidth;
+    return opts;
+}
+
+
+struct AA_ROUTING_FIXTURE
+{
+    SETTINGS_MANAGER       m_settingsManager;
+    std::unique_ptr<BOARD> m_board;
+
+    AA_ROUTING_FIXTURE()
+    {
+        LoadBoard( m_settingsManager, BOARD_NAME, m_board );
+        BOOST_REQUIRE( m_board );
+    }
+
+    PAD* padOf( const wxString& aRef ) const
+    {
+        for( FOOTPRINT* fp : m_board->Footprints() )
+        {
+            if( fp->GetReference() == aRef && !fp->Pads().empty() )
+                return fp->Pads().front();
+        }
+
+        return nullptr;
+    }
+
+    VECTOR2I posOf( const wxString& aRef ) const
+    {
+        PAD* pad = padOf( aRef );
+        BOOST_REQUIRE( pad );
+        return pad->GetPosition();
+    }
+
+    /// Copper DRC after applying aResult; every violation is reported.
+    void checkCleanAfterApply( ROUTE_RESULT& aResult, const std::string& aWhat )
+    {
+        ApplyToBoard( *m_board, aResult );
+
+        for( const std::shared_ptr<DRC_ITEM>& v : CopperDrc( *m_board ) )
+            BOOST_ERROR( aWhat << ": " << v->GetErrorMessage( false ).ToStdString() );
+    }
+
+    /// Does aChain (board coordinates, on F.Cu, aRef's net, aWidth wide) collide in a fresh
+    /// PNS world of the board?
+    bool collides( const SHAPE_LINE_CHAIN& aChain, const wxString& aRef, int aWidth )
+    {
+        PNS::ROUTING_SETTINGS settings( nullptr, "" );
+        PNS_KICAD_IFACE_BASE  iface;
+        PNS::ROUTER           router;
+
+        iface.SetBoard( m_board.get() );
+        router.SetInterface( &iface );
+        router.ClearWorld();
+        router.SyncWorld();
+        router.LoadSettings( &settings );
+
+        PNS::ITEM* item = router.GetWorld()->FindItemByParent( padOf( aRef ) );
+        BOOST_REQUIRE( item );
+
+        PNS::LINE line;
+        line.SetShape( aChain );
+        line.SetNet( item->Net() );
+        line.SetWidth( aWidth );
+        line.SetLayer( iface.GetPNSLayerFromBoardLayer( F_Cu ) );
+
+        return router.GetWorld()->CheckColliding( &line ).has_value();
+    }
+};
+
+
+struct COMMITTED
+{
+    std::string kind;    // SEG, ARC
+    VECTOR2I    a, b;
+    const PCB_TRACK* item = nullptr;
+};
+
+
+/// The committed tracks and arcs, in path order from aStart.
+std::vector<COMMITTED> pathOf( const ROUTE_RESULT& aResult, const VECTOR2I& aStart )
+{
+    std::vector<COMMITTED> pieces, path;
+
+    for( const std::unique_ptr<BOARD_ITEM>& item : aResult.added )
+    {
+        if( item->Type() == PCB_TRACE_T || item->Type() == PCB_ARC_T )
+        {
+            const PCB_TRACK* t = static_cast<const PCB_TRACK*>( item.get() );
+            pieces.push_back( { item->Type() == PCB_ARC_T ? "ARC" : "SEG", t->GetStart(),
+                                t->GetEnd(), t } );
+        }
+    }
+
+    VECTOR2I cur = aStart;
+
+    while( !pieces.empty() )
+    {
+        auto it = std::find_if( pieces.begin(), pieces.end(),
+                                [&]( const COMMITTED& c ) { return c.a == cur || c.b == cur; } );
+
+        if( it == pieces.end() )
+            break;
+
+        COMMITTED c = *it;
+        pieces.erase( it );
+
+        if( c.b == cur )
+            std::swap( c.a, c.b );
+
+        path.push_back( c );
+        cur = c.b;
+    }
+
+    return path;
+}
+
+
+std::vector<std::string> kindsOf( const std::vector<COMMITTED>& aPath )
+{
+    std::vector<std::string> kinds;
+
+    for( const COMMITTED& c : aPath )
+        kinds.push_back( c.kind );
+
+    return kinds;
+}
+
+
+double lengthOf( const ROUTE_RESULT& aResult )
+{
+    double len = 0.0;
+
+    for( const std::unique_ptr<BOARD_ITEM>& item : aResult.added )
+    {
+        if( item->Type() == PCB_TRACE_T || item->Type() == PCB_ARC_T )
+            len += static_cast<const PCB_TRACK*>( item.get() )->GetLength();
+    }
+
+    return len;
+}
+
+
+std::vector<const PCB_ARC*> arcsOf( const ROUTE_RESULT& aResult )
+{
+    std::vector<const PCB_ARC*> arcs;
+
+    for( const std::unique_ptr<BOARD_ITEM>& item : aResult.added )
+    {
+        if( item->Type() == PCB_ARC_T )
+            arcs.push_back( static_cast<const PCB_ARC*>( item.get() ) );
+    }
+
+    return arcs;
+}
+
+
+int countOf( const ROUTE_RESULT& aResult, KICAD_T aType )
+{
+    return (int) std::count_if( aResult.added.begin(), aResult.added.end(),
+                                [&]( const auto& i ) { return i->Type() == aType; } );
+}
+
+
+/// The worst distance error of 16 points sampled along aArc (as drawn) from the circle (aC, aR).
+double worstOffCircle( const PCB_ARC* aArc, const VECTOR2D& aC, double aR )
+{
+    const SHAPE_ARC arc( aArc->GetStart(), aArc->GetMid(), aArc->GetEnd(), 0 );
+    double          worst = 0.0;
+
+    for( int k = 0; k < 16; k++ )
+    {
+        const EDA_ANGLE a = arc.GetStartAngle() + arc.GetCentralAngle() * ( k / 15.0 );
+        const VECTOR2D  p = VECTOR2D( arc.GetCenter() )
+                           + VECTOR2D( arc.GetRadius() * a.Cos(), arc.GetRadius() * a.Sin() );
+
+        worst = std::max( worst, std::abs( ( p - aC ).EuclideanNorm() - aR ) );
+    }
+
+    return worst;
+}
+
+
+/// Unordered "KIND x1 y1 x2 y2" lines, end points sorted within each line.
+std::vector<std::string> pieceLines( const std::vector<std::tuple<std::string, VECTOR2I, VECTOR2I>>& aPieces )
+{
+    std::vector<std::string> lines;
+
+    for( auto [kind, a, b] : aPieces )
+    {
+        if( b.x < a.x || ( b.x == a.x && b.y < a.y ) )
+            std::swap( a, b );
+
+        std::ostringstream out;
+        out << kind << " " << a.x << " " << a.y << " " << b.x << " " << b.y;
+        lines.push_back( out.str() );
+    }
+
+    std::sort( lines.begin(), lines.end() );
+    return lines;
+}
+
+
+std::vector<std::string> plannedLines( const SHAPE_LINE_CHAIN& aChain )
+{
+    std::vector<std::tuple<std::string, VECTOR2I, VECTOR2I>> pieces;
+
+    for( int i = 0; i >= 0 && i < aChain.PointCount() - 1; i = aChain.NextShape( i ) )
+    {
+        if( aChain.IsArcSegment( i ) )
+        {
+            const SHAPE_ARC& arc = aChain.Arc( aChain.ArcIndex( i ) );
+            pieces.emplace_back( "ARC", arc.GetP0(), arc.GetP1() );
+        }
+        else
+        {
+            pieces.emplace_back( "SEG", aChain.CPoint( i ), aChain.CPoint( i + 1 ) );
+        }
+    }
+
+    return pieceLines( pieces );
+}
+
+
+std::vector<std::string> committedLines( const ROUTE_RESULT& aResult )
+{
+    std::vector<std::tuple<std::string, VECTOR2I, VECTOR2I>> pieces;
+
+    for( const std::unique_ptr<BOARD_ITEM>& item : aResult.added )
+    {
+        if( item->Type() == PCB_TRACE_T || item->Type() == PCB_ARC_T )
+        {
+            const PCB_TRACK* t = static_cast<const PCB_TRACK*>( item.get() );
+            pieces.emplace_back( item->Type() == PCB_ARC_T ? "ARC" : "SEG", t->GetStart(),
+                                 t->GetEnd() );
+        }
+    }
+
+    return pieceLines( pieces );
+}
+
+
+/// Task 6's closed form for a string round one disk (aC, aR) from aS to aT, on the near side.
+double oneDiskLength( const VECTOR2D& aS, const VECTOR2D& aT, const VECTOR2D& aC, double aR,
+                      double aOffsetOverHalfSpan )
+{
+    const double ds = ( aS - aC ).EuclideanNorm(), dt = ( aT - aC ).EuclideanNorm();
+
+    return std::sqrt( ds * ds - aR * aR ) + std::sqrt( dt * dt - aR * aR )
+           + aR * ( M_PI - 2 * std::atan( aOffsetOverHalfSpan ) - std::acos( aR / ds )
+                    - std::acos( aR / dt ) );
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( PnsAnyAngleRouting, AA_ROUTING_FIXTURE )
+
+
+BOOST_AUTO_TEST_CASE( StraightWhenNothingInTheWay )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, H, anyAngle() );
+
+    BOOST_CHECK( r.fixed );
+    BOOST_REQUIRE_EQUAL( r.added.size(), 1u );
+    BOOST_REQUIRE_EQUAL( r.added[0]->Type(), PCB_TRACE_T );
+
+    const PCB_TRACK* t = static_cast<const PCB_TRACK*>( r.added[0].get() );
+    const VECTOR2I   s = posOf( wxS( "TP13" ) ), e = posOf( wxS( "TP14" ) );
+
+    BOOST_CHECK( ( t->GetStart() == s && t->GetEnd() == e ) || ( t->GetStart() == e && t->GetEnd() == s ) );
+
+    const double deg = std::atan2( -double( e.y - s.y ), double( e.x - s.x ) ) * 180.0 / M_PI;
+    BOOST_CHECK_LE( std::abs( deg - 17.0 ), 0.01 );
+}
+
+
+BOOST_AUTO_TEST_CASE( HugsRoundPadWithOneArc )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, A, anyAngle() );
+    BOOST_REQUIRE( r.fixed );
+
+    const std::vector<COMMITTED> path = pathOf( r, posOf( wxS( "TP1" ) ) );
+    BOOST_CHECK( kindsOf( path ) == std::vector<std::string>( { "SEG", "ARC", "SEG" } ) );
+    BOOST_CHECK_EQUAL( path.empty() ? VECTOR2I() : path.back().b, posOf( wxS( "TP2" ) ) );
+
+    const std::vector<const PCB_ARC*> arcs = arcsOf( r );
+    BOOST_REQUIRE_EQUAL( arcs.size(), 1u );
+
+    const VECTOR2D c( MmPt( 105, 90.1 ) );
+    BOOST_TEST_MESSAGE( "arc radius " << arcs[0]->GetRadius() << ", off circle "
+                                      << worstOffCircle( arcs[0], c, 803000.0 ) );
+    BOOST_CHECK_LE( worstOffCircle( arcs[0], c, 803000.0 ), 5.0 );
+    BOOST_CHECK_LT( arcs[0]->GetMid().y, MmPt( 105, 90.1 ).y );
+
+    const double expected = oneDiskLength( VECTOR2D( posOf( wxS( "TP1" ) ) ),
+                                           VECTOR2D( posOf( wxS( "TP2" ) ) ), c, 803000.0, 0.1 / 5 );
+    BOOST_TEST_MESSAGE( "length " << lengthOf( r ) << ", expected " << expected );
+    BOOST_CHECK_LE( std::abs( lengthOf( r ) - expected ), 10.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( ClearanceRuleSetsHugRadius )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, E, anyAngle() );
+    BOOST_REQUIRE( r.fixed );
+
+    const std::vector<const PCB_ARC*> arcs = arcsOf( r );
+    BOOST_REQUIRE_EQUAL( arcs.size(), 1u );
+
+    // 0.5 pad radius + 0.5 OBS2 rule clearance + 0.1 half width + 3 um guard
+    const double R = 1103000.0;
+    BOOST_TEST_MESSAGE( "arc radius " << arcs[0]->GetRadius() << ", off circle "
+                                      << worstOffCircle( arcs[0], VECTOR2D( MmPt( 135, 90.1 ) ), R ) );
+    BOOST_CHECK_LE( worstOffCircle( arcs[0], VECTOR2D( MmPt( 135, 90.1 ) ), R ), 5.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( GoesAroundOverlappingClearances )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, D, anyAngle() );
+    BOOST_CHECK( r.fixed );
+    checkCleanAfterApply( r, "D" );
+}
+
+
+BOOST_AUTO_TEST_CASE( RoutesAroundArcTrackAndKeepout )
+{
+    ROUTE_RESULT f1 = RunRouteScript( *m_board, F1, anyAngle() );
+    ROUTE_RESULT f2 = RunRouteScript( *m_board, F2, anyAngle() );
+
+    BOOST_CHECK( f1.fixed );
+    BOOST_CHECK( f2.fixed );
+
+    checkCleanAfterApply( f1, "F1" );
+    checkCleanAfterApply( f2, "F2" );
+}
+
+
+BOOST_AUTO_TEST_CASE( NoLongerThanWalkaround45 )
+{
+    for( const ROUTE_SCRIPT* s : { &B, &C } )
+    {
+        ROUTE_RESULT walk45 = RunRouteScript( *m_board, *s, ROUTE_OPTIONS() );
+        ROUTE_RESULT aa = RunRouteScript( *m_board, *s, anyAngle() );
+
+        BOOST_CHECK_MESSAGE( walk45.fixed && aa.fixed, s->name << ": both must finish" );
+        BOOST_TEST_MESSAGE( s->name << ": 45 " << lengthOf( walk45 ) << " nm, any angle "
+                                    << lengthOf( aa ) << " nm" );
+        BOOST_CHECK_MESSAGE( lengthOf( aa ) <= lengthOf( walk45 ),
+                             s->name << ": " << lengthOf( aa ) << " > " << lengthOf( walk45 ) );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( CommittedEqualsPlanned )
+{
+    for( const ROUTE_SCRIPT* s : { &A, &B } )
+    {
+        ROUTE_RESULT r = RunRouteScript( *m_board, *s, anyAngle() );
+
+        BOOST_CHECK( r.fixed );
+        BOOST_REQUIRE_EQUAL( r.planned.size(), 1u );
+        const std::vector<std::string> planned = plannedLines( r.planned[0] );
+        const std::vector<std::string> committed = committedLines( r );
+        std::ostringstream             diff;
+
+        for( const std::string& l : planned )
+            diff << "\n  planned   " << l;
+
+        for( const std::string& l : committed )
+            diff << "\n  committed " << l;
+
+        BOOST_CHECK_MESSAGE( planned == committed,
+                             s->name << ": committed differs from planned:" << diff.str() );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( StopsBeforeForeignPad )
+{
+    const ROUTE_SCRIPT intoP1 = script( "A-P1", wxS( "TP1" ), wxS( "TP2" ),
+                                        { { ROUTE_STEP::MOVE, MmPt( 105, 90.1 ) } } );
+
+    ROUTE_RESULT r = RunRouteScript( *m_board, intoP1, anyAngle() );
+
+    BOOST_REQUIRE_EQUAL( r.planned.size(), 1u );
+    BOOST_REQUIRE_GT( r.planned[0].PointCount(), 0 );
+    BOOST_CHECK_NE( r.planned[0].CLastPoint(), MmPt( 105, 90.1 ) );
+    BOOST_CHECK( !collides( r.planned[0], wxS( "TP1" ), 200000 ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ViaHopIsClean )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, G, anyAngle() );
+
+    BOOST_CHECK( r.fixed );
+    BOOST_CHECK_EQUAL( countOf( r, PCB_VIA_T ), 1 );
+    checkCleanAfterApply( r, "G" );
+}
+
+
+BOOST_AUTO_TEST_CASE( FlipPostureTakesTheOtherSide )
+{
+    const ROUTE_SCRIPT flipped = script( "A-flip", wxS( "TP1" ), wxS( "TP2" ),
+                                         { { ROUTE_STEP::MOVE, MmPt( 110, 90 ) },
+                                           { ROUTE_STEP::FLIP },
+                                           { ROUTE_STEP::FINISH } } );
+
+    ROUTE_RESULT r = RunRouteScript( *m_board, flipped, anyAngle() );
+    BOOST_REQUIRE( r.fixed );
+
+    const std::vector<const PCB_ARC*> arcs = arcsOf( r );
+    BOOST_REQUIRE_EQUAL( arcs.size(), 1u );
+    BOOST_CHECK_GT( arcs[0]->GetMid().y, MmPt( 105, 90.1 ).y );
+}
+
+
+BOOST_AUTO_TEST_CASE( ShoveIntoAnyAngleTrackStaysClean )
+{
+    ROUTE_RESULT a = RunRouteScript( *m_board, A, anyAngle() );
+    BOOST_REQUIRE( a.fixed );
+    ApplyToBoard( *m_board, a );
+
+    const ROUTE_SCRIPT shove = script( "S", wxS( "TP15" ), wxS( "TP16" ),
+                                       { { ROUTE_STEP::MOVE, MmPt( 105, 89.2 ) },
+                                         { ROUTE_STEP::MOVE, MmPt( 108, 88.3 ) },
+                                         { ROUTE_STEP::FINISH } } );
+    ROUTE_OPTIONS opts;
+    opts.mode = PNS::RM_Shove;
+    opts.corner = DIRECTION_45::CORNER_MODE::MITERED_45;
+
+    ROUTE_RESULT s = RunRouteScript( *m_board, shove, opts );
+    BOOST_TEST_MESSAGE( "shove fixed=" << s.fixed << ", " << s.added.size() << " added, "
+                                       << s.removed.size() << " removed, " << s.updated.size()
+                                       << " updated" );
+    checkCleanAfterApply( s, "shove into A" );
+}
+
+
+BOOST_AUTO_TEST_CASE( UnfixResumesFromPreviousPoint )
+{
+    const ROUTE_SCRIPT unfix = script( "A-unfix", wxS( "TP1" ), wxS( "TP2" ),
+                                       { { ROUTE_STEP::MOVE, MmPt( 103, 88 ) },
+                                         { ROUTE_STEP::FIX, MmPt( 103, 88 ) },
+                                         { ROUTE_STEP::UNFIX },
+                                         { ROUTE_STEP::MOVE, MmPt( 110, 90 ) },
+                                         { ROUTE_STEP::FINISH } } );
+
+    ROUTE_RESULT plain = RunRouteScript( *m_board, A, anyAngle() );
+    ROUTE_RESULT r = RunRouteScript( *m_board, unfix, anyAngle() );
+
+    BOOST_CHECK( r.fixed );
+    BOOST_CHECK( r.log == plain.log );
+}
+
+
+BOOST_AUTO_TEST_CASE( TooWideForTheGapNeverViolates )
+{
+    ROUTE_RESULT r = RunRouteScript( *m_board, B, anyAngle( 1000000 ) );
+    BOOST_TEST_MESSAGE( "fixed=" << r.fixed << ", " << r.added.size() << " added" );
+    checkCleanAfterApply( r, "B at 1 mm" );
 }
 
 

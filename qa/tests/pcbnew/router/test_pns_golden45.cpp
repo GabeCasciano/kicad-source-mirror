@@ -79,9 +79,10 @@ using GOLDENS = std::map<std::string, std::vector<std::string>>;
 /**
  * Every golden run: R1..R5 x {MITERED_45, ROUNDED_45, MITERED_90, ROUNDED_90} x {WALK, SHOVE,
  * MARK} x frame {0, 21} degrees, keyed "<route>/<CORNER>/<MODE>/<frame>".  Each run's lines
- * start with "fixed=<0|1>", then its sorted commit lines.
+ * start with "fixed=<0|1>", then its sorted commit lines.  aAnyAngle sets the any-angle flag on
+ * every run (it only acts in WALK).
  */
-GOLDENS RunGoldenMatrix()
+GOLDENS RunGoldenMatrix( bool aAnyAngle = false )
 {
     SETTINGS_MANAGER                         settingsManager;
     std::map<wxString, std::unique_ptr<BOARD>> boards;
@@ -121,6 +122,7 @@ GOLDENS RunGoldenMatrix()
                     opts.mode = mode;
                     opts.corner = corner;
                     opts.frameDeg = frameDeg;
+                    opts.anyAngle = aAnyAngle;
 
                     ROUTE_RESULT r = RunRouteScript( *board, *route, opts );
 
@@ -306,6 +308,27 @@ BOOST_AUTO_TEST_CASE( MatchesGoldens )
 
     for( const auto& [id, lines] : got )
         BOOST_CHECK_MESSAGE( lines == want[id], id << " differs:\n" << DiffLines( want[id], lines ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AnyAngleFlagIsInertOutsideWalkaround )
+{
+    GOLDENS got = RunGoldenMatrix( true );
+    GOLDENS want = ReadGoldens( GoldenPath() );
+    int     compared = 0;
+
+    BOOST_REQUIRE_EQUAL( want.size(), 120u );
+
+    for( const auto& [id, lines] : got )
+    {
+        if( id.find( "/SHOVE/" ) == std::string::npos && id.find( "/MARK/" ) == std::string::npos )
+            continue;
+
+        compared++;
+        BOOST_CHECK_MESSAGE( lines == want[id], id << " differs:\n" << DiffLines( want[id], lines ) );
+    }
+
+    BOOST_CHECK_EQUAL( compared, 80 );
 }
 
 

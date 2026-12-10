@@ -24,6 +24,8 @@
 #include <map>
 
 #include <advanced_config.h>
+#include <geometry/convex_hull.h>
+#include <math/util.h>
 
 #include "pns_any_angle_geom.h"
 #include "pns_any_angle_pins.h"
@@ -94,6 +96,79 @@ const ITEM* firstObstacle( NODE* aWorld, const LINE& aLine, const PIECE& aPiece 
     }
 
     return best;
+}
+
+/**
+ * The vertices of aGroup a string from aA to aB must wrap, in order, to pass it on aDir's side
+ * (+1: the group on the string's left).  The string's centre line keeps aGroup.r from the
+ * core, so this is the core's convex chain seen from the chord moved aGroup.r towards the
+ * group: the boundary of conv( { aA', aB' } + core ) from aA' to aB' with the core on the left
+ * (+1) or right (-1).  A chord end inside that hull falls back to every vertex on the wrapping
+ * side of the chord or within reach of it, in projection order.
+ */
+std::vector<VECTOR2D> wrapChain( const GROUP& aGroup, const VECTOR2D& aA, const VECTOR2D& aB,
+                                 int aDir )
+{
+    std::vector<VECTOR2D> chain;
+    const double          len = ( aB - aA ).EuclideanNorm();
+
+    if( len <= 0.0 || aGroup.hull.empty() )
+        return chain;
+
+    const VECTOR2D along = ( aB - aA ) / len;
+    const VECTOR2D left( -along.y, along.x );
+    const VECTOR2D shift = left * ( aDir * aGroup.r );
+
+    auto toI = []( const VECTOR2D& aP ) { return VECTOR2I( KiROUND( aP.x ), KiROUND( aP.y ) ); };
+
+    const VECTOR2I        a2 = toI( aA + shift );
+    const VECTOR2I        b2 = toI( aB + shift );
+    std::vector<VECTOR2I> pts = { a2, b2 };
+
+    for( const VECTOR2D& v : aGroup.hull )
+        pts.push_back( toI( v ) );
+
+    std::vector<VECTOR2I> hull;
+    BuildConvexHull( hull, pts );
+
+    const auto ia = std::find( hull.begin(), hull.end(), a2 );
+    const auto ib = std::find( hull.begin(), hull.end(), b2 );
+
+    if( ia != hull.end() && ib != hull.end() && a2 != b2 )
+    {
+        // BuildConvexHull is counter-clockwise (positive cross): +1 walks forward
+        const int n = (int) hull.size();
+        int       i = (int) ( ia - hull.begin() );
+        const int end = (int) ( ib - hull.begin() );
+
+        for( int guard = 0; guard < n; guard++ )
+        {
+            i = ( i + ( aDir > 0 ? 1 : n - 1 ) ) % n;
+
+            if( i == end )
+                break;
+
+            chain.emplace_back( hull[i] );
+        }
+
+        return chain;
+    }
+
+    std::vector<std::pair<double, VECTOR2D>> near;
+
+    for( const VECTOR2D& v : aGroup.hull )
+    {
+        if( aDir * cross( along, v - aA ) < aGroup.r )
+            near.emplace_back( ( v - aA ).Dot( along ), v );
+    }
+
+    std::stable_sort( near.begin(), near.end(),
+                      []( const auto& aX, const auto& aY ) { return aX.first < aY.first; } );
+
+    for( const auto& [proj, v] : near )
+        chain.push_back( v );
+
+    return chain;
 }
 
 } // namespace
@@ -236,7 +311,7 @@ ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::routeSide( const LINE& aIniti
             known = itemGroups.emplace( hit, std::make_pair( first, groups.size() ) ).first;
         }
 
-        // the hit obstacle's pins on this side of the hit piece's chord (or within reach of it)
+        // the hit obstacle's pins the string must wrap on this side of the hit piece
         const PIECE&   piece = pieces[hitPiece];
         const VECTOR2D a( piece.isArc ? piece.arc.GetP0() : piece.seg.A );
         const VECTOR2D b( piece.isArc ? piece.arc.GetP1() : piece.seg.B );
@@ -246,29 +321,35 @@ ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::routeSide( const LINE& aIniti
 
         std::vector<std::pair<double, PIN>> candidates;
 
+        auto addCandidate = [&]( size_t aGroup, const VECTOR2D& aV, double aOrder )
+        {
+            auto samePlace = [&]( const PIN& p ) { return p.c == aV && p.r == groups[aGroup].r; };
+
+            if( std::any_of( pins.begin(), pins.end(), samePlace ) )
+                return;
+
+            for( const auto& [order, pin] : candidates )
+            {
+                if( samePlace( pin ) )
+                    return;
+            }
+
+            PIN p;
+            p.c = aV;
+            p.r = groups[aGroup].r;
+            p.dir = dir;
+            p.group = (int) aGroup;
+            candidates.emplace_back( aOrder, p );
+        };
+
         for( size_t g = known->second.first; g < known->second.second; g++ )
         {
-            for( const VECTOR2D& v : groups[g].hull )
-            {
-                if( dir * cross( along, v - a ) >= groups[g].r )
-                    continue;
+            const std::vector<VECTOR2D> chain = wrapChain( groups[g], a, b, dir );
+            const double first = chain.empty() ? 0.0 : ( chain.front() - a ).Dot( along );
 
-                const bool present = std::any_of( pins.begin(), pins.end(),
-                                                  [&]( const PIN& p )
-                                                  {
-                                                      return p.group == (int) g && p.c == v;
-                                                  } );
-
-                if( present )
-                    continue;
-
-                PIN p;
-                p.c = v;
-                p.r = groups[g].r;
-                p.dir = dir;
-                p.group = (int) g;
-                candidates.emplace_back( ( v - a ).Dot( along ), p );
-            }
+            // within a group, chain order; groups by where their chains start
+            for( size_t k = 0; k < chain.size(); k++ )
+                addCandidate( g, chain[k], first + k * 1e-6 );
         }
 
         // nothing new to wrap: the string cannot get round (or the numbers failed)

@@ -28,6 +28,7 @@
 #include <geometry/shape.h>
 #include <geometry/shape_line_chain.h>
 
+#include "pns_any_angle_walkaround.h"
 #include "pns_line.h"
 #include "pns_mouse_trail_tracer.h"
 #include "pns_node.h"
@@ -367,6 +368,10 @@ private:
     ///< Route step mark obstacles mode.
     bool rhMarkObstacles( const VECTOR2I& aP, LINE& aNewHead, LINE& aNewTail );
 
+    ///< kicad-custom: route step for the "Any angle" corner style (taut string, walkaround).
+    void routeStepAnyAngle( const VECTOR2I& aP );
+    bool rhAnyAngle( const VECTOR2I& aP, LINE& aNewHead );
+
     const VIA makeVia( const VECTOR2I& aP );
 
     bool buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MODE aMode, bool aForceNoVia = false );
@@ -386,6 +391,10 @@ private:
     VECTOR2I       m_fixStart;       ///< start point of the last 'fix'
 
     std::optional<VECTOR2I>       m_last_p_end;
+
+    ///< kicad-custom any angle: the side '/' asked for (none: the shorter), and the last used.
+    std::optional<ANY_ANGLE_WALKAROUND::SIDE> m_anyAngleSide;
+    ANY_ANGLE_WALKAROUND::SIDE                m_lastAnyAngleSide = ANY_ANGLE_WALKAROUND::SIDE::POS;
 
     std::unique_ptr<SHOVE> m_shove; ///< The shove engine
 

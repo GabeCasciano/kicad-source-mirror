@@ -252,4 +252,20 @@ BOOST_AUTO_TEST_CASE( IterationLimitRespected )
 }
 
 
+BOOST_AUTO_TEST_CASE( RoutesThroughRoundRectPadRow )
+{
+    // area B: roundrect pads are SHAPE_SIMPLE polygons in the router
+    PNS::ANY_ANGLE_WALKAROUND walker( world(), &m_router );
+    PNS::LINE                 line = makeLine( wxS( "TP3" ), posOf( wxS( "TP4" ) ) );
+
+    PNS::ANY_ANGLE_WALKAROUND::RESULT res = walker.Route( line );
+
+    BOOST_TEST_MESSAGE( "B: " << res.line.PointCount() << " points, "
+                              << res.line.CLine().Length() << " nm" );
+    BOOST_CHECK( res.status == PNS::ANY_ANGLE_WALKAROUND::STATUS::DONE );
+    BOOST_CHECK( !collides( world(), res.line ) );
+    BOOST_CHECK_EQUAL( res.line.CLine().CLastPoint(), posOf( wxS( "TP4" ) ) );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

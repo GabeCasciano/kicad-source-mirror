@@ -278,6 +278,7 @@ ROUTE_RESULT RunRouteScript( BOARD& aBoard, const ROUTE_SCRIPT& aScript, const R
 
     settings.SetMode( aOpts.mode );
     settings.SetCornerMode( aOpts.corner );
+    settings.SetAnyAngle( aOpts.anyAngle );
     settings.SetSmartPads( true );
 
     const VECTOR2I pivot( pcbIUScale.mmToIU( 3.3 ), pcbIUScale.mmToIU( 7.7 ) );

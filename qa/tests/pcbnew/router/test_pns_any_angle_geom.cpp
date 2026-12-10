@@ -32,6 +32,7 @@
 
 #include <cmath>
 
+#include <geometry/eda_angle.h>
 #include <geometry/shape_arc.h>
 #include <geometry/shape_line_chain.h>
 
@@ -370,6 +371,48 @@ BOOST_AUTO_TEST_CASE( ReleaseNeverReopensAKnownCollision )
 
     for( const TANGENT& leg : legs )
         BOOST_CHECK_GE( Clearance( leg.a, leg.b, groups[1] ), 0.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( FarSidePinsOfAPolygonAreReleased )
+{
+    // A string under a polygon, given all its vertices on the near half in projection order,
+    // as the solver does: the shortcut between two adjacent hull vertices runs exactly along
+    // the grown hull's edge, so it must count as clear despite rounding, and the far-side
+    // vertex must go.
+    const EDA_ANGLE       rot( 21.0, DEGREES_T );
+    std::vector<VECTOR2D> square = { mm( 0, 0 ), mm( 1, 0 ), mm( 1, 1 ), mm( 0, 1 ) };
+
+    for( VECTOR2D& v : square )
+        v = VECTOR2D( v.x * rot.Cos() - v.y * rot.Sin(), v.x * rot.Sin() + v.y * rot.Cos() );
+
+    GROUP g;
+    g.hull = square;
+    g.r = 0.3 * MM;
+
+    auto pin = [&]( size_t aVertex )
+    {
+        PIN p;
+        p.c = square[aVertex];
+        p.r = g.r;
+        p.dir = +1;
+        p.group = 0;
+        return p;
+    };
+
+    // under the rotated square: from below-left of v0 to below-right of v1
+    const VECTOR2D below( 0.2 * rot.Sin() * MM, -0.2 * rot.Cos() * MM );
+    PIN            s, t;
+    s.c = square[0] + ( square[0] - square[1] ) * 2.0 + below;
+    t.c = square[1] + ( square[1] - square[0] ) * 2.0 + below;
+
+    std::vector<PIN> pins = { s, pin( 0 ), pin( 3 ), pin( 1 ), t };
+    TAUT             taut = Tighten( pins, { g } );
+
+    BOOST_CHECK( !taut.loop );
+    BOOST_REQUIRE_EQUAL( taut.pins.size(), 4u );
+    BOOST_CHECK( taut.pins[1].c == square[0] );
+    BOOST_CHECK( taut.pins[2].c == square[1] );
 }
 
 

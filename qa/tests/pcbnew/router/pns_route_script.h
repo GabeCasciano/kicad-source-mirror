@@ -75,6 +75,7 @@ struct ROUTE_OPTIONS
     DIRECTION_45::CORNER_MODE corner = DIRECTION_45::CORNER_MODE::MITERED_45;
     double                    frameDeg = 0.0; // pivot (3.3 mm, 7.7 mm), as test_pns_rotated_routing.cpp
     int                       trackWidth = 200000;
+    bool                      anyAngle = false; // ROUTING_SETTINGS::SetAnyAngle
 };
 
 
