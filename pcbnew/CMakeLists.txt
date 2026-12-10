@@ -553,7 +553,11 @@ set( PCBNEW_SI_SRCS
 # kicad-custom PDN DC IR drop (mesher, solver, board model, panel)
 set( PCBNEW_PDN_SRCS
     pdn/pdn_mesher.cpp
+    pdn/pdn_solver.cpp
     )
+
+# Eigen's MPL-2.0 parts only
+set_source_files_properties( pdn/pdn_solver.cpp PROPERTIES COMPILE_DEFINITIONS EIGEN_MPL2_ONLY )
 
 set( PCBNEW_SRCS
     ${PCBNEW_MICROWAVE_SRCS}

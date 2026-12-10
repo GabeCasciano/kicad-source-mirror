@@ -28,6 +28,7 @@
 #include <geometry/shape_poly_set.h>
 #include <math/vector2d.h>
 
+#include <pdn/pdn_mesher.h>
 #include <pdn/pdn_problem.h>
 
 
@@ -49,6 +50,28 @@ SHAPE_POLY_SET Ring( const VECTOR2D& aCentreMm, double aInnerMm, double aOuterMm
 
 /// F.Cu strip 52 x 10 mm, t = 35 um; anchor 0 = [0,1] x [0,10], anchor 1 = [51,52] x [0,10].
 PDN_LAYER_GEOMETRY StripLayer();
+
+/// StripLayer with a 3.3 V source on anchor 0 and a 1 A sink on anchor 1 (R = 2.4571 mohm).
+PDN_PROBLEM StripProblem();
+
+/// Copper disc r = 11 mm (720-gon) at the origin; source disc r = 1 mm (anchor 0, 3.3 V); sink
+/// ring 10..11 mm (anchor 1, 1 A).  R = rho ln(10) / (2 pi t) = 0.180093 mohm.
+PDN_PROBLEM AnnulusProblem();
+
+/// L of width 5 mm: corner square [0,5]^2, arms 20 mm beyond it along +x and +y, and 1 mm
+/// full-width end anchors (0: 3.3 V source, 1: 1 A sink).  R / R_sq = 8 + 0.559.
+PDN_PROBLEM LBendProblem();
+
+/// F.Cu strip (source anchor 0 at [0,1], anchor 1 at [51,52]); a barrel of 1.33879 mohm to
+/// B.Cu anchor 2 at [51,52]; B.Cu strip back to the 1 A sink, anchor 3 at [0,1].
+PDN_PROBLEM TwoLayerBarrelProblem();
+
+/// One mesh per layer of the problem.
+std::vector<PDN_MESH> MeshProblem( const PDN_PROBLEM& aProblem, double aMaxEdgeMm = 0.5,
+                                   double aMinAngleDeg = 20.0 );
+
+/// One-terminal port on one anchor.
+PDN_TERMINAL Terminal( int aAnchor, const wxString& aPad = wxS( "1" ) );
 
 } // namespace PDN_TEST
 

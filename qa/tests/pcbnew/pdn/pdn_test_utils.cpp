@@ -88,4 +88,112 @@ PDN_LAYER_GEOMETRY StripLayer()
     return layer;
 }
 
+
+PDN_TERMINAL Terminal( int aAnchor, const wxString& aPad )
+{
+    PDN_TERMINAL terminal;
+    terminal.m_Anchors.push_back( aAnchor );
+    terminal.m_Pad = aPad;
+    return terminal;
+}
+
+
+static PDN_PROBLEM oneSourceOneSink( PDN_LAYER_GEOMETRY aLayer )
+{
+    PDN_PROBLEM problem;
+    problem.m_Net = wxS( "+3V3" );
+    problem.m_ResistivityOhmM = RHO;
+    problem.m_Layers.push_back( std::move( aLayer ) );
+
+    PDN_SOURCE source;
+    source.m_Label = wxS( "U1" );
+    source.m_Volts = 3.3;
+    source.m_Terminals.push_back( Terminal( 0 ) );
+    problem.m_Sources.push_back( source );
+
+    PDN_SINK sink;
+    sink.m_Label = wxS( "U2" );
+    sink.m_Amps = 1.0;
+    sink.m_Terminals.push_back( Terminal( 1 ) );
+    problem.m_Sinks.push_back( sink );
+
+    return problem;
+}
+
+
+PDN_PROBLEM StripProblem()
+{
+    return oneSourceOneSink( StripLayer() );
+}
+
+
+PDN_PROBLEM AnnulusProblem()
+{
+    PDN_LAYER_GEOMETRY layer;
+    layer.m_Layer = F_Cu;
+    layer.m_ThicknessMm = T35;
+    layer.m_Copper = Disc( VECTOR2D( 0, 0 ), 11.0 );
+    layer.m_Anchors.push_back( { 0, Disc( VECTOR2D( 0, 0 ), 1.0 ) } );
+    layer.m_Anchors.push_back( { 1, Ring( VECTOR2D( 0, 0 ), 10.0, 11.0 ) } );
+    return oneSourceOneSink( std::move( layer ) );
+}
+
+
+PDN_PROBLEM LBendProblem()
+{
+    PDN_LAYER_GEOMETRY layer;
+    layer.m_Layer = F_Cu;
+    layer.m_ThicknessMm = T35;
+    layer.m_Copper = Rect( 0, 0, 26, 5 );
+    layer.m_Copper.BooleanAdd( Rect( 0, 0, 5, 26 ) );
+    layer.m_Anchors.push_back( { 0, Rect( 25, 0, 26, 5 ) } );
+    layer.m_Anchors.push_back( { 1, Rect( 0, 25, 5, 26 ) } );
+    return oneSourceOneSink( std::move( layer ) );
+}
+
+
+PDN_PROBLEM TwoLayerBarrelProblem()
+{
+    PDN_LAYER_GEOMETRY front;
+    front.m_Layer = F_Cu;
+    front.m_ThicknessMm = T35;
+    front.m_Copper = Rect( 0, 0, 52, 10 );
+    front.m_Anchors.push_back( { 0, Rect( 0, 0, 1, 10 ) } );
+    front.m_Anchors.push_back( { 1, Rect( 51, 0, 52, 10 ) } );
+
+    PDN_LAYER_GEOMETRY back;
+    back.m_Layer = B_Cu;
+    back.m_ThicknessMm = T35;
+    back.m_Copper = Rect( 0, 0, 52, 10 );
+    back.m_Anchors.push_back( { 2, Rect( 51, 0, 52, 10 ) } );
+    back.m_Anchors.push_back( { 3, Rect( 0, 0, 1, 10 ) } );
+
+    PDN_PROBLEM problem = oneSourceOneSink( std::move( front ) );
+    problem.m_Layers.push_back( std::move( back ) );
+    problem.m_Sinks[0].m_Terminals = { Terminal( 3 ) };
+
+    PDN_BARREL barrel;
+    barrel.m_AnchorA = 1;
+    barrel.m_AnchorB = 2;
+    barrel.m_ConductanceS = 1.0 / 1.33879e-3;
+    problem.m_Barrels.push_back( barrel );
+
+    return problem;
+}
+
+
+std::vector<PDN_MESH> MeshProblem( const PDN_PROBLEM& aProblem, double aMaxEdgeMm, double aMinAngleDeg )
+{
+    PDN_MESH_OPTIONS opts;
+    opts.m_MaxEdgeMm = aMaxEdgeMm;
+    opts.m_MinAngleDeg = aMinAngleDeg;
+
+    std::vector<PDN_MESH> meshes;
+
+    for( const PDN_LAYER_GEOMETRY& layer : aProblem.m_Layers )
+        meshes.push_back( PdnMeshLayer( layer, opts ) );
+
+    return meshes;
+}
+
 } // namespace PDN_TEST
