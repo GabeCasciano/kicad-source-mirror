@@ -265,6 +265,7 @@ private:
     bool m_showUnconnectedNets = false;
     bool m_groupByNetclass = false;
     bool m_groupByNetChain = false;
+    bool m_showNetChains = false;     ///< kicad-custom xSignals: on (chain columns, grouping, CSV)
     bool m_groupByConstraint = false;
     bool m_showTimeDomainDetails = false;
 

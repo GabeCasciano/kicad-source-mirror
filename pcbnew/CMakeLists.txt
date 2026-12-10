@@ -420,6 +420,7 @@ set( PCBNEW_CLASS_SRCS
     net_chain_bridging.cpp
     xsignals/net_chain_path.cpp
     xsignals/net_chain_totals.cpp
+    xsignals/xsignals_inspector_columns.cpp
     xsignals/xsignals_panel_model.cpp
     menubar_footprint_editor.cpp
     menubar_pcb_editor.cpp

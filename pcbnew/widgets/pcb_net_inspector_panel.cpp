@@ -32,6 +32,7 @@
 #include <net_chain_bridging.h>
 #include <xsignals/net_chain_totals.h>
 #include <xsignals/net_chains.h>
+#include <xsignals/xsignals_inspector_columns.h>
 #include <pad.h>
 #include <pcb_edit_frame.h>
 #include <pcb_painter.h>
@@ -241,8 +242,10 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
         cfg = new PANEL_NET_INSPECTOR_SETTINGS();
     }
 
-    // Reset the column display settings if column count doesn't match
-    const int totalNumColumns = (int) add_col.size() + m_board->GetCopperLayerCount();
+    // Reset the column display settings if column count doesn't match.  kicad-custom xSignals:
+    // with xSignals off the layout is stock KiCad 10's, in its column numbers (no chain columns).
+    const int totalNumColumns = XSIGNALS_INSPECTOR::SavedStaticColumns( m_showNetChains )
+                                + m_board->GetCopperLayerCount();
 
     if( (int) cfg->col_order.size() != totalNumColumns
         || (int) cfg->col_hidden.size() != totalNumColumns )
@@ -284,7 +287,7 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
     // Add display columns in settings order
     for( const int i : cfg->col_order )
     {
-        const int addModelColumn = i;
+        const int addModelColumn = XSIGNALS_INSPECTOR::ModelFromSaved( i, m_showNetChains );
 
         if( addModelColumn >= (int) add_col.size() )
         {
@@ -294,7 +297,7 @@ void PCB_NET_INSPECTOR_PANEL::buildColumns()
         }
         else
         {
-            add_col.at( i )();
+            add_col.at( addModelColumn )();
         }
     }
 
@@ -373,7 +376,10 @@ void PCB_NET_INSPECTOR_PANEL::adjustListColumnSizes( PANEL_NET_INSPECTOR_SETTING
 {
     wxWindowUpdateLocker locker( m_netsList );
 
-    if( cfg->col_widths.size() != m_columns.size() )
+    // kicad-custom xSignals: with xSignals off fewer columns are shown than the model has.
+    const size_t numColumns = m_netsList->GetColumnCount();
+
+    if( cfg->col_widths.size() != numColumns )
     {
         int minValueWidth = GetTextExtent( wxT( "00000,000 mm" ) ).x;
         int minNumberWidth = GetTextExtent( wxT( "000" ) ).x;
@@ -399,11 +405,11 @@ void PCB_NET_INSPECTOR_PANEL::adjustListColumnSizes( PANEL_NET_INSPECTOR_SETTING
                     }
                 };
 
-        wxASSERT( m_columns.size() == cfg->col_order.size() );
+        wxASSERT( numColumns == cfg->col_order.size() );
 
-        for( size_t i = 0; i < m_columns.size(); ++i )
+        for( size_t i = 0; i < numColumns; ++i )
         {
-            const int modelColumn = cfg->col_order[i];
+            const int modelColumn = static_cast<int>( m_netsList->GetColumn( i )->GetModelColumn() );
             int       titleSize = GetTextExtent( m_columns[modelColumn].display_name ).x;
             titleSize = modelColumn == COLUMN_NAME ? titleSize + extra_width : titleSize + margins;
             const int valSize = getTargetWidth( modelColumn );
@@ -412,10 +418,10 @@ void PCB_NET_INSPECTOR_PANEL::adjustListColumnSizes( PANEL_NET_INSPECTOR_SETTING
     }
     else
     {
-        wxASSERT( m_columns.size() == cfg->col_hidden.size() );
-        wxASSERT( m_columns.size() == cfg->col_widths.size() );
+        wxASSERT( numColumns == cfg->col_hidden.size() );
+        wxASSERT( numColumns == cfg->col_widths.size() );
 
-        for( size_t ii = 0; ii < m_columns.size(); ++ii )
+        for( size_t ii = 0; ii < numColumns; ++ii )
         {
             const int modelCol = static_cast<int>( m_netsList->GetColumn( ii )->GetModelColumn() );
             const int minWidth = getMinColumnWidth( modelCol );
@@ -493,13 +499,35 @@ void PCB_NET_INSPECTOR_PANEL::buildNetsList( const bool rebuildColumns )
     PROJECT_LOCAL_SETTINGS& localSettings = Pgm().GetSettingsManager().Prj().GetLocalSettings();
     PANEL_NET_INSPECTOR_SETTINGS* cfg = &localSettings.m_NetInspectorPanel;
 
+    // kicad-custom xSignals: with xSignals off the inspector is stock KiCad 10's (no chain
+    // columns, chain grouping or chain CSV columns; the layout saved in stock's column numbers).
+    // A mode change rebuilds the columns; the saved layout is converted, not reset.
+    bool       rebuild = rebuildColumns;
+    const bool xsignalsOn = XSignalsOn( *m_board );
+
+    if( xsignalsOn != m_showNetChains )
+    {
+        SaveSettings();   // the layout as shown, in the old mode's form
+        rebuild = true;
+    }
+
+    if( rebuild )
+    {
+        const bool convert = m_boardLoading || xsignalsOn != m_showNetChains;
+
+        m_showNetChains = xsignalsOn;
+
+        if( m_boardLoaded && convert )
+            XSIGNALS_INSPECTOR::ConvertLayout( *cfg, m_showNetChains, m_board->GetCopperLayerCount() );
+    }
+
     // Refresh all filtering / grouping settings
     m_filterByNetName = cfg->filter_by_net_name;
     m_filterByNetclass = cfg->filter_by_netclass;
     m_showZeroPadNets = cfg->show_zero_pad_nets;
     m_showTimeDomainDetails = cfg->show_time_domain_details;
     m_groupByNetclass = cfg->group_by_netclass;
-    m_groupByNetChain = cfg->group_by_net_chain;
+    m_groupByNetChain = m_showNetChains && cfg->group_by_net_chain;
     m_groupByConstraint = cfg->group_by_constraint;
 
     // Attempt to keep any expanded groups open
@@ -528,7 +556,7 @@ void PCB_NET_INSPECTOR_PANEL::buildNetsList( const bool rebuildColumns )
         prev_selected_netcodes.push_back( item->GetNetCode() );
     }
 
-    int  sorting_column_id = cfg->sorting_column;
+    int  sorting_column_id = XSIGNALS_INSPECTOR::ModelFromSaved( cfg->sorting_column, m_showNetChains );
     bool sort_order_asc = cfg->sort_order_asc;
 
     if( wxDataViewColumn* sorting_column = m_netsList->GetSortingColumn() )
@@ -543,7 +571,7 @@ void PCB_NET_INSPECTOR_PANEL::buildNetsList( const bool rebuildColumns )
         sorting_column->UnsetAsSortKey();
     }
 
-    if( rebuildColumns )
+    if( rebuild )
     {
         m_netsList->ClearColumns();
         buildColumns();
@@ -1379,11 +1407,15 @@ void PCB_NET_INSPECTOR_PANEL::OnConfigButton( wxCommandEvent& event )
     menu.Append( groupNetclass );
     groupNetclass->Check( m_groupByNetclass );
 
-    wxMenuItem* groupSignal = new wxMenuItem( &menu, ID_GROUP_BY_NET_CHAIN,
-                                              _( "Group by Net Chain" ),
-                                              wxEmptyString, wxITEM_CHECK );
-    menu.Append( groupSignal );
-    groupSignal->Check( m_groupByNetChain );
+    // kicad-custom xSignals: only while the project has xSignals on.
+    if( m_showNetChains )
+    {
+        wxMenuItem* groupSignal = new wxMenuItem( &menu, ID_GROUP_BY_NET_CHAIN,
+                                                  _( "Group by Net Chain" ),
+                                                  wxEmptyString, wxITEM_CHECK );
+        menu.Append( groupSignal );
+        groupSignal->Check( m_groupByNetChain );
+    }
 
     menu.AppendSeparator();
 
@@ -1448,6 +1480,10 @@ void PCB_NET_INSPECTOR_PANEL::generateShowHideColumnMenu( wxMenu* target )
 {
     for( int i = 1; i <= COLUMN_LAST_STATIC_COL; ++i )
     {
+        // kicad-custom xSignals: no chain columns with xSignals off.
+        if( !m_showNetChains && isNetChainColumn( i ) )
+            continue;
+
         wxMenuItem* opt = new wxMenuItem( target, ID_HIDE_COLUMN + i, m_columns[i].display_name,
                                           wxEmptyString, wxITEM_CHECK );
         wxDataViewColumn* col = getDisplayedColumnForModelField( i );
@@ -1627,6 +1663,10 @@ void PCB_NET_INSPECTOR_PANEL::generateReport()
     // Print Header:
     for( auto&& col : m_columns )
     {
+        // kicad-custom xSignals: no chain columns with xSignals off.
+        if( !m_showNetChains && isNetChainColumn( static_cast<int>( col.num ) ) )
+            continue;
+
         txt += '"';
 
         if( col.has_units )
@@ -1659,6 +1699,9 @@ void PCB_NET_INSPECTOR_PANEL::generateReport()
 
         for( auto&& col : m_columns )
         {
+            if( !m_showNetChains && isNetChainColumn( static_cast<int>( col.num ) ) )
+                continue;
+
             if( static_cast<int>( col.csv_flags ) & static_cast<int>( CSV_COLUMN_DESC::CSV_QUOTE ) )
                 txt += '"' + m_dataModel->valueAt( col.num, row ).GetString() + wxT( "\";" );
             else
@@ -1973,7 +2016,7 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
     // Events fire while we set up the panel which overwrite the settings we haven't yet loaded.
     bool displayed = false;
 
-    for( unsigned int ii = 0; ii < m_dataModel->columnCount() && !displayed; ++ii )
+    for( unsigned int ii = 0; ii < m_netsList->GetColumnCount() && !displayed; ++ii )
     {
         if( m_netsList->GetColumn( ii )->GetWidth() > 0 )
             displayed = true;
@@ -1990,7 +2033,11 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
     cfg.filter_by_net_name = m_filterByNetName;
     cfg.filter_by_netclass = m_filterByNetclass;
     cfg.group_by_netclass = m_groupByNetclass;
-    cfg.group_by_net_chain = m_groupByNetChain;
+
+    // kicad-custom xSignals: with xSignals off the (hidden) choice is kept as it was.
+    if( m_showNetChains )
+        cfg.group_by_net_chain = m_groupByNetChain;
+
     cfg.group_by_constraint = m_groupByConstraint;
     cfg.show_zero_pad_nets = m_showZeroPadNets;
     cfg.show_unconnected_nets = m_showUnconnectedNets;
@@ -1998,27 +2045,33 @@ void PCB_NET_INSPECTOR_PANEL::SaveSettings()
 
     // Grid sorting
     wxDataViewColumn* sortingCol = m_netsList->GetSortingColumn();
-    cfg.sorting_column = sortingCol ? static_cast<int>( sortingCol->GetModelColumn() ) : -1;
+    cfg.sorting_column = sortingCol ? XSIGNALS_INSPECTOR::SavedFromModel(
+                                              static_cast<int>( sortingCol->GetModelColumn() ), m_showNetChains )
+                                    : -1;
     cfg.sort_order_asc = sortingCol ? sortingCol->IsSortOrderAscending() : true;
 
     // Column arrangement / sizes
-    // kicad-custom xSignals: on a board without chains the chain columns are hidden by
+    // kicad-custom xSignals: with xSignals off only stock's columns are shown and saved, in
+    // stock's numbers.  With it on, on a board without chains the chain columns are hidden by
     // buildColumns(), not by the user; keep their saved visibility.
-    const bool             keepChainColumns = m_board->GetNetChains().Empty();
+    const bool             keepChainColumns = m_showNetChains && m_board->GetNetChains().Empty();
     const std::vector<int> prevOrder = cfg.col_order;
     const auto             prevHidden = cfg.col_hidden;
+    const unsigned int     numColumns = m_netsList->GetColumnCount();
 
-    cfg.col_order.resize( m_dataModel->columnCount() );
-    cfg.col_widths.resize( m_dataModel->columnCount() );
-    cfg.col_hidden.resize( m_dataModel->columnCount() );
+    cfg.col_order.resize( numColumns );
+    cfg.col_widths.resize( numColumns );
+    cfg.col_hidden.resize( numColumns );
 
-    for( unsigned int ii = 0; ii < m_dataModel->columnCount(); ++ii )
+    for( unsigned int ii = 0; ii < numColumns; ++ii )
     {
-        cfg.col_order[ii] = (int) m_netsList->GetColumn( ii )->GetModelColumn();
+        const int modelColumn = (int) m_netsList->GetColumn( ii )->GetModelColumn();
+
+        cfg.col_order[ii] = XSIGNALS_INSPECTOR::SavedFromModel( modelColumn, m_showNetChains );
         cfg.col_widths[ii] = m_netsList->GetColumn( ii )->GetWidth();
         cfg.col_hidden[ii] = m_netsList->GetColumn( ii )->IsHidden();
 
-        if( keepChainColumns && isNetChainColumn( cfg.col_order[ii] ) )
+        if( keepChainColumns && isNetChainColumn( modelColumn ) )
         {
             cfg.col_hidden[ii] = false;
 

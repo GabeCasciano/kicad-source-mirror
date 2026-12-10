@@ -35,6 +35,7 @@ using namespace std::placeholders;
 #include <board_design_settings.h>
 #include <footprint.h>
 #include <pad.h>
+#include <xsignals/net_chains.h>
 #include <pcb_point.h>
 #include <pcb_table.h>
 #include <pcb_tablecell.h>
@@ -82,14 +83,36 @@ public:
         ACTION_MENU( true )
     {
         SetTitle( _( "Select" ) );
+        addItems( true );
+    }
 
+protected:
+    /// kicad-custom xSignals: the net chain entry only while the project has xSignals on, so a
+    /// project with it off shows stock KiCad 10's menu.
+    void update() override
+    {
+        BOARD* board = dynamic_cast<BOARD*>( getToolManager()->GetModel() );
+        bool   withChains = board && XSignalsOn( *board );
+
+        if( withChains != hasChainEntry() )
+        {
+            Clear();
+            addItems( withChains );
+        }
+    }
+
+private:
+    void addItems( bool aWithChains )
+    {
         Add( PCB_ACTIONS::filterSelection );
 
         AppendSeparator();
 
         Add( PCB_ACTIONS::selectConnection );
         Add( PCB_ACTIONS::selectNet );
-        Add( PCB_ACTIONS::selectNetChain );
+
+        if( aWithChains )
+            Add( PCB_ACTIONS::selectNetChain );
 
         // This could be enabled if we have better logic for picking the target net with the mouse
         // Add( PCB_ACTIONS::deselectNet );
@@ -100,7 +123,11 @@ public:
         Add( PCB_ACTIONS::grabUnconnected );
     }
 
-private:
+    bool hasChainEntry() const
+    {
+        return FindItem( PCB_ACTIONS::selectNetChain.GetUIId() ) != nullptr;
+    }
+
     ACTION_MENU* create() const override
     {
         return new SELECT_MENU();

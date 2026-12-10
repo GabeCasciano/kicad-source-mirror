@@ -26,6 +26,8 @@
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
+#include <project.h>
+#include <project/project_file.h>
 
 
 int64_t NET_CHAIN_BRIDGE::Length() const
@@ -133,4 +135,12 @@ void NET_CHAINS::ApplyTo( BOARD& aBoard ) const
             }
         }
     }
+}
+
+
+bool XSignalsOn( const BOARD& aBoard )
+{
+    PROJECT* project = aBoard.GetProject();
+
+    return project && project->GetProjectFile().m_XSignals.m_Mode != XSIGNALS_MODE::OFF;
 }

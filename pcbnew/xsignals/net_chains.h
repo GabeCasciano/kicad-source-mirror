@@ -109,4 +109,11 @@ private:
     uint64_t                 m_generation = 0;
 };
 
+
+/**
+ * kicad-custom xSignals: true when the board's project has xSignals on (Auto or Only marked).
+ * Off (every project by default) the editor is stock KiCad 10's: no chain UI, nothing written.
+ */
+bool XSignalsOn( const BOARD& aBoard );
+
 #endif // PCBNEW_XSIGNALS_NET_CHAINS_H
