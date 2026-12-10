@@ -13,6 +13,7 @@ plan, Gabriel's OK, build with tests, review, merge into `custom/10.0`, stop.
 | 5 | Reflection analysis via ngspice | `feature/si-reflection` | 2 (Z0 / delay per segment) | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-feature-5-si-reflection.md`; branched from `integration/next`; pushed, not merged; eye diagram not done) |
 | 6 | PDN DC IR drop | `feature/pdn-ir-drop` | 0 | **built, awaiting review** 2026-12-10 (plan `docs/plans/2026-12-09-feature-6-pdn-ir-drop.md`; branched from `integration/next`; pushed, not merged) |
 | 7 | Any-angle routing with obstacle hugging | `feature/any-angle-routing` | 0; architecture approved first | **built, in review** 2026-12-10 (plan `docs/plans/2026-12-09-feature-7-any-angle-routing.md`; branched from `integration/next`; pushed, not merged) |
+| 8a | Grid Angle panel | `feature/grid-angle-panel` | 0 | **built, awaiting review** 2026-12-10 (plan `docs/plans/2026-12-10-grid-angle-panel.md`; from `custom/10.0`; pushed, not merged) |
 
 ## Feature notes from the spec
 

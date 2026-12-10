@@ -434,6 +434,7 @@ set( PCBNEW_CLASS_SRCS
     pcb_edit_frame.cpp
     pcb_edit_frame_impedance.cpp
     pcb_edit_frame_pdn.cpp
+    pcb_edit_frame_grid_angle.cpp
     pcb_plotter.cpp
     pcbnew_config.cpp
     pcbnew_jobs_handler.cpp
@@ -513,6 +514,7 @@ set( PCBNEW_CLASS_SRCS
     widgets/impedance_bar_ctrl.cpp
     widgets/pcb_impedance_panel.cpp
     widgets/pdn_panel.cpp
+    widgets/grid_angle_panel.cpp
     widgets/vertex_editor_pane.cpp
 
     component_classes/component_class.cpp

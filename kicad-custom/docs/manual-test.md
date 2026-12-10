@@ -73,3 +73,18 @@ Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
 2. Move to TP2: the track arcs over P1 at clearance; '/' takes it under P1.
 3. Right-click ▸ Track Corner Mode: only Any Angle checked. Click TP2 → segment–arc–segment.
 4. Ctrl+/ → "45-degree". In Shove mode (Ctrl+<) the route stays 45°.
+
+## Feature 8a: Grid Angle panel
+Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
+1. View ▸ Panels ▸ Grid Angle → the pane docks under Properties; only "Board axes" ▶.
+2. Close and reopen the board with entries saved: the grid angle and origin are what the
+   file says, not an entry's (nothing applied on load).
+3. Select a footprint, Align to Footprint, Save Current → a row "N°" with that origin, ▶.
+   Double-click → rename "Left arm".
+4. Type 21 + Enter → Now 21°, ▶ gone; click Left arm → angle and origin back, ▶ on it.
+5. Delete Left arm → the row goes, the grid stays where it is.
+6. Ctrl+Z after step 4's click → the origin goes back and the Now line follows.
+7. Preferences ▸ units to inches → the origin column and Now line change units.
+8. Save, reopen: the entries are there; a board never given an entry saves no
+   `presets` key.
+9. Reset Angle → 0°, origin unchanged.

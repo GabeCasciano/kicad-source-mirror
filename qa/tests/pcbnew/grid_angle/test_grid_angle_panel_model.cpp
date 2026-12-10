@@ -26,6 +26,7 @@
 #include <qa_utils/wx_utils/unit_test_utils.h>
 
 #include <grid_angle/grid_angle_panel_model.h>
+#include <pcbnew_settings.h>
 
 
 namespace
@@ -139,6 +140,22 @@ BOOST_AUTO_TEST_CASE( MatchRowNormalises )
     BOOST_CHECK_EQUAL( model.MatchRow( 0.0, VECTOR2I( 0, 0 ) ), 0 );
     BOOST_CHECK_EQUAL( model.MatchRow( 21.0000001, A ), 1 );
     BOOST_CHECK_EQUAL( model.MatchRow( 21.001, A ), -1 );
+}
+
+
+BOOST_AUTO_TEST_CASE( PanelHiddenByDefault )
+{
+    PCBNEW_SETTINGS settings;
+    BOOST_CHECK( !settings.m_AuiPanels.show_grid_angle_panel );
+
+    settings.ResetToDefaults();
+    BOOST_CHECK( !settings.m_AuiPanels.show_grid_angle_panel );
+    BOOST_CHECK_EQUAL( settings.m_AuiPanels.grid_angle_panel_height, -1 );
+
+    // A real setting, stored under aui.show_grid_angle_panel
+    settings.m_AuiPanels.show_grid_angle_panel = true;
+    settings.Store();
+    BOOST_CHECK( settings.Get<bool>( "aui.show_grid_angle_panel" ).value_or( false ) );
 }
 
 

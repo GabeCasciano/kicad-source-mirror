@@ -67,6 +67,7 @@ class PCB_DESIGN_BLOCK_PANE;
 class WX_INFOBAR;
 class PCB_IMPEDANCE_PANEL;
 class PDN_PANEL;
+class GRID_ANGLE_PANEL;
 
 #ifdef KICAD_IPC_API
 class KICAD_API_SERVER;
@@ -153,6 +154,7 @@ public:
     static const wxString SearchPaneName() { return wxT( "Search" ); }
     static const wxString ImpedancePanelName() { return wxT( "Impedance" ); }   ///< kicad-custom
     static const wxString PdnPanelName() { return wxT( "PdnIrDrop" ); }         ///< kicad-custom IR drop
+    static const wxString GridAnglePanelName() { return wxT( "GridAngle" ); }   ///< kicad-custom Grid Angle panel
 
     /**
      * Show the Find dialog.
@@ -364,6 +366,15 @@ public:
     void       TogglePdnPanel();
     bool       PdnPanelShown();
     PDN_PANEL* GetPdnPanel() const { return m_pdnPanel; }
+
+    // kicad-custom Grid Angle panel
+    void              ToggleGridAnglePanel();
+    bool              GridAnglePanelShown();
+    GRID_ANGLE_PANEL* GetGridAnglePanel() const { return m_gridAnglePanel; }
+
+    /// The grid angle or origin changed (or the board, project or units did): refresh the
+    /// Grid Angle panel
+    void OnGridFrameChanged() override;
 
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
@@ -940,6 +951,7 @@ private:
     std::vector<IMPEDANCE_CHANGE>          m_impedanceChanges;
     PCB_IMPEDANCE_PANEL*                   m_impedancePanel = nullptr;
     PDN_PANEL*                             m_pdnPanel = nullptr;         ///< kicad-custom IR drop
+    GRID_ANGLE_PANEL*                      m_gridAnglePanel = nullptr;   ///< kicad-custom Grid Angle panel
     IMPEDANCE_CACHE                        m_impedanceCache;
     std::atomic<bool>                      m_impedanceRefreshPending = false;
 

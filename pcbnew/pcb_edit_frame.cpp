@@ -132,6 +132,7 @@
 #include <widgets/pcb_net_inspector_panel.h>
 #include <widgets/pcb_impedance_panel.h>
 #include <widgets/pdn_panel.h>
+#include <widgets/grid_angle_panel.h>
 #include <tools/impedance_tool.h>
 #include <tools/si_tool.h>
 #include <widgets/wx_aui_utils.h>
@@ -309,6 +310,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_netInspectorPanel = new PCB_NET_INSPECTOR_PANEL( this, this );
     m_impedancePanel = new PCB_IMPEDANCE_PANEL( this, this );
     m_pdnPanel = new PDN_PANEL( this, this );
+    m_gridAnglePanel = new GRID_ANGLE_PANEL( this, this );   // kicad-custom
     m_designBlocksPane = new PCB_DESIGN_BLOCK_PANE( this, nullptr, m_designBlockHistoryList );
 
     m_auimgr.SetManagedWindow( this );
@@ -431,6 +433,17 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
                       .CloseButton( true )
                       .Show( false ) );
 
+    // kicad-custom Grid Angle panel: under Properties, in its column
+    m_auimgr.AddPane( m_gridAnglePanel, EDA_PANE().Name( GridAnglePanelName() )
+                      .Left().Layer( 5 ).Position( 1 )
+                      .Caption( _( "Grid Angle" ) )
+                      .PaneBorder( false )
+                      .MinSize( FromDIP( wxSize( 240, 160 ) ) )
+                      .BestSize( FromDIP( wxSize( 300, 260 ) ) )
+                      .FloatingSize( FromDIP( wxSize( 340, 300 ) ) )
+                      .CloseButton( true )
+                      .Show( false ) );
+
     m_auimgr.AddPane( m_searchPane, EDA_PANE().Name( SearchPaneName() )
                       .Bottom()
                       .Caption( _( "Search" ) ).PaneBorder( false )
@@ -448,6 +461,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_auimgr.GetPane( NetInspectorPanelName() ).Show( m_ShowNetInspector );
     m_auimgr.GetPane( ImpedancePanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_impedance_panel );
     m_auimgr.GetPane( PdnPanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_pdn_panel );
+    m_auimgr.GetPane( GridAnglePanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_grid_angle_panel );
     m_auimgr.GetPane( SearchPaneName() ).Show( m_ShowSearch );
     m_auimgr.GetPane( DesignBlocksPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.design_blocks_show );
 
@@ -484,6 +498,9 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
 
     if( aui_cfg.pdn_panel_width > 0 && m_pdnPanel )
         SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( PdnPanelName() ), aui_cfg.pdn_panel_width, -1 );
+
+    if( aui_cfg.grid_angle_panel_height > 0 && m_gridAnglePanel )
+        SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( GridAnglePanelName() ), -1, aui_cfg.grid_angle_panel_height );
 
     if( aui_cfg.properties_panel_width > 0 && m_propertiesPanel )
     {
@@ -1246,6 +1263,8 @@ void PCB_EDIT_FRAME::setupUIConditions()
                         CHECK( [this]( const SELECTION& ) { return ImpedancePanelShown(); } ) );
     mgr->SetConditions( PCB_ACTIONS::showPdnPanel,
                         CHECK( [this]( const SELECTION& ) { return PdnPanelShown(); } ) );
+    mgr->SetConditions( PCB_ACTIONS::showGridAnglePanel,
+                        CHECK( [this]( const SELECTION& ) { return GridAnglePanelShown(); } ) );
     mgr->SetConditions( PCB_ACTIONS::showSearch,           CHECK( searchPaneCond ) );
     mgr->SetConditions( PCB_ACTIONS::showDesignBlockPanel, CHECK( designBlockCond ) );
 
@@ -1843,6 +1862,12 @@ void PCB_EDIT_FRAME::SaveSettings( APP_SETTINGS_BASE* aCfg )
             cfg->m_AuiPanels.pdn_panel_width = m_pdnPanel->GetSize().x;
         }
 
+        if( m_gridAnglePanel )
+        {
+            cfg->m_AuiPanels.show_grid_angle_panel = m_auimgr.GetPane( GridAnglePanelName() ).IsShown();
+            cfg->m_AuiPanels.grid_angle_panel_height = m_gridAnglePanel->GetSize().y;
+        }
+
         if( m_netInspectorPanel )
         {
             wxAuiPaneInfo& netInspectorhPaneInfo = m_auimgr.GetPane( NetInspectorPanelName() );
@@ -2129,6 +2154,7 @@ void PCB_EDIT_FRAME::ShowChangedLanguage()
     m_auimgr.GetPane( m_netInspectorPanel ).Caption( _( "Net Inspector" ) );
     m_auimgr.GetPane( m_impedancePanel ).Caption( _( "Impedance" ) );
     m_auimgr.GetPane( m_pdnPanel ).Caption( _( "IR Drop" ) );
+    m_auimgr.GetPane( m_gridAnglePanel ).Caption( _( "Grid Angle" ) );
     m_auimgr.Update();
 
     UpdateTitle();

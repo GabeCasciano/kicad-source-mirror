@@ -1716,6 +1716,15 @@ TOOL_ACTION PCB_ACTIONS::showPdnPanel( TOOL_ACTION_ARGS()
         .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Icon( BITMAPS::tools ) );
 
+// kicad-custom Grid Angle panel
+TOOL_ACTION PCB_ACTIONS::showGridAnglePanel( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.showGridAnglePanel" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Grid Angle" ) )
+        .Tooltip( _( "Show or hide the grid angle panel" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::grid ) );
+
 TOOL_ACTION PCB_ACTIONS::zonesManager( TOOL_ACTION_ARGS()
         .Name( "pcbnew.Control.zonesManager" )
         .Scope( AS_GLOBAL )

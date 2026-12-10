@@ -131,6 +131,13 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS()
     m_params.emplace_back( new PARAM<int>( "aui.pdn_panel_width",
             &m_AuiPanels.pdn_panel_width, -1 ) );
 
+    // kicad-custom Grid Angle panel
+    m_params.emplace_back( new PARAM<bool>( "aui.show_grid_angle_panel",
+            &m_AuiPanels.show_grid_angle_panel, false ) );
+
+    m_params.emplace_back( new PARAM<int>( "aui.grid_angle_panel_height",
+            &m_AuiPanels.grid_angle_panel_height, -1 ) );
+
     m_params.emplace_back( new PARAM<bool>( "impedance.show_routing_meter",
             &m_Impedance.show_routing_meter, true ) );
 

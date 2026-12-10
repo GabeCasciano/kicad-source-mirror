@@ -160,6 +160,8 @@ public:
         int   impedance_panel_width;     ///< kicad-custom
         bool  show_pdn_panel;            ///< kicad-custom IR drop
         int   pdn_panel_width;           ///< kicad-custom IR drop
+        bool  show_grid_angle_panel;     ///< kicad-custom Grid Angle panel
+        int   grid_angle_panel_height;   ///< kicad-custom Grid Angle panel
         bool  design_blocks_show;
         int   design_blocks_panel_docked_width;
         int   design_blocks_panel_float_width;
