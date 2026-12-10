@@ -42,6 +42,7 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/qa/qa_utils
     ${CMAKE_SOURCE_DIR}/qa
     ${INC_AFTER}
+    ${CMAKE_SOURCE_DIR}/common      # kicad-custom SI: <si/...> (last: common/ shadows some headers)
     )
 
 set( QA_SPICE_SRCS
@@ -65,6 +66,10 @@ set( QA_SPICE_SRCS
     test_kibis.cpp
 
     test_ngspice_helpers.cpp
+
+    # kicad-custom SI reflection analysis
+    si_test_sim.cpp
+    test_si_reflection.cpp
 )
 
 if( WIN32 )
