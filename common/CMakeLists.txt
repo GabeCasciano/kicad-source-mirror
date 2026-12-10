@@ -737,6 +737,8 @@ set ( COMMON_TRANSLINE_CALCULATION_SRCS
 
     # kicad-custom SI reflection analysis (pure circuit and netlist code)
     si/si_models.cpp
+    si/si_circuit.cpp
+    si/si_netlist_writer.cpp
     )
 
 set( COMMON_IMPORT_GFX_SRCS

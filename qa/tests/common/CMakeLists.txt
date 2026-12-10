@@ -178,6 +178,7 @@ set( QA_COMMON_SRCS
 
     # kicad-custom SI reflection analysis (common/si)
     si/test_si_models.cpp
+    si/test_si_netlist_writer.cpp
 )
 
 if( KICAD_TEST_DATABASE_LIBRARIES )
