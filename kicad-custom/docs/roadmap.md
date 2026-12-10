@@ -10,7 +10,7 @@ plan, Gabriel's OK, build with tests, review, merge into `custom/10.0`, stop.
 | 2 | Stackup-driven impedance profiles | `feature/impedance-profiles` | 0 | phases 1–4 built 2026-12-09, awaiting Gabriel's review |
 | 3 | Return-path DRC check | `feature/return-path-drc` | 2 (reference layers for layer L) | **built, awaiting review** 2026-12-09 (feature-2 hookup, plan task 7, waits for feature 2) |
 | 4 | xSignals: length/delay through series parts | `feature/xsignals` | 0 | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-xsignals.md`; pushed, not merged) |
-| 5 | Reflection analysis via ngspice | `feature/si-reflection` | 2 (Z0 / delay per segment) | not started |
+| 5 | Reflection analysis via ngspice | `feature/si-reflection` | 2 (Z0 / delay per segment) | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-feature-5-si-reflection.md`; branched from `integration/next`; pushed, not merged; eye diagram not done) |
 | 6 | PDN DC IR drop | `feature/pdn-ir-drop` | 0 | not started |
 | 7 | Any-angle routing with obstacle hugging | `feature/any-angle-routing` | 0; architecture approved first | not started |
 

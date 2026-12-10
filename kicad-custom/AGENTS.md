@@ -81,6 +81,12 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   ones; all project-file tests). Verified: full qa_pcbnew (1406), qa_common
   (1148), qa_eeschema (811) and the `scripts/tests` all pass. Feature 5 branches
   from here.
+- **Feature 5, SI reflection analysis: built, awaiting review** (2026-12-09) on
+  `feature/si-reflection` (worktree `worktrees/si-reflection`, from
+  `integration/next`), pushed, not merged, not installed. Plan
+  `docs/plans/2026-12-09-feature-5-si-reflection.md`, research
+  `docs/research/2026-12-09-feature-5-si-reflection.md`; see "Feature 5: SI
+  reflection" below.
 
 ## What the rename changed (every place)
 
@@ -250,6 +256,39 @@ Manual test recipe (fresh scratch config; `build/` binaries, run from build dir)
    Net Chains ▸ Highlight Net Chain, and ▸ Select ▸ Select All Tracks in Net
    Chain. On a board without chains the Net Chains submenu and the chain
    columns don't show (Select ▸ Select All Tracks in Net Chain still does).
+
+## Feature 5: SI reflection (branch `feature/si-reflection`)
+
+Inspect ▸ Reflection Analysis… (`PCB_ACTIONS::siReflectionAnalysis`, `SI_TOOL`,
+modeless `DIALOG_SI_REFLECTION`): a routed net or diff pair, through feature 4's
+chains, becomes an ngspice transient — TXL lines (a coupled span as its even
+and odd modes: two TXLs behind ideal mode transformers, because ngspice 44's
+CPL corrupts memory across runs) with feature 2's Z0/delay per layer and
+width plus DC copper R, vias as π models, drivers as a PWL step behind Rs or
+an IBIS driver, receivers C_in / R_term / R_diff or IBIS — and the probed
+pads are plotted with delay, overshoot, ringback and settling.
+
+- pcbnew never links ngspice: it calls the eeschema kiface through KIWAY
+  (`KIFACE_SI_SPICE_RUN`, `KIFACE_SI_IBIS_SUBCKT`; `eeschema/sim/si_spice_service.*`,
+  `pcbnew/si/si_spice_client.*`). The one libngspice is shared with the
+  schematic simulator: the service saves and restores its reporter, listener
+  and current plot, and answers "busy" while that simulator runs.
+- Code: `common/si/` (models, circuit, netlist writer, waveform metrics),
+  `pcbnew/si/` (topology, coupled spans, line params, setup, circuit builder,
+  chain adapter, IBIS provider, session), `pcbnew/dialogs/dialog_si_reflection.*`,
+  `pcbnew/tools/si_tool.*`.
+- Project data: `.kicad_pro` → `kicad_custom_si` (version 1), written only once
+  the dialog has been run on a net (in memory; saved with the project). Stock
+  KiCad ignores it; a newer version's section is kept untouched.
+- Tests: qa_pcbnew `Si*` + `DiffPairGeometry`, qa_common
+  `SiModels:SiNetlistWriter:SiWaveformMetrics:ProjectFile`, qa_spice (needs
+  `KICAD_SPICE_QA=ON`, which `build.sh` passes through)
+  `SiSpiceService:SiReflection:SiIbis`. Goldens in
+  `qa/data/pcbnew/si/` (regenerate with `KICAD_SI_UPDATE_GOLDEN=1`; fixtures from
+  `make_fixtures.py`).
+- Limits: constant (DC) copper R, no dielectric or skin loss; via formulas
+  ±20 %; no crosstalk, field solver, eye diagram, broadside pairs, plane
+  effects or package parasitics; IBIS drivers add 0.5–2 s a run.
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 
