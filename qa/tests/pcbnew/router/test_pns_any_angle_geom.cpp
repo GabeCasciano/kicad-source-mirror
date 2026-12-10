@@ -32,6 +32,9 @@
 
 #include <cmath>
 
+#include <geometry/shape_arc.h>
+#include <geometry/shape_line_chain.h>
+
 using namespace PNS::ANY_ANGLE;
 
 namespace
@@ -136,6 +139,214 @@ BOOST_AUTO_TEST_CASE( GroupClearance )
 
     g.r = 4 * MM;
     BOOST_CHECK_LE( std::abs( Clearance( mm( -5, 3 ), mm( 5, 3 ), g ) + 1 * MM ), 1.0 );
+}
+
+
+
+namespace
+{
+
+/// One group with a single disk, for the pin at aPinIndex.
+std::vector<GROUP> diskGroups( std::vector<PIN>& aPins )
+{
+    std::vector<GROUP> groups;
+
+    for( PIN& p : aPins )
+    {
+        if( p.r > 0 )
+        {
+            GROUP g;
+            g.hull = { p.c };
+            g.r = p.r;
+            p.group = (int) groups.size();
+            groups.push_back( g );
+        }
+    }
+
+    return groups;
+}
+
+
+double headingDeg( const VECTOR2I& aFrom, const VECTOR2I& aTo )
+{
+    return std::atan2( double( aTo.y - aFrom.y ), double( aTo.x - aFrom.x ) ) * 180.0 / M_PI;
+}
+
+
+double headingDiff( double aA, double aB )
+{
+    double d = std::fmod( std::abs( aA - aB ), 360.0 );
+    return std::min( d, 360.0 - d );
+}
+
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE( OneDiskLength )
+{
+    std::vector<PIN> pins = { point( -10, 0 ), disk( 0, 0, 3, +1 ), point( 10, 0 ) };
+    const double     a = 10 * MM, R = 3 * MM;
+    const double     expected = 2 * std::sqrt( a * a - R * R ) + R * ( M_PI - 2 * std::acos( R / a ) );
+
+    BOOST_CHECK_LE( std::abs( Length( pins ) - expected ), 2.0 );
+    BOOST_TEST_MESSAGE( "length " << Length( pins ) << " nm, expected " << expected );
+
+    SHAPE_LINE_CHAIN chain = Realise( pins );
+    BOOST_CHECK_LE( std::abs( double( chain.Length() ) - expected ), 10.0 );
+    BOOST_REQUIRE_EQUAL( chain.ArcCount(), 1u );
+
+    // A three-point integer arc's radius moves by about chord^2 / (8 sagitta^2) nm per nm of
+    // rounding (~20 here), so the radius itself is only good to ~10 nm.  What matters is that
+    // the realised arc, as drawn from its integer centre, follows the ideal circle.
+    const SHAPE_ARC& arc = chain.CArcs()[0];
+    double           worst = 0.0;
+
+    for( int k = 0; k <= 32; k++ )
+    {
+        const EDA_ANGLE a = arc.GetStartAngle() + arc.GetCentralAngle() * ( k / 32.0 );
+        const VECTOR2D  p = VECTOR2D( arc.GetCenter() )
+                           + VECTOR2D( arc.GetRadius() * a.Cos(), arc.GetRadius() * a.Sin() );
+
+        worst = std::max( worst, std::abs( p.EuclideanNorm() - R ) );
+    }
+
+    BOOST_TEST_MESSAGE( "arc radius " << arc.GetRadius() << ", worst deviation " << worst );
+    BOOST_CHECK_LE( std::abs( arc.GetRadius() - R ), 20.0 );
+    BOOST_CHECK_LE( worst, 2.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( ReleasesPinTheStringClears )
+{
+    std::vector<PIN>   pins = { point( -10, 0 ), disk( 0, 5, 1, +1 ), point( 10, 0 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    TAUT taut = Tighten( pins, groups );
+    BOOST_CHECK_EQUAL( taut.pins.size(), 2u );
+    BOOST_CHECK( !taut.loop );
+
+    SHAPE_LINE_CHAIN chain = Realise( taut.pins );
+    BOOST_CHECK_EQUAL( chain.SegmentCount(), 1 );
+    BOOST_CHECK_EQUAL( chain.ArcCount(), 0u );
+}
+
+
+BOOST_AUTO_TEST_CASE( TouchingDiskGivesNoArc )
+{
+    std::vector<PIN>   pins = { point( -10, 0 ), disk( 0, 3, 3, +1 ), point( 10, 0 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    SHAPE_LINE_CHAIN chain = Realise( Tighten( pins, groups ).pins );
+    BOOST_CHECK_EQUAL( chain.SegmentCount(), 1 );
+    BOOST_CHECK_EQUAL( chain.ArcCount(), 0u );
+}
+
+
+BOOST_AUTO_TEST_CASE( SmallSweepBecomesCorner )
+{
+    const double       cy = 3 - 0.0005;  // 0.5 um into the string
+    std::vector<PIN>   pins = { point( -10, 0 ), disk( 0, cy, 3, +1 ), point( 10, 0 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    TAUT taut = Tighten( pins, groups );
+    BOOST_REQUIRE_EQUAL( taut.pins.size(), 3u );
+
+    SHAPE_LINE_CHAIN chain = Realise( taut.pins );
+    BOOST_CHECK_EQUAL( chain.ArcCount(), 0u );
+    BOOST_REQUIRE_EQUAL( chain.SegmentCount(), 2 );
+
+    const VECTOR2D corner( chain.CPoint( 1 ) );
+    BOOST_CHECK_GE( ( corner - mm( 0, cy ) ).EuclideanNorm(), 3 * MM );
+}
+
+
+BOOST_AUTO_TEST_CASE( LargeIntrusionGivesArc )
+{
+    std::vector<PIN>   pins = { point( -10, 0 ), disk( 0, 2, 3, +1 ), point( 10, 0 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    SHAPE_LINE_CHAIN chain = Realise( Tighten( pins, groups ).pins );
+    BOOST_CHECK_EQUAL( chain.ArcCount(), 1u );
+}
+
+
+BOOST_AUTO_TEST_CASE( JointsAreExactAndSmooth )
+{
+    std::vector<PIN>   pins = { point( -15, 0 ), disk( -5, 1, 2, +1 ), disk( 5, -1, 2, -1 ),
+                                point( 15, 0 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    TAUT taut = Tighten( pins, groups );
+    BOOST_REQUIRE_EQUAL( taut.pins.size(), 4u );
+    BOOST_CHECK( !taut.loop );
+
+    SHAPE_LINE_CHAIN chain = Realise( taut.pins );
+    BOOST_REQUIRE_EQUAL( chain.ArcCount(), 2u );
+
+    // walk the shapes: segment, arc, segment, arc, segment
+    std::vector<std::pair<VECTOR2I, VECTOR2I>> ends;   // (start, end) of each shape
+    std::vector<std::pair<double, double>>     headings; // (in, out)
+
+    for( int i = 0; i >= 0 && i < chain.PointCount() - 1; i = chain.NextShape( i ) )
+    {
+        if( chain.IsArcSegment( i ) )
+        {
+            const SHAPE_ARC& arc = chain.Arc( chain.ArcIndex( i ) );
+            const VECTOR2I   c = arc.GetCenter();
+            const double     sign = arc.IsClockwise() ? -1.0 : 1.0;
+            const VECTOR2D   r0( arc.GetP0() - c ), r1( arc.GetP1() - c );
+
+            ends.emplace_back( arc.GetP0(), arc.GetP1() );
+            headings.emplace_back( std::atan2( sign * r0.x, -sign * r0.y ) * 180.0 / M_PI,
+                                   std::atan2( sign * r1.x, -sign * r1.y ) * 180.0 / M_PI );
+        }
+        else
+        {
+            const SEG s = chain.CSegment( i );
+            ends.emplace_back( s.A, s.B );
+            headings.emplace_back( headingDeg( s.A, s.B ), headingDeg( s.A, s.B ) );
+        }
+    }
+
+    BOOST_REQUIRE_EQUAL( ends.size(), 5u );
+
+    for( size_t k = 0; k + 1 < ends.size(); k++ )
+    {
+        BOOST_CHECK_EQUAL( ends[k].second, ends[k + 1].first );
+        BOOST_CHECK_MESSAGE( headingDiff( headings[k].second, headings[k + 1].first ) < 0.01,
+                             "joint " << k << ": " << headings[k].second << " -> "
+                                      << headings[k + 1].first );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( UTurnAroundWallEndIsKept )
+{
+    std::vector<PIN> pins = { point( -10, -1 ), disk( 0, 0, 0.5, +1 ), point( -10, 1 ) };
+    GROUP            wall;
+
+    wall.hull = { mm( -20, 0 ), mm( 0, 0 ) };
+    wall.r = 0.5 * MM;
+    pins[1].group = 0;
+
+    TAUT taut = Tighten( pins, { wall } );
+    BOOST_REQUIRE_EQUAL( taut.pins.size(), 3u );
+    BOOST_CHECK( !taut.loop );
+    BOOST_CHECK_LE( std::abs( WrapAngle( taut.pins, 1 ) * 180.0 / M_PI - 174.28 ), 0.01 );
+}
+
+
+BOOST_AUTO_TEST_CASE( LoopIsReported )
+{
+    std::vector<PIN> pins = { point( -10, -1 ), disk( 0, 0, 0.5, -1 ), point( -10, 1 ) };
+    GROUP            wall;
+
+    wall.hull = { mm( -20, 0 ), mm( 0, 0 ) };
+    wall.r = 0.5 * MM;
+    pins[1].group = 0;
+
+    TAUT taut = Tighten( pins, { wall } );
+    BOOST_CHECK( taut.loop );
 }
 
 

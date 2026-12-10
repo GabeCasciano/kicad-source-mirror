@@ -34,6 +34,7 @@
 #include <optional>
 #include <vector>
 
+#include <geometry/shape_line_chain.h>
 #include <math/vector2d.h>
 
 namespace PNS
@@ -83,6 +84,35 @@ std::optional<TANGENT> Tangent( const PIN& aFrom, const PIN& aTo );
 
 /// Distance from the segment aA-aB to aGroup's grown hull: < 0 when the segment cuts into it.
 double Clearance( const VECTOR2D& aA, const VECTOR2D& aB, const GROUP& aGroup );
+
+/// A tightened string: its pins, and whether the realised path crosses itself.
+struct TAUT
+{
+    std::vector<PIN> pins;
+    bool             loop = false;
+};
+
+
+/**
+ * Pull the string tight: repeatedly release an inner pin whose neighbours' tangent clears the
+ * pin's group.  aPins.front() and aPins.back() are the end points and are always kept.
+ */
+TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups );
+
+/// The angle the string turns round pin aIndex, in the pin's sense, in [0, 2*pi) radians.
+double WrapAngle( const std::vector<PIN>& aPins, size_t aIndex );
+
+/// Exact length: tangents plus the arcs round the inner pins.
+double Length( const std::vector<PIN>& aPins );
+
+/// A pin whose arc would be shallower than this (nm) becomes a single corner.
+constexpr int MIN_ARC_SAGITTA = 1000;
+
+/**
+ * The string in integer nm: segments and SHAPE_ARCs.  Each tangent point is rounded once and
+ * shared by the segment and the arc it joins, so joints are exact.
+ */
+SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins );
 
 } // namespace PNS::ANY_ANGLE
 

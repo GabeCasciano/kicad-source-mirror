@@ -23,6 +23,9 @@
 #include <cmath>
 #include <limits>
 
+#include <geometry/shape_arc.h>
+#include <math/util.h>
+
 namespace PNS::ANY_ANGLE
 {
 
@@ -104,6 +107,51 @@ bool insideConvex( const std::vector<VECTOR2D>& aHull, const VECTOR2D& aP )
     }
 
     return true;
+}
+
+
+/// The polar angle of aP about aC.
+double polar( const VECTOR2D& aC, const VECTOR2D& aP )
+{
+    return std::atan2( aP.y - aC.y, aP.x - aC.x );
+}
+
+
+VECTOR2I roundPt( const VECTOR2D& aP )
+{
+    return VECTOR2I( KiROUND( aP.x ), KiROUND( aP.y ) );
+}
+
+
+/// The tangents joining each pin to the next; a missing tangent joins the centres.
+std::vector<TANGENT> tangents( const std::vector<PIN>& aPins )
+{
+    std::vector<TANGENT> result;
+
+    for( size_t k = 0; k + 1 < aPins.size(); k++ )
+    {
+        std::optional<TANGENT> t = Tangent( aPins[k], aPins[k + 1] );
+        result.push_back( t ? *t : TANGENT{ aPins[k].c, aPins[k + 1].c } );
+    }
+
+    return result;
+}
+
+
+/// The angle from aArrival to aDeparture round aPin, in the pin's sense, in [0, 2*pi).
+double sweep( const PIN& aPin, const VECTOR2D& aArrival, const VECTOR2D& aDeparture )
+{
+    double a = polar( aPin.c, aDeparture ) - polar( aPin.c, aArrival );
+
+    if( aPin.dir < 0 )
+        a = -a;
+
+    a = std::fmod( a, 2.0 * M_PI );
+
+    if( a < 0.0 )
+        a += 2.0 * M_PI;
+
+    return a;
 }
 
 } // namespace
@@ -192,6 +240,124 @@ double Clearance( const VECTOR2D& aA, const VECTOR2D& aB, const GROUP& aGroup )
     }
 
     return dist - aGroup.r;
+}
+
+
+TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups )
+{
+    bool erased = true;
+
+    while( erased )
+    {
+        erased = false;
+
+        for( size_t i = 1; i + 1 < aPins.size(); i++ )
+        {
+            const int g = aPins[i].group;
+
+            if( g < 0 || g >= (int) aGroups.size() )
+                continue;
+
+            std::optional<TANGENT> t = Tangent( aPins[i - 1], aPins[i + 1] );
+
+            if( t && Clearance( t->a, t->b, aGroups[g] ) >= 0.0 )
+            {
+                aPins.erase( aPins.begin() + i );
+                erased = true;
+                break;
+            }
+        }
+    }
+
+    // SHAPE_LINE_CHAIN::SelfIntersectingWithArcs() files the segment after an arc under the arc
+    // (they share a point) and never tests it, so test the realised path's points instead: the
+    // arcs as their polylines.
+    const SHAPE_LINE_CHAIN realised = Realise( aPins );
+    SHAPE_LINE_CHAIN       poly;
+
+    for( const VECTOR2I& p : realised.CPoints() )
+        poly.Append( p );
+
+    TAUT taut;
+    taut.loop = poly.SelfIntersecting().has_value();
+    taut.pins = std::move( aPins );
+    return taut;
+}
+
+
+double WrapAngle( const std::vector<PIN>& aPins, size_t aIndex )
+{
+    if( aIndex == 0 || aIndex + 1 >= aPins.size() )
+        return 0.0;
+
+    std::optional<TANGENT> in = Tangent( aPins[aIndex - 1], aPins[aIndex] );
+    std::optional<TANGENT> out = Tangent( aPins[aIndex], aPins[aIndex + 1] );
+
+    if( !in || !out )
+        return 0.0;
+
+    return sweep( aPins[aIndex], in->b, out->a );
+}
+
+
+double Length( const std::vector<PIN>& aPins )
+{
+    const std::vector<TANGENT> t = tangents( aPins );
+    double                     len = 0.0;
+
+    for( const TANGENT& tk : t )
+        len += ( tk.b - tk.a ).EuclideanNorm();
+
+    for( size_t i = 1; i + 1 < aPins.size(); i++ )
+        len += aPins[i].r * sweep( aPins[i], t[i - 1].b, t[i].a );
+
+    return len;
+}
+
+
+SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins )
+{
+    SHAPE_LINE_CHAIN chain;
+
+    if( aPins.empty() )
+        return chain;
+
+    chain.Append( roundPt( aPins.front().c ) );
+
+    const std::vector<TANGENT> t = tangents( aPins );
+
+    for( size_t i = 1; i + 1 < aPins.size(); i++ )
+    {
+        const PIN&     pin = aPins[i];
+        const VECTOR2D arrival = t[i - 1].b;
+        const VECTOR2D departure = t[i].a;
+        const double   theta = sweep( pin, arrival, departure );
+
+        // the bisector of the wrapped sweep, pointing from the centre outwards
+        const double   midAngle = polar( pin.c, arrival ) + pin.dir * theta / 2.0;
+        const VECTOR2D uMid( std::cos( midAngle ), std::sin( midAngle ) );
+        const double   sagitta = pin.r * ( 1.0 - std::cos( theta / 2.0 ) );
+
+        if( pin.r <= 0.0 || ( sagitta < MIN_ARC_SAGITTA && theta < M_PI / 2.0 ) )
+        {
+            // Where the two tangent lines meet; 1 nm further out so rounding cannot pull the
+            // corner (and the segments through it) into the disk.
+            const double dist = pin.r > 0.0 ? pin.r / std::cos( theta / 2.0 ) + 1.0 : 0.0;
+            chain.Append( roundPt( pin.c + uMid * dist ) );
+        }
+        else
+        {
+            const VECTOR2I start = roundPt( arrival );
+            const VECTOR2I end = roundPt( departure );
+            const VECTOR2I mid = roundPt( pin.c + uMid * pin.r );
+
+            chain.Append( start );
+            chain.Append( SHAPE_ARC( start, mid, end, 0 ) );
+        }
+    }
+
+    chain.Append( roundPt( aPins.back().c ) );
+    return chain;
 }
 
 } // namespace PNS::ANY_ANGLE
