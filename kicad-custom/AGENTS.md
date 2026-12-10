@@ -409,10 +409,10 @@ PCB_TRACK/PCB_ARC items, so boards open in stock 10.0.
 
 | Where | What |
 |---|---|
-| `pcbnew/router/pns_any_angle_geom.*` | pins (disk centre, radius, wrap sense, group), tangents, `Tighten` (drops a pin only if its neighbours' tangent clears every known group), `BuildPieces`/`Realise` (integer chain; an arc only when sagitta ≥ 1 µm, else a corner 1 nm outside the disk) |
+| `pcbnew/router/pns_any_angle_geom.*` | pins (disk centre, radius, wrap sense, group), tangents, `Tighten` (drops a pin only if its neighbours' tangent clears its own group and every other known group but the neighbours', within 1 nm), `BuildPieces`/`Realise` (integer chain; an arc only when sagitta ≥ 1 µm, else a corner 1 nm outside the disk) |
 | `pcbnew/router/pns_any_angle_pins.*` | obstacle shape → convex groups of disks; hug radius = `GetClearance( obs, line, false )` + w/2 + 3 µm guard; circle/segment/rect/polygon/chain/arc (ARC_HIGH_DEF chords)/compound |
-| `pcbnew/router/pns_any_angle_walkaround.*` | `ANY_ANGLE_WALKAROUND : ALGO_BASE`: per side, first collision → insert the hit group's wrap chain → tighten; a loop or 256 insertions or 100 ms (`m_PNSProcessClusterTimeout`) is STUCK with the prefix before the collision |
-| `pcbnew/router/pns_line_placer.*` | guarded hooks: `routeStep` → `routeStepAnyAngle`, the straight initial line, `FlipPosture` side, side reset, and in `FixRoute` a non-arc segment after an arc is committed as a segment (kimath's `ArcIndex()` files it under the arc) |
+| `pcbnew/router/pns_any_angle_walkaround.*` | `ANY_ANGLE_WALKAROUND : ALGO_BASE`: per side, first collision → insert the hit group's wrap chain → tighten; a loop or 256 insertions or 100 ms (`m_PNSProcessClusterTimeout`) is STUCK with the prefix before the collision; sides within 1 µm tie to POS; a route end at the rule clearance (inside the guard) pulls that obstacle's hug radius in to it |
+| `pcbnew/router/pns_line_placer.*` | guarded hooks: `routeStep` → `routeStepAnyAngle`, the straight initial line, `FlipPosture` side, side reset, and in `FixRoute`, for a head built by any-angle (whatever the mode is by then), a non-arc segment after an arc is committed as a segment (`ArcIndex()` files it under the arc) |
 | `pcbnew/router/pns_routing_settings.*` | `any_angle` (JSON, default false); `AnyAngleActive()` = flag && Walk around |
 | `pcbnew/router/router_tool.cpp` | the action `pcbnew.InteractiveRouter.SwitchRoundingAnyAngle`, exclusive check marks, status text |
 
@@ -422,9 +422,11 @@ PCB_TRACK/PCB_ARC items, so boards open in stock 10.0.
   same runs with `any_angle = true` in Shove/Highlight match too (80 runs).
   No diff in pns_walkaround/shove/optimizer/node/dragger/diff_pair*/meander*/
   frame or kimath.
-- Tests: qa_pcbnew `PnsAnyAngleGeom` (18), `PnsAnyAnglePins` (6),
-  `PnsAnyAngleWalk` (7), `PnsAnyAngleSettings` (3), `PnsAnyAngleRouting` (13,
-  each route applied to a fresh board and copper-DRC'd), `PnsAnyAngleFrame`
+- Tests: qa_pcbnew `PnsAnyAngleGeom` (19, incl. rows and polygon chains at
+  every 1° rotation), `PnsAnyAnglePins` (6), `PnsAnyAngleWalk` (7),
+  `PnsAnyAngleSettings` (3), `PnsAnyAngleRouting` (16: each route applied to
+  the board and copper-DRC'd; shoving and dragging (walk, shove) an any-angle
+  track, a route end at exact clearance, a mode change before commit), `PnsAnyAngleFrame`
   (0° vs 21° within 1.41 nm), `PnsAnyAnglePerf`, `PnsGolden45`; board
   `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`. `build.sh --tests` now
   runs `PNS*:Pns*`.

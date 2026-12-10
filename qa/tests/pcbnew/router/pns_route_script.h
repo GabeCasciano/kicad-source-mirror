@@ -54,9 +54,10 @@ namespace KI_TEST
 
 struct ROUTE_STEP
 {
-    enum KIND { MOVE, FIX, FINISH, VIA, FLIP, UNFIX } kind;
-    VECTOR2I     pos;                     // board nm: MOVE, FIX
-    PCB_LAYER_ID layer = UNDEFINED_LAYER; // VIA: target layer
+    enum KIND { MOVE, FIX, FINISH, VIA, FLIP, UNFIX, MODE } kind;
+    VECTOR2I      pos;                     // board nm: MOVE, FIX
+    PCB_LAYER_ID  layer = UNDEFINED_LAYER; // VIA: target layer
+    PNS::PNS_MODE mode = PNS::RM_Walkaround; // MODE: the router mode from here on (no Move)
 };
 
 
@@ -105,6 +106,13 @@ inline VECTOR2I MmPt( double aX, double aY )
  * first pad on F.Cu; a MOVE or FIX exactly at aScript.endRef's pad centre ends on that pad.
  */
 ROUTE_RESULT RunRouteScript( BOARD& aBoard, const ROUTE_SCRIPT& aScript, const ROUTE_OPTIONS& aOpts );
+
+/**
+ * Drag aItem (a board track or arc) with the router: grab it at aGrab, Move through aMoves (board
+ * nm), then FixRoute; record the commit.  aOpts gives the router mode and corner style.
+ */
+ROUTE_RESULT RunDragScript( BOARD& aBoard, BOARD_ITEM* aItem, const VECTOR2I& aGrab,
+                            const std::vector<VECTOR2I>& aMoves, const ROUTE_OPTIONS& aOpts );
 
 /// Apply a recorded commit to the board (ownership of added and updated items moves to it).
 void ApplyToBoard( BOARD& aBoard, ROUTE_RESULT& aResult );

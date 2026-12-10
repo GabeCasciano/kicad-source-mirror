@@ -31,6 +31,7 @@
 #include "pns_route_script.h"
 
 #include <board.h>
+#include <connectivity/connectivity_data.h>
 #include <drc/drc_item.h>
 #include <footprint.h>
 #include <pad.h>
@@ -47,6 +48,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <set>
 #include <sstream>
 
 
@@ -188,6 +190,30 @@ struct AA_ROUTING_FIXTURE
 
         for( const std::shared_ptr<DRC_ITEM>& v : CopperDrc( *m_board ) )
             BOOST_ERROR( aWhat << ": " << v->GetErrorMessage( false ).ToStdString() );
+    }
+
+    /// Are aA's and aB's first pads in one copper cluster of the board?
+    bool padsConnected( const wxString& aA, const wxString& aB )
+    {
+        m_board->BuildConnectivity();
+        const std::vector<BOARD_CONNECTED_ITEM*> cluster =
+                m_board->GetConnectivity()->GetConnectedItems( padOf( aA ) );
+        return std::find( cluster.begin(), cluster.end(), padOf( aB ) ) != cluster.end();
+    }
+
+    /// The board's track or arc of net aNet that has an end at aEnd (or of kind aType anywhere).
+    PCB_TRACK* trackOf( const wxString& aNet, KICAD_T aType, std::optional<VECTOR2I> aEnd )
+    {
+        for( PCB_TRACK* t : m_board->Tracks() )
+        {
+            if( t->Type() != aType || t->GetNetname() != aNet )
+                continue;
+
+            if( !aEnd || t->GetStart() == *aEnd || t->GetEnd() == *aEnd )
+                return t;
+        }
+
+        return nullptr;
     }
 
     /// Does aChain (board coordinates, on F.Cu, aRef's net, aWidth wide) collide in a fresh
@@ -572,6 +598,16 @@ BOOST_AUTO_TEST_CASE( ShoveIntoAnyAngleTrackStaysClean )
     BOOST_REQUIRE( a.fixed );
     ApplyToBoard( *m_board, a );
 
+    std::set<BOARD_ITEM*> itemsOfA;
+
+    for( PCB_TRACK* t : m_board->Tracks() )
+    {
+        if( t->GetNetname() == wxS( "SIG" ) )
+            itemsOfA.insert( t );
+    }
+
+    BOOST_REQUIRE_EQUAL( itemsOfA.size(), 3u );
+
     const ROUTE_SCRIPT shove = script( "S", wxS( "TP15" ), wxS( "TP16" ),
                                        { { ROUTE_STEP::MOVE, MmPt( 105, 89.2 ) },
                                          { ROUTE_STEP::MOVE, MmPt( 108, 88.3 ) },
@@ -584,7 +620,123 @@ BOOST_AUTO_TEST_CASE( ShoveIntoAnyAngleTrackStaysClean )
     BOOST_TEST_MESSAGE( "shove fixed=" << s.fixed << ", " << s.added.size() << " added, "
                                        << s.removed.size() << " removed, " << s.updated.size()
                                        << " updated" );
+
+    // the any-angle track A (its segment, arc or segment) must really have been shoved
+    bool touchedA = false;
+
+    for( BOARD_ITEM* item : s.removed )
+        touchedA |= itemsOfA.count( item ) > 0;
+
+    for( const auto& [old, replacement] : s.updated )
+        touchedA |= itemsOfA.count( old ) > 0;
+
+    for( const std::string& line : s.log )
+        BOOST_TEST_MESSAGE( "  " << line );
+
+    BOOST_CHECK( s.fixed );
+    BOOST_CHECK_MESSAGE( touchedA, "the shove left A alone" );
     checkCleanAfterApply( s, "shove into A" );
+    BOOST_CHECK( padsConnected( wxS( "TP1" ), wxS( "TP2" ) ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( DragAnyAngleTrackStaysClean )
+{
+    struct DRAG
+    {
+        std::string   what;
+        PNS::PNS_MODE mode;
+        bool          arc;
+        VECTOR2I      to;   // where the grab point goes
+    };
+
+    const DRAG drags[] = { { "segment, walk", PNS::RM_Walkaround, false, MmPt( 102.4, 89.3 ) },
+                           { "segment, shove", PNS::RM_Shove, false, MmPt( 102.4, 89.3 ) },
+                           { "arc, walk", PNS::RM_Walkaround, true, MmPt( 105, 89.0 ) },
+                           { "arc, shove", PNS::RM_Shove, true, MmPt( 105, 89.0 ) } };
+
+    for( const DRAG& d : drags )
+    {
+        BOOST_TEST_CONTEXT( d.what )
+        {
+            AA_ROUTING_FIXTURE fresh;
+            ROUTE_RESULT       a = RunRouteScript( *fresh.m_board, A, anyAngle() );
+            BOOST_REQUIRE( a.fixed );
+            ApplyToBoard( *fresh.m_board, a );
+
+            PCB_TRACK* item = d.arc ? fresh.trackOf( wxS( "SIG" ), PCB_ARC_T, std::nullopt )
+                                    : fresh.trackOf( wxS( "SIG" ), PCB_TRACE_T, MmPt( 100, 90 ) );
+            BOOST_REQUIRE( item );
+
+            const VECTOR2I grab = d.arc ? static_cast<PCB_ARC*>( item )->GetMid()
+                                        : ( item->GetStart() + item->GetEnd() ) / 2;
+            std::vector<VECTOR2I> moves;
+
+            for( int k = 1; k <= 5; k++ )
+                moves.push_back( grab + ( d.to - grab ) * k / 5 );
+
+            ROUTE_OPTIONS opts;
+            opts.mode = d.mode;
+
+            ROUTE_RESULT r = RunDragScript( *fresh.m_board, item, grab, moves, opts );
+            BOOST_TEST_MESSAGE( d.what << ": fixed=" << r.fixed << ", " << r.added.size()
+                                       << " added, " << r.removed.size() << " removed, "
+                                       << r.updated.size() << " updated" );
+
+            BOOST_CHECK( r.fixed );
+            BOOST_CHECK( !r.removed.empty() || !r.updated.empty() );
+            fresh.checkCleanAfterApply( r, d.what );
+            BOOST_CHECK( fresh.padsConnected( wxS( "TP1" ), wxS( "TP2" ) ) );
+        }
+    }
+}
+
+
+// A point at exactly the rule clearance from P1 (0.8 mm from its centre: pad 0.5 + 0.2 + half
+// width 0.1) is inside P1's hug disk (+3 um guard) but legal: the string must reach it round P1
+// and leave it round P1 again.
+BOOST_AUTO_TEST_CASE( EndsAtExactClearanceNextToAWrappedPad )
+{
+    const VECTOR2I     edge = MmPt( 105, 89.3 );
+    const ROUTE_SCRIPT viaEdge = script( "A-edge", wxS( "TP1" ), wxS( "TP2" ),
+                                         { { ROUTE_STEP::MOVE, edge },
+                                           { ROUTE_STEP::FIX, edge },
+                                           { ROUTE_STEP::MOVE, MmPt( 110, 90 ) },
+                                           { ROUTE_STEP::FINISH } } );
+
+    ROUTE_RESULT r = RunRouteScript( *m_board, viaEdge, anyAngle() );
+
+    BOOST_CHECK( r.fixed );
+
+    const bool reachesEdge = std::any_of( r.added.begin(), r.added.end(),
+            [&]( const std::unique_ptr<BOARD_ITEM>& i )
+            {
+                const PCB_TRACK* t = dynamic_cast<const PCB_TRACK*>( i.get() );
+                return t && ( t->GetStart() == edge || t->GetEnd() == edge );
+            } );
+
+    BOOST_CHECK_MESSAGE( reachesEdge, "no committed piece ends at (105, 89.3)" );
+    checkCleanAfterApply( r, "A via the clearance edge" );
+    BOOST_CHECK( padsConnected( wxS( "TP1" ), wxS( "TP2" ) ) );
+}
+
+
+// The router mode changes after an any-angle head was planned and the route is committed
+// before any re-route: the commit must still be the planned head, every piece of it.
+BOOST_AUTO_TEST_CASE( ModeChangeBeforeCommitKeepsTheTrackWhole )
+{
+    const ROUTE_SCRIPT bShove = script( "B-mode", wxS( "TP3" ), wxS( "TP4" ),
+                                        { { ROUTE_STEP::MOVE, MmPt( 110, 98.5 ) },
+                                          { ROUTE_STEP::MODE, {}, UNDEFINED_LAYER, PNS::RM_Shove },
+                                          { ROUTE_STEP::FINISH } } );
+
+    ROUTE_RESULT r = RunRouteScript( *m_board, bShove, anyAngle() );
+
+    BOOST_CHECK( r.fixed );
+    BOOST_REQUIRE_EQUAL( r.planned.size(), 1u );
+    BOOST_CHECK( committedLines( r ) == plannedLines( r.planned[0] ) );
+    checkCleanAfterApply( r, "B, mode changed" );
+    BOOST_CHECK( padsConnected( wxS( "TP3" ), wxS( "TP4" ) ) );
 }
 
 

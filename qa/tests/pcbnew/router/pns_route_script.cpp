@@ -404,6 +404,11 @@ ROUTE_RESULT RunRouteScript( BOARD& aBoard, const ROUTE_SCRIPT& aScript, const R
                 move( cursor );
 
             break;
+
+        case ROUTE_STEP::MODE:
+            // as the router-mode actions: the head is not re-routed until the next Move
+            settings.SetMode( step.mode );
+            break;
         }
     }
 
@@ -411,6 +416,57 @@ ROUTE_RESULT RunRouteScript( BOARD& aBoard, const ROUTE_SCRIPT& aScript, const R
         router.CommitRouting();
 
     router.StopRouting();
+
+    std::sort( result.log.begin(), result.log.end() );
+    return result;
+}
+
+
+ROUTE_RESULT RunDragScript( BOARD& aBoard, BOARD_ITEM* aItem, const VECTOR2I& aGrab,
+                            const std::vector<VECTOR2I>& aMoves, const ROUTE_OPTIONS& aOpts )
+{
+    ROUTE_RESULT result;
+
+    PNS::ROUTING_SETTINGS settings( nullptr, "" );
+    RECORDING_IFACE       iface( result );
+    PNS::ROUTER           router;
+
+    settings.SetMode( aOpts.mode );
+    settings.SetCornerMode( aOpts.corner );
+    settings.SetAnyAngle( aOpts.anyAngle );
+
+    const VECTOR2I pivot( pcbIUScale.mmToIU( 3.3 ), pcbIUScale.mmToIU( 7.7 ) );
+
+    iface.SetBoard( &aBoard );
+    iface.SetRoutingFrame( EDA_ANGLE( aOpts.frameDeg, DEGREES_T ), pivot );
+    router.SetInterface( &iface );
+    router.ClearWorld();
+    router.SyncWorld();
+    router.LoadSettings( &settings );
+
+    const PNS::FRAME& frame = iface.RoutingFrame();
+    PNS::ITEM*        item = router.GetWorld()->FindItemByParent( aItem );
+    BOOST_REQUIRE_MESSAGE( item, "drag: item not in the router world" );
+
+    if( !router.StartDragging( frame.ToFrame( aGrab ), item, PNS::DM_ANY ) )
+        return result;
+
+    VECTOR2I last = aGrab;
+
+    for( const VECTOR2I& p : aMoves )
+    {
+        auto t0 = std::chrono::steady_clock::now();
+        router.Move( frame.ToFrame( p ), nullptr );
+        auto t1 = std::chrono::steady_clock::now();
+
+        result.moveMs.push_back( std::chrono::duration<double, std::milli>( t1 - t0 ).count() );
+        last = p;
+    }
+
+    result.fixed = router.FixRoute( frame.ToFrame( last ), nullptr, false, false );
+
+    if( router.RoutingInProgress() )
+        router.StopRouting();
 
     std::sort( result.log.begin(), result.log.end() );
     return result;

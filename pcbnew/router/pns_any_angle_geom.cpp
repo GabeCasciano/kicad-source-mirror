@@ -139,9 +139,12 @@ std::vector<TANGENT> tangents( const std::vector<PIN>& aPins )
 }
 
 
-/// The angle from aArrival to aDeparture round aPin, in the pin's sense, in [0, 2*pi).
+/// The angle from aArrival to aDeparture round aPin, in the pin's sense, in [0, 2*pi).  A pin
+/// the string only just touches (arrival = departure up to rounding) sweeps 0, not ~2*pi.
 double sweep( const PIN& aPin, const VECTOR2D& aArrival, const VECTOR2D& aDeparture )
 {
+    constexpr double SNAP = 1e-9;   // rad: far below a nm at any board size
+
     double a = polar( aPin.c, aDeparture ) - polar( aPin.c, aArrival );
 
     if( aPin.dir < 0 )
@@ -151,6 +154,9 @@ double sweep( const PIN& aPin, const VECTOR2D& aArrival, const VECTOR2D& aDepart
 
     if( a < 0.0 )
         a += 2.0 * M_PI;
+
+    if( a < SNAP || a > 2.0 * M_PI - SNAP )
+        a = 0.0;
 
     return a;
 }
@@ -268,7 +274,12 @@ TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups )
 
     // The shortcut past pins[i] must clear pins[i]'s group and every other known group (but
     // those of the two neighbours, which it touches by construction): released against its own
-    // group alone, a pin can reopen a collision that an earlier release had shortcut.
+    // group alone, a pin can reopen a collision that an earlier release had shortcut.  "Clear"
+    // allows RELEASE_TOL: a shortcut that ends on another vertex of the pin's own group, or runs
+    // along a row of equal disks, touches it at exactly 0, and the sign of the rounding must not
+    // decide (hugs sit HUG_GUARD outside the clearance, and every result is checked exactly).
+    constexpr double RELEASE_TOL = 1.0;   // nm
+
     auto clears = [&]( const TANGENT& aT, size_t aIndex ) -> bool
     {
         BOX2D seg( aT.a, VECTOR2D( 0, 0 ) );
@@ -284,7 +295,7 @@ TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups )
             if( !own && !boxes[g].Intersects( seg ) )
                 continue;
 
-            if( Clearance( aT.a, aT.b, aGroups[g] ) < 0.0 )
+            if( Clearance( aT.a, aT.b, aGroups[g] ) < -RELEASE_TOL )
                 return false;
         }
 

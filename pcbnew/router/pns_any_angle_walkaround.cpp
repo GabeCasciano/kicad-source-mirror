@@ -222,8 +222,12 @@ ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::Route( const LINE& aInitialPa
     RESULT pos = routeSide( aInitialPath, SIDE::POS, limit );
     RESULT neg = routeSide( aInitialPath, SIDE::NEG, limit );
 
+    // Sides within a micrometre are a tie (a symmetric layout gives two mirror paths whose
+    // lengths differ by rounding only): POS, the same side in any routing frame.
+    constexpr double TIE = 1000.0;   // nm
+
     if( pos.status == STATUS::DONE && neg.status == STATUS::DONE )
-        return neg.line.CLine().Length() < pos.line.CLine().Length() ? neg : pos;
+        return neg.line.CLine().Length() < pos.line.CLine().Length() - TIE ? neg : pos;
 
     if( pos.status == STATUS::DONE )
         return pos;
@@ -306,7 +310,25 @@ ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::routeSide( const LINE& aIniti
             const size_t first = groups.size();
 
             for( GROUP& g : GroupsForItem( hit, aInitialPath, *m_world ) )
+            {
+                // An end point at the rule clearance is legal but lies inside the hug disk (the
+                // guard): shrink this group's radius until the end point lies 1 nm outside it, by
+                // at most the guard (+10 nm of rounding), so the string can reach or leave it
+                // round the obstacle.
+                // An end point deeper inside stays unreachable (STUCK), as before.
+                double shrink = 0.0;
+
+                for( const VECTOR2D& end : { s.c, t.c } )
+                {
+                    const double d = Clearance( end, end, g );
+
+                    if( d < 0.0 && d >= -( HUG_GUARD + 10.0 ) )
+                        shrink = std::min( shrink, d - 1.0 );
+                }
+
+                g.r += shrink;
                 groups.push_back( std::move( g ) );
+            }
 
             known = itemGroups.emplace( hit, std::make_pair( first, groups.size() ) ).first;
         }

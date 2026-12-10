@@ -416,4 +416,113 @@ BOOST_AUTO_TEST_CASE( FarSidePinsOfAPolygonAreReleased )
 }
 
 
+
+namespace
+{
+
+/// O + R(aDeg) * (aX, aY) mm, O = (123456789, 87654321) nm: far from the origin, any angle.
+VECTOR2D turned( double aDeg, double aX, double aY )
+{
+    const double   a = aDeg * M_PI / 180.0;
+    const VECTOR2D local = mm( aX, aY );
+    return VECTOR2D( 123456789, 87654321 )
+           + VECTOR2D( local.x * std::cos( a ) - local.y * std::sin( a ),
+                       local.x * std::sin( a ) + local.y * std::cos( a ) );
+}
+
+} // namespace
+
+
+// A string under a row of three equal disks touches the middle one exactly (distance 0): the
+// middle pin must be released at every rotation, not kept on the sign of the rounding noise.
+BOOST_AUTO_TEST_CASE( CollinearRowMiddlePinIsReleasedAtAnyAngle )
+{
+    int failures = 0;
+
+    for( int deg = 0; deg < 360; deg++ )
+    {
+        std::vector<GROUP> groups;
+        std::vector<PIN>   pins;
+
+        PIN s, t;
+        s.c = turned( deg, -3, 1 );
+        t.c = turned( deg, 5, 1 );
+        pins.push_back( s );
+
+        for( int k = 0; k < 3; k++ )
+        {
+            GROUP g;
+            g.hull = { turned( deg, k, 0 ) };
+            g.r = 0.603 * MM;
+            groups.push_back( g );
+
+            PIN p;
+            p.c = g.hull[0];
+            p.r = g.r;
+            p.dir = +1;
+            p.group = k;
+            pins.push_back( p );
+        }
+
+        pins.push_back( t );
+
+        const TAUT taut = Tighten( pins, groups );
+
+        if( taut.loop || taut.pins.size() != 4 )
+        {
+            if( failures++ < 5 )
+            {
+                BOOST_TEST_MESSAGE( deg << " deg: " << taut.pins.size() << " pins, loop "
+                                        << taut.loop );
+            }
+        }
+    }
+
+    BOOST_CHECK_EQUAL( failures, 0 );
+}
+
+
+// A shortcut that ends on another vertex of the released pin's own group touches that group
+// exactly there: the pin must still be released at every rotation.
+BOOST_AUTO_TEST_CASE( SameGroupNeighbourTouchIsClear )
+{
+    int failures = 0;
+
+    for( int deg = 0; deg < 360; deg++ )
+    {
+        GROUP x;
+        x.hull = { turned( deg, -1.5, 2.2 ) };
+        x.r = 0.3 * MM;
+
+        GROUP sq;
+        sq.hull = { turned( deg, 0, 0 ), turned( deg, 1, 0 ), turned( deg, 1, 1 ),
+                    turned( deg, 0, 1 ) };
+        sq.r = 0.3 * MM;
+
+        PIN s, t, px, c0, c1;
+        s.c = turned( deg, -3, 3 );
+        t.c = turned( deg, 4, 0 );
+        px.c = x.hull[0];
+        px.r = x.r;
+        px.dir = +1;    // the string passes under x
+        px.group = 0;
+        c0.c = sq.hull[3];  // top left: redundant once x holds the string up
+        c0.r = sq.r;
+        c0.dir = -1;    // over the square
+        c0.group = 1;
+        c1 = c0;
+        c1.c = sq.hull[2];  // top right
+
+        const TAUT taut = Tighten( { s, px, c0, c1, t }, { x, sq } );
+
+        const bool ok = !taut.loop && taut.pins.size() == 4 && taut.pins[1].c == px.c
+                        && taut.pins[2].c == c1.c;
+
+        if( !ok && failures++ < 5 )
+            BOOST_TEST_MESSAGE( deg << " deg: " << taut.pins.size() << " pins, loop " << taut.loop );
+    }
+
+    BOOST_CHECK_EQUAL( failures, 0 );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

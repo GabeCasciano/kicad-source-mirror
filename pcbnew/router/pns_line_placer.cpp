@@ -1177,6 +1177,7 @@ void LINE_PLACER::routeStep( const VECTOR2I& aP )
 
         m_head = std::move( newHead );
         m_tail = std::move( newTail );
+        m_anyAngleHead = false;
 
         if( handleSelfIntersections() )
         {
@@ -1472,6 +1473,7 @@ void LINE_PLACER::initPlacement()
 
     m_last_p_end.reset();
     m_anyAngleSide.reset();
+    m_anyAngleHead = false;
     m_p_start = m_currentStart;
     m_direction = m_initial_direction;
 
@@ -1688,8 +1690,9 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
         ssize_t arcIndex = l.ArcIndex( i );
 
         // kicad-custom any angle: ArcIndex() files the segment leaving an arc under that arc, so
-        // a segment between an arc and a later piece would never be committed.
-        if( Settings().AnyAngleActive() && !l.IsArcSegment( i ) )
+        // a segment between an arc and a later piece would never be committed.  Gated on how the
+        // head was built, not on the settings: the router mode can change before the commit.
+        if( m_anyAngleHead && !l.IsArcSegment( i ) )
             arcIndex = -1;
 
         if( arcIndex < 0 || ( lastArc >= 0 && i == lastV - 1 && !l.IsPtOnArc( lastV ) ) )
@@ -2162,6 +2165,7 @@ void LINE_PLACER::routeStepAnyAngle( const VECTOR2I& aP )
     rhAnyAngle( aP, newHead );
 
     m_head = std::move( newHead );
+    m_anyAngleHead = true;
 
     // as routeStep: show a zero-length line rather than nothing when stuck at the start
     if( m_head.PointCount() < 2 )

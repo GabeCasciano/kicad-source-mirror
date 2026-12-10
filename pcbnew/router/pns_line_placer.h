@@ -396,6 +396,10 @@ private:
     std::optional<ANY_ANGLE_WALKAROUND::SIDE> m_anyAngleSide;
     ANY_ANGLE_WALKAROUND::SIDE                m_lastAnyAngleSide = ANY_ANGLE_WALKAROUND::SIDE::POS;
 
+    ///< kicad-custom any angle: the head was built by routeStepAnyAngle (not by a 45° step).
+    ///< FixRoute commits such a head piece by piece whatever the settings are by then.
+    bool m_anyAngleHead = false;
+
     std::unique_ptr<SHOVE> m_shove; ///< The shove engine
 
     NODE*          m_currentNode;   ///< Current world state
