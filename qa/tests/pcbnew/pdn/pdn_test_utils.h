@@ -25,14 +25,19 @@
 #ifndef PDN_TEST_UTILS_H
 #define PDN_TEST_UTILS_H
 
+#include <memory>
+
 #include <geometry/shape_poly_set.h>
 #include <math/vector2d.h>
+#include <zones.h>
 
 #include <pdn/pdn_mesher.h>
 #include <pdn/pdn_problem.h>
 
 
 class BOARD;
+class PAD;
+class ZONE;
 
 
 namespace PDN_TEST
@@ -86,6 +91,25 @@ std::vector<PDN_MESH> MeshProblem( const PDN_PROBLEM& aProblem, double aMaxEdgeM
 
 /// One-terminal port on one anchor.
 PDN_TERMINAL Terminal( int aAnchor, const wxString& aPad = wxS( "1" ) );
+
+/// A footprint aRef at aCentreMm with one rectangular SMD pad "1" (or aNumber) of aSizeMm on
+/// aLayer (F_Cu or B_Cu) and net aNetCode.
+PAD* AddSmdPad( BOARD& aBoard, const wxString& aRef, const VECTOR2D& aCentreMm, const VECTOR2D& aSizeMm,
+                PCB_LAYER_ID aLayer, int aNetCode, const wxString& aNumber = wxS( "1" ) );
+
+/// A net-aNetCode zone on aLayer over the rectangle (mm), not yet filled.
+ZONE* AddZone( BOARD& aBoard, PCB_LAYER_ID aLayer, int aNetCode, double aX0, double aY0, double aX1, double aY1,
+               ZONE_CONNECTION aConnection = ZONE_CONNECTION::FULL );
+
+/// S2; +3V3 zone 52 x 10 mm on F.Cu; U1 pad "1" 1 x 10 mm at x = 0.5, U2 pad "1" at x = 51.5;
+/// zones filled.
+std::unique_ptr<BOARD> MakeStripBoard( ZONE_CONNECTION aConnection = ZONE_CONNECTION::FULL );
+
+/// S2; U1 SMD pad on F.Cu and U2 SMD pad on B.Cu, both at the origin (1 x 1 mm for one via,
+/// 2 x 2 mm for four); +3V3 vias 0.3 / 0.6 mm at the origin or at (+-0.5, +-0.5).
+std::unique_ptr<BOARD> MakeViaBoard( int aVias );
+
+PAD* FindPad( const BOARD& aBoard, const wxString& aRef, const wxString& aNumber );
 
 } // namespace PDN_TEST
 

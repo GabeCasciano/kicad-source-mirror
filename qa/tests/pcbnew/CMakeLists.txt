@@ -102,6 +102,7 @@ set( QA_PCBNEW_SRCS
     pdn/test_pdn_mesher.cpp
     pdn/test_pdn_solver.cpp
     pdn/test_pdn_barrel.cpp
+    pdn/test_pdn_extract.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp

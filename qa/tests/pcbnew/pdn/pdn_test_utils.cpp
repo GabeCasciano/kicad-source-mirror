@@ -25,6 +25,13 @@
 #include <board.h>
 #include <board_design_settings.h>
 #include <board_stackup_manager/board_stackup.h>
+#include <footprint.h>
+#include <geometry/geometry_utils.h>
+#include <netinfo.h>
+#include <pad.h>
+#include <pcb_track.h>
+#include <zone.h>
+#include <pcbnew_utils/board_test_utils.h>
 
 
 namespace PDN_TEST
@@ -229,6 +236,132 @@ std::vector<PDN_MESH> MeshProblem( const PDN_PROBLEM& aProblem, double aMaxEdgeM
         meshes.push_back( PdnMeshLayer( layer, opts ) );
 
     return meshes;
+}
+
+
+PAD* AddSmdPad( BOARD& aBoard, const wxString& aRef, const VECTOR2D& aCentreMm, const VECTOR2D& aSizeMm,
+                PCB_LAYER_ID aLayer, int aNetCode, const wxString& aNumber )
+{
+    const VECTOR2I pos = toIu( aCentreMm.x, aCentreMm.y );
+    FOOTPRINT*     fp = nullptr;
+
+    for( FOOTPRINT* existing : aBoard.Footprints() )
+    {
+        if( existing->GetReference() == aRef )
+            fp = existing;
+    }
+
+    if( !fp )
+    {
+        fp = new FOOTPRINT( &aBoard );
+        fp->SetReference( aRef );
+        fp->SetPosition( pos );
+        aBoard.Add( fp );
+    }
+
+    PAD* pad = new PAD( fp );
+    pad->SetAttribute( PAD_ATTRIB::SMD );
+    pad->SetShape( PADSTACK::ALL_LAYERS, PAD_SHAPE::RECTANGLE );
+    pad->SetSize( PADSTACK::ALL_LAYERS, toIu( aSizeMm.x, aSizeMm.y ) );
+    pad->SetLayerSet( aLayer == B_Cu ? LSET( { B_Cu, B_Mask, B_Paste } ) : LSET( { F_Cu, F_Mask, F_Paste } ) );
+    pad->SetNumber( aNumber );
+    pad->SetPosition( pos );
+    pad->SetNetCode( aNetCode );
+    fp->Add( pad );
+    return pad;
+}
+
+
+ZONE* AddZone( BOARD& aBoard, PCB_LAYER_ID aLayer, int aNetCode, double aX0, double aY0, double aX1, double aY1,
+               ZONE_CONNECTION aConnection )
+{
+    ZONE* zone = new ZONE( &aBoard );
+    zone->SetLayer( aLayer );
+
+    SHAPE_POLY_SET* outline = new SHAPE_POLY_SET( Rect( aX0, aY0, aX1, aY1 ) );
+    zone->SetOutline( outline );
+    zone->SetNetCode( aNetCode );
+    zone->SetPadConnection( aConnection );
+    aBoard.Add( zone );
+    return zone;
+}
+
+
+static int addNet( BOARD& aBoard, const wxString& aName )
+{
+    NETINFO_ITEM* net = new NETINFO_ITEM( &aBoard, aName );
+    aBoard.Add( net );
+    return net->GetNetCode();
+}
+
+
+std::unique_ptr<BOARD> MakeStripBoard( ZONE_CONNECTION aConnection )
+{
+    std::unique_ptr<BOARD> board = std::make_unique<BOARD>();
+    SetStackup( *board, STACKUP::S2 );
+
+    const int net = addNet( *board, wxS( "+3V3" ) );
+
+    AddZone( *board, F_Cu, net, 0, 0, 52, 10, aConnection );
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 0.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, net );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 51.5, 5 ), VECTOR2D( 1, 10 ), F_Cu, net );
+
+    board->BuildConnectivity();
+    KI_TEST::FillZones( board.get() );
+    return board;
+}
+
+
+std::unique_ptr<BOARD> MakeViaBoard( int aVias )
+{
+    std::unique_ptr<BOARD> board = std::make_unique<BOARD>();
+    SetStackup( *board, STACKUP::S2 );
+
+    const int    net = addNet( *board, wxS( "+3V3" ) );
+    const double size = aVias == 1 ? 1.0 : 2.0;
+
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 0, 0 ), VECTOR2D( size, size ), F_Cu, net );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 0, 0 ), VECTOR2D( size, size ), B_Cu, net );
+
+    std::vector<VECTOR2D> positions;
+
+    if( aVias == 1 )
+        positions = { VECTOR2D( 0, 0 ) };
+    else
+        positions = { VECTOR2D( -0.5, -0.5 ), VECTOR2D( 0.5, -0.5 ), VECTOR2D( -0.5, 0.5 ), VECTOR2D( 0.5, 0.5 ) };
+
+    for( const VECTOR2D& p : positions )
+    {
+        PCB_VIA* via = new PCB_VIA( board.get() );
+        via->SetPosition( toIu( p.x, p.y ) );
+        via->SetViaType( VIATYPE::THROUGH );
+        via->SetLayerPair( F_Cu, B_Cu );
+        via->SetDrill( pcbIUScale.mmToIU( 0.3 ) );
+        via->SetWidth( PADSTACK::ALL_LAYERS, pcbIUScale.mmToIU( 0.6 ) );
+        via->SetNetCode( net );
+        board->Add( via );
+    }
+
+    board->BuildConnectivity();
+    return board;
+}
+
+
+PAD* FindPad( const BOARD& aBoard, const wxString& aRef, const wxString& aNumber )
+{
+    for( FOOTPRINT* fp : aBoard.Footprints() )
+    {
+        if( fp->GetReference() != aRef )
+            continue;
+
+        for( PAD* pad : fp->Pads() )
+        {
+            if( pad->GetNumber() == aNumber )
+                return pad;
+        }
+    }
+
+    return nullptr;
 }
 
 } // namespace PDN_TEST

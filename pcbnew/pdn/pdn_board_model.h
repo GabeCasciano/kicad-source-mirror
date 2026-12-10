@@ -26,11 +26,17 @@
 #ifndef PDN_BOARD_MODEL_H
 #define PDN_BOARD_MODEL_H
 
+#include <map>
+#include <set>
 #include <vector>
 
+#include <kiid.h>
 #include <layer_ids.h>
 #include <lset.h>
 
+#include <pdn/pdn_problem.h>
+
+class BOARD;
 class BOARD_ITEM;
 class BOARD_STACKUP;
 
@@ -58,5 +64,27 @@ struct PDN_BARREL_SEGMENT
  */
 std::vector<PDN_BARREL_SEGMENT> PdnBarrelSegments( const BOARD_ITEM& aViaOrPad, const BOARD_STACKUP& aStackup,
                                                    const LSET& aLandedLayers, double aRhoOhmM, double aPlatingMm );
+
+
+/// One net's copper, ports, via / PTH landings and barrels, as taken from the board.
+struct PDN_EXTRACTED
+{
+    std::vector<PDN_LAYER_GEOMETRY> m_Layers;       ///< Copper layers with copper, top to bottom
+    std::vector<PDN_BARREL>         m_Barrels;
+    std::map<KIID, PDN_TERMINAL>    m_PortPads;     ///< Port pad -> its anchors (one per copper layer)
+    std::vector<KIID>               m_StaleZones;   ///< Net zones that need a refill (or were never filled)
+};
+
+
+/**
+ * Take net aNetCode's copper from the board: tracks, arcs, flashed vias and pads, net copper
+ * shapes and zone fills, per copper layer, unioned (never fractured).  Pads in aPortPads become
+ * anchors (the pad shape, one per flashed copper layer).  Vias and the other plated through-hole
+ * pads get a landing disc (radius drill / 2 + plating) on every layer whose copper covers it and
+ * barrels between consecutive landings.  Anchor ids are unique across the result.  aPlatingMm
+ * <= 0 means the board's hole plating thickness.
+ */
+PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<KIID>& aPortPads,
+                             double aRhoOhmM, double aPlatingMm );
 
 #endif // PDN_BOARD_MODEL_H
