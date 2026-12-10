@@ -197,6 +197,7 @@ set( KICOMMON_SRCS
     project/project_file.cpp
     project/project_local_settings.cpp
     project/tuning_profiles.cpp
+    project/impedance_settings.cpp
 
     text_eval/text_eval_wrapper.cpp
     text_eval/text_eval_parser.cpp

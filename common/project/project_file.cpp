@@ -23,6 +23,7 @@
 #include <project/component_class_settings.h>
 #include <project/net_settings.h>
 #include <project/tuning_profiles.h>
+#include <settings/param_json_section.h>
 #include <settings/json_settings_internals.h>
 #include <project/project_file.h>
 #include <project/board_project_settings_params.h>
@@ -210,6 +211,18 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
     // stock KiCad keeps it untouched when it re-saves the project.
     m_params.emplace_back( new PARAM<double>( "rotated_grid.angle_deg", &m_GridRotationDeg, 0.0,
                                               -3600.0, 3600.0 ) );
+
+    // kicad-custom impedance profiles.  A top-level key of its own, left out of the file unless
+    // the Impedance panel has been used, so other projects don't change.
+    m_params.emplace_back( new PARAM_JSON_SECTION( "kicad_custom_impedance",
+            [this]() -> nlohmann::json
+            {
+                return m_ImpedanceData.ToJson();
+            },
+            [this]( const nlohmann::json& aJson )
+            {
+                m_ImpedanceData = IMPEDANCE_PROJECT_DATA::FromJson( aJson );
+            } ) );
 
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );
