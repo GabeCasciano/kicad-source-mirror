@@ -231,7 +231,7 @@ if [[ $TESTS == 1 ]]; then
   echo "== router, return-path DRC, rotated-grid, impedance and identity tests"
   ninja -C "$BUILD" -j "$JOBS" qa_pcbnew qa_common
   KICAD_RUN_FROM_BUILD_DIR=1 "$BUILD/qa/tests/pcbnew/qa_pcbnew" \
-    -t 'PNS*:PnsWalkaroundArcs:PnsRotatedFrame:PnsRotatedRouting:DRCReturnPath*:BoardImpedance:Impedance*' || {
+    -t 'PNS*:Pns*:DRCReturnPath*:BoardImpedance:Impedance*' || {
     echo "router / return-path / impedance tests FAILED" >&2; exit 1; }
   KICAD_RUN_FROM_BUILD_DIR=1 "$BUILD/qa/tests/common/qa_common" -t 'GridHelperTest:ProjectFile:CustomBuildIdentity:StackupImpedance:TranslineFieldSolver' || {
     echo "grid/project-file/identity/impedance tests FAILED" >&2; exit 1; }
