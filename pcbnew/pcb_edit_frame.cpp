@@ -1638,6 +1638,9 @@ void PCB_EDIT_FRAME::ShowBoardSetupDialog( const wxString& aInitialPage, wxWindo
     // QuasiModal required for Scintilla auto-complete
     if( dlg.ShowQuasiModal() == wxID_OK )
     {
+        // kicad-custom: impedance profiles follow the stackup (no-op unless the project uses them)
+        UpdateImpedanceProfiles( true );
+
         // Note: We must synchronise time domain properties before nets and classes, otherwise the updates
         // called by the board listener events are using stale data
         GetBoard()->SynchronizeTuningProfileProperties();
@@ -1910,6 +1913,10 @@ void PCB_EDIT_FRAME::OnBoardLoaded()
         // Not sure this is the best place to tell the user their rules are buggy, so
         // we'll stay quiet for now.  Feel free to revisit this decision....
     }
+
+    // kicad-custom: impedance profiles follow the stackup (no-op unless the project uses them)
+    m_impedanceChanges.clear();
+    UpdateImpedanceProfiles( false );
 
     GetBoard()->InitializeClearanceCache();
 

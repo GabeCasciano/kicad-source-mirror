@@ -61,6 +61,9 @@ public:
     /// Returns profile renames since the last call. Used to update netclass references
     std::map<wxString, wxString> TakeProfileRenames();
 
+    /// kicad-custom: every rename made while the dialog was open (chains collapsed)
+    const std::map<wxString, wxString>& GetAllProfileRenames() const { return m_allRenames; }
+
     /// Load configuration from the given settings object
     void ImportSettingsFrom( const std::shared_ptr<TUNING_PROFILES>& aOtherParameters );
 
@@ -90,6 +93,9 @@ private:
     BOARD* m_board;
 
     std::unique_ptr<UNITS_PROVIDER> m_unitsProvider;
+
+    /// kicad-custom: all renames taken so far (for the impedance panel's data)
+    std::map<wxString, wxString> m_allRenames;
 
     // Layer / index lookups
     std::map<PCB_LAYER_ID, int> m_copperLayerIdsToIndex;

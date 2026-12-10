@@ -26,6 +26,7 @@
 #include <mail_type.h>
 #include <settings/app_settings.h>
 #include <variant>
+#include <impedance/impedance_recompute.h>
 
 class ACTION_PLUGIN;
 class PCB_SCREEN;
@@ -322,6 +323,25 @@ public:
     void ActivateGalCanvas() override;
 
     void ShowBoardSetupDialog( const wxString& aInitialPage = wxEmptyString, wxWindow* aParent = nullptr );
+
+    /**
+     * kicad-custom impedance profiles: refresh the board's impedance snapshot and, when the
+     * project has managed auto profiles, recompute their rows (fingerprint-gated).  Changes
+     * re-init the DRC engine, mark the board modified and show an info bar message.
+     *
+     * @param aReinitRulesFirst re-init the DRC engine first (after Board Setup), so the rows'
+     *                          minimum widths see the new rules.
+     */
+    void UpdateImpedanceProfiles( bool aReinitRulesFirst );
+
+    /// After the impedance panel edited the tuning profiles: sync, re-init the rules, modify
+    void ApplyImpedanceProfileEdits();
+
+    /// The board's impedance snapshot (refreshed on load, after Board Setup and panel edits)
+    std::shared_ptr<const BOARD_IMPEDANCE> GetBoardImpedance() const;
+
+    /// Row changes made by recomputes since the board was loaded (for the panel's highlights)
+    const std::vector<IMPEDANCE_CHANGE>& GetImpedanceChanges() const { return m_impedanceChanges; }
 
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
@@ -893,6 +913,9 @@ private:
     DIALOG_BOOK_REPORTER*  m_inspectConstraintsDlg;
     DIALOG_BOOK_REPORTER*  m_footprintDiffDlg;
     DIALOG_BOARD_SETUP*    m_boardSetupDlg;
+
+    std::shared_ptr<const BOARD_IMPEDANCE> m_boardImpedance;     ///< kicad-custom impedance
+    std::vector<IMPEDANCE_CHANGE>          m_impedanceChanges;
 
     std::vector<LIB_ID>    m_designBlockHistoryList;
     PCB_DESIGN_BLOCK_PANE* m_designBlocksPane;
