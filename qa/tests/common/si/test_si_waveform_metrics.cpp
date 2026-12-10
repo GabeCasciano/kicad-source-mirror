@@ -111,6 +111,24 @@ BOOST_AUTO_TEST_CASE( SourceT50IsSubtracted )
 }
 
 
+// A wave still ringing when the run ends (an unterminated net) has not settled: no settling time
+BOOST_AUTO_TEST_CASE( StillRingingHasNoSettling )
+{
+    std::vector<double> t, v;
+
+    for( int i = 0; i <= 4000; ++i )
+    {
+        double ti = i * 1e-12;
+        t.push_back( ti );
+        v.push_back( ti < 1e-9 ? 0.0 : 1.0 + 0.2 * std::sin( 2 * M_PI * ( ti - 1e-9 ) / 0.4e-9 ) );
+    }
+
+    SI_EDGE_METRICS m = SiMeasureEdge( t, v, 0.0 );
+    BOOST_CHECK( !std::isnan( m.delay ) );
+    BOOST_CHECK_MESSAGE( std::isnan( m.settling ), "settling " << m.settling );
+}
+
+
 BOOST_AUTO_TEST_CASE( FlatLine )
 {
     std::vector<double> t = { 0.0, 1e-9, 2e-9 };

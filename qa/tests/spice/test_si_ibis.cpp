@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <set>
 
 #include <json_common.h>
 
@@ -121,6 +122,66 @@ BOOST_AUTO_TEST_CASE( UnknownPinFails )
     r = subckt( bad );
     BOOST_CHECK( !r.at( "ok" ).get<bool>() );
     BOOST_CHECK( r.at( "message" ).get<std::string>().find( "NoSuchModel" ) != std::string::npos );
+}
+
+
+// One netlist can hold several IBIS endpoints: a subcircuit's name stands for all that went into it
+BOOST_AUTO_TEST_CASE( NamesDifferBySource )
+{
+    nlohmann::json typ = request( "4", "Output", "driver" );
+
+    nlohmann::json slow = typ;
+    slow["corner"] = "min";
+
+    nlohmann::json later = typ;
+    later["delay"] = 2e-9;
+
+    std::filesystem::path copy = std::filesystem::path( cacheDir() ) / "other_dir" / "ibis_v1_1.ibs";
+    std::filesystem::create_directories( copy.parent_path() );
+    std::filesystem::copy_file( typ["file"].get<std::string>(), copy,
+                                std::filesystem::copy_options::overwrite_existing );
+
+    nlohmann::json other = typ;
+    other["file"] = copy.string();
+
+    std::set<std::string> names;
+
+    for( const nlohmann::json& req : { typ, slow, later, other } )
+    {
+        nlohmann::json r = subckt( req );
+        BOOST_REQUIRE_MESSAGE( r.at( "ok" ).get<bool>(), r.dump() );
+        names.insert( r.at( "subckt_name" ).get<std::string>() );
+    }
+
+    BOOST_CHECK_EQUAL( names.size(), 4u );
+    BOOST_CHECK_EQUAL( subckt( typ ).at( "subckt_name" ).get<std::string>(),
+                       subckt( typ ).at( "subckt_name" ).get<std::string>() );
+}
+
+
+// The corner chosen in the dialog ("typ", "min", "max") reaches KIBIS
+BOOST_AUTO_TEST_CASE( CornerSelectsValues )
+{
+    auto body = []( const std::string& aCorner )
+    {
+        nlohmann::json req = request( "4", "Output", "driver" );
+        req["corner"] = aCorner;
+
+        nlohmann::json r = subckt( req );
+        BOOST_REQUIRE_MESSAGE( r.at( "ok" ).get<bool>(), r.dump() );
+
+        std::string text = r.at( "subckt" ).get<std::string>();
+        std::string name = r.at( "subckt_name" ).get<std::string>();
+
+        for( size_t at; ( at = text.find( name ) ) != std::string::npos; )
+            text.replace( at, name.size(), "X" );
+
+        return text;
+    };
+
+    BOOST_CHECK( body( "min" ) != body( "typ" ) );
+    BOOST_CHECK( body( "max" ) != body( "min" ) );
+    BOOST_CHECK( body( "min" ) == body( "MIN" ) );
 }
 
 

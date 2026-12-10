@@ -463,7 +463,10 @@ bool DIALOG_SI_REFLECTION::loadNet( const wxString& aNet, bool aDiffPair )
     {
         showError( error );
 
-        // Keep what was shown before, if anything
+        // Keep what was shown before, if anything (as the board is now)
+        if( m_haveNet && !m_session.Refresh( nullptr ) )
+            m_haveNet = false;
+
         if( m_haveNet )
         {
             m_netSelector->SetSelectedNet( m_session.Setup().net );
@@ -508,6 +511,7 @@ void DIALOG_SI_REFLECTION::setupToControls()
 
     fillEndpointGrid();
     fillSeriesGrid();
+    m_shownSignature = m_haveNet ? boardSignature() : wxString();
 
     m_runButton->Enable( m_haveNet );
     m_exportButton->Enable( m_haveNet );
@@ -586,6 +590,7 @@ void DIALOG_SI_REFLECTION::fillSeriesGrid()
     const SI_SETUP& setup = m_session.Setup();
 
     m_seriesGrid->ClearRows();
+    m_seriesBoardValues.clear();
 
     if( !m_haveNet )
         return;
@@ -596,6 +601,8 @@ void DIALOG_SI_REFLECTION::fillSeriesGrid()
             continue;
 
         wxString ref = part.part->GetReference();
+        m_seriesBoardValues[ref] = part.part->GetValue();
+
         auto     it = setup.seriesValues.find( ref );
         int      row = m_seriesGrid->GetNumberRows();
 
@@ -734,22 +741,15 @@ bool DIALOG_SI_REFLECTION::controlsToSetup( wxString* aError )
             ep.ibis.corner = wxS( "typ" );
     }
 
-    // Series values: an override only when it differs from the footprint's
-    std::map<wxString, const FOOTPRINT*> parts;
-
-    for( const SI_SERIES_PART& part : m_session.Chain().parts )
-    {
-        if( part.part )
-            parts[part.part->GetReference()] = part.part;
-    }
-
+    // Series values: an override only when it differs from the footprint's (as shown: the board
+    // may have changed since)
     for( int row = 0; row < m_seriesGrid->GetNumberRows(); ++row )
     {
         wxString ref = m_seriesGrid->GetCellValue( row, 0 );
         wxString text = m_seriesGrid->GetCellValue( row, 1 ).Strip( wxString::both );
-        auto     it = parts.find( ref );
+        auto     it = m_seriesBoardValues.find( ref );
 
-        if( it != parts.end() && text == it->second->GetValue() )
+        if( it != m_seriesBoardValues.end() && text == it->second )
         {
             setup.seriesValues.erase( ref );
             continue;
@@ -779,6 +779,50 @@ bool DIALOG_SI_REFLECTION::controlsToSetup( wxString* aError )
 
     m_session.Setup() = setup;
     return true;
+}
+
+
+wxString DIALOG_SI_REFLECTION::boardSignature() const
+{
+    wxString sig;
+
+    for( const SI_ENDPOINT& ep : m_session.Setup().endpoints )
+        sig << ep.pad << wxS( ";" );
+
+    sig << wxS( "|" );
+
+    for( const SI_SERIES_PART& part : m_session.Chain().parts )
+    {
+        if( part.part )
+            sig << part.part->GetReference() << wxS( "=" ) << part.part->GetValue() << wxS( ";" );
+    }
+
+    sig << wxS( "|" );
+
+    for( int net : m_session.Chain().netCodes )
+        sig << net << wxS( "," );
+
+    return sig;
+}
+
+
+void DIALOG_SI_REFLECTION::showBoardChanges()
+{
+    if( !m_haveNet )
+        return;
+
+    // After Build's refresh: the net may be gone, or have new pads, parts or nets
+    if( m_session.Chain().netCodes.empty() )
+    {
+        m_chainLabel->SetLabel( wxString() );
+        m_seriesGrid->ClearRows();
+        m_seriesBoardValues.clear();
+        m_shownSignature.clear();
+        return;
+    }
+
+    if( boardSignature() != m_shownSignature )
+        setupToControls();
 }
 
 
@@ -899,6 +943,13 @@ void DIALOG_SI_REFLECTION::showResults( const std::vector<SI_PROBE_RESULT>& aPro
         m_metricsGrid->SetCellValue( row, MCOL_OVERSHOOT, formatPercent( probe.metrics.overshootPct ) );
         m_metricsGrid->SetCellValue( row, MCOL_RINGBACK, formatPercent( probe.metrics.ringbackPct ) );
         m_metricsGrid->SetCellValue( row, MCOL_SETTLING, formatTime( probe.metrics.settling ) );
+
+        if( !std::isnan( probe.metrics.delay ) && std::isnan( probe.metrics.settling ) )
+        {
+            appendLog( wxString::Format( _( "%s is still ringing when the run ends: its overshoot and ringback are "
+                                            "measured from its last value." ),
+                                         probe.label ) );
+        }
     }
 
     sizeColumns( m_metricsGrid );
@@ -968,15 +1019,18 @@ void DIALOG_SI_REFLECTION::onRun( wxCommandEvent& aEvent )
 
     clearResults();
 
+    // Build refreshes the session from the board as it is now
+    SI_STACKUP_LINE_PARAMS params( *m_frame->GetBoard(), m_session.Setup().copperLoss );
+    SI_KIWAY_IBIS_PROVIDER ibis( m_frame->Kiway(), m_frame->Prj() );
+    SI_BUILD_RESULT        build = m_session.Build( params, &ibis );
+
+    showBoardChanges();
+
     for( const wxString& warning : m_session.Warnings() )
         appendLog( warning );
 
     if( !m_session.SaveSetup() )
         appendLog( _( "The setup isn't saved: the project's reflection analysis settings are from a newer version." ) );
-
-    SI_STACKUP_LINE_PARAMS params( *m_frame->GetBoard(), m_session.Setup().copperLoss );
-    SI_KIWAY_IBIS_PROVIDER ibis( m_frame->Kiway(), m_frame->Prj() );
-    SI_BUILD_RESULT        build = m_session.Build( params, &ibis );
 
     for( const wxString& warning : build.warnings )
         appendLog( warning );
@@ -1033,6 +1087,8 @@ void DIALOG_SI_REFLECTION::onExport( wxCommandEvent& aEvent )
     SI_STACKUP_LINE_PARAMS params( *m_frame->GetBoard(), m_session.Setup().copperLoss );
     SI_KIWAY_IBIS_PROVIDER ibis( m_frame->Kiway(), m_frame->Prj() );
     SI_BUILD_RESULT        build = m_session.Build( params, &ibis );
+
+    showBoardChanges();
 
     if( !build.error.IsEmpty() )
     {

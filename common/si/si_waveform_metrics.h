@@ -35,7 +35,8 @@ struct SI_EDGE_METRICS
     double delay = NAN;        ///< s: first crossing of the 50 % level, minus the source's
     double overshootPct = 0;   ///< furthest excursion beyond vFinal in the edge's direction, % of |swing|
     double ringbackPct = 0;    ///< after that peak, furthest excursion back past vFinal, % of |swing|
-    double settling = NAN;     ///< s: last time outside vFinal ± aBandPct % of |swing|, minus the source's 50 %
+    double settling = NAN;     ///< s: last time outside vFinal ± aBandPct % of |swing|, minus the source's 50 %;
+                               ///< NaN when that is in the last tenth of the run (still ringing)
 };
 
 

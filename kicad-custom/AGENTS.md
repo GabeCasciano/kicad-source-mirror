@@ -271,8 +271,13 @@ pads are plotted with delay, overshoot, ringback and settling.
 - pcbnew never links ngspice: it calls the eeschema kiface through KIWAY
   (`KIFACE_SI_SPICE_RUN`, `KIFACE_SI_IBIS_SUBCKT`; `eeschema/sim/si_spice_service.*`,
   `pcbnew/si/si_spice_client.*`). The one libngspice is shared with the
-  schematic simulator: the service saves and restores its reporter, listener
-  and current plot, and answers "busy" while that simulator runs.
+  schematic simulator: the service saves and restores its reporter, listener,
+  current plot and loaded circuit (eeschema's tuners and multi-run steps rerun
+  it without reloading), answers "busy" while that simulator runs, and fails a
+  run that ends before its stop time ("incomplete").
+- Run and Export rebuild the net from the board as it is then
+  (`SI_SESSION::Build` refreshes; the dialog is modeless and the chain and
+  topology hold board pointers), keeping the setup in the dialog.
 - Code: `common/si/` (models, circuit, netlist writer, waveform metrics),
   `pcbnew/si/` (topology, coupled spans, line params, setup, circuit builder,
   chain adapter, IBIS provider, session), `pcbnew/dialogs/dialog_si_reflection.*`,

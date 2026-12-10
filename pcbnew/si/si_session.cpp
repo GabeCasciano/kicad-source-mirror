@@ -20,6 +20,7 @@
 #include <si/si_session.h>
 
 #include <algorithm>
+#include <functional>
 #include <set>
 
 #include <wx/intl.h>
@@ -63,6 +64,26 @@ SI_SESSION::SI_SESSION( BOARD& aBoard, PROJECT& aProject ) :
 
 
 bool SI_SESSION::SetNet( const wxString& aNet, bool aDiffPair, wxString* aError )
+{
+    return load( aNet, aDiffPair, nullptr, aError );
+}
+
+
+bool SI_SESSION::Refresh( wxString* aError )
+{
+    SI_SETUP current = m_setup;
+
+    if( load( current.net, current.diffPair, &current, aError ) )
+        return true;
+
+    m_chain = SI_CHAIN();
+    m_topology = SI_TOPOLOGY();
+    m_builtPads.clear();
+    return false;
+}
+
+
+bool SI_SESSION::load( const wxString& aNet, bool aDiffPair, const SI_SETUP* aCurrent, wxString* aError )
 {
     auto fail = [&]( const wxString& aMessage )
     {
@@ -113,12 +134,21 @@ bool SI_SESSION::SetNet( const wxString& aNet, bool aDiffPair, wxString* aError 
 
     SI_SETUP setup = SiDefaultSetup( m_board, m_topology, m_chain, pName, aDiffPair );
 
-    // A saved setup for this net, reconciled with the board
-    wxString              warning;
-    std::vector<SI_SETUP> saved = SiSetupsFromJson( savedSection( m_project ), &warning );
+    // The current setup, or a saved one for this net; reconciled with the board
+    std::vector<SI_SETUP> saved;
 
-    if( !warning.IsEmpty() )
-        m_warnings.push_back( warning );
+    if( aCurrent )
+    {
+        saved.push_back( *aCurrent );
+    }
+    else
+    {
+        wxString warning;
+        saved = SiSetupsFromJson( savedSection( m_project ), &warning );
+
+        if( !warning.IsEmpty() )
+            m_warnings.push_back( warning );
+    }
 
     auto it = std::find_if( saved.begin(), saved.end(),
                             [&]( const SI_SETUP& s )
@@ -160,8 +190,7 @@ bool SI_SESSION::SetNet( const wxString& aNet, bool aDiffPair, wxString* aError 
 
             if( !kept )
             {
-                m_warnings.push_back( wxString::Format( _( "Pad %s of the saved setup isn't on the net any more; "
-                                                           "dropped." ),
+                m_warnings.push_back( wxString::Format( _( "Pad %s isn't on the net any more; dropped." ),
                                                         old.pad ) );
             }
         }
@@ -190,9 +219,32 @@ std::vector<wxString> SI_SESSION::SeriesParts() const
 }
 
 
-SI_BUILD_RESULT SI_SESSION::Build( const SI_LINE_PARAMS_SOURCE& aParams, const SI_IBIS_PROVIDER* aIbis ) const
+SI_BUILD_RESULT SI_SESSION::Build( const SI_LINE_PARAMS_SOURCE& aParams, const SI_IBIS_PROVIDER* aIbis )
 {
-    return SiBuildCircuit( m_board, m_topology, m_chain, m_setup, aParams, aIbis );
+    SI_BUILD_RESULT result;
+
+    m_builtPads.clear();
+
+    if( !Refresh( &result.error ) )
+        return result;
+
+    result = SiBuildCircuit( m_board, m_topology, m_chain, m_setup, aParams, aIbis );
+
+    std::set<int> side = SiSideNets( m_board, m_chain, m_setup.net );
+
+    for( const SI_TOPO_NODE& node : m_topology.nodes )
+    {
+        if( node.kind != SI_NODE_KIND::PAD )
+            continue;
+
+        const PAD*       pad = static_cast<const PAD*>( node.item );
+        const FOOTPRINT* fp = pad->GetParentFootprint();
+
+        m_builtPads.push_back( { SiPadName( *pad ), fp ? fp->GetReference() : wxString(),
+                                 side.count( pad->GetNetCode() ) > 0 } );
+    }
+
+    return result;
 }
 
 
@@ -215,7 +267,11 @@ std::vector<SI_PROBE_RESULT> SI_SESSION::Analyse( const SI_BUILD_RESULT& aBuild,
         return it != aBuild.padNodes.end() ? it->second : -1;
     };
 
-    std::set<int> side = SiSideNets( m_board, m_chain, m_setup.net );
+    auto builtPad = [&]( const std::function<bool( const BUILT_PAD& )>& aMatch ) -> const BUILT_PAD*
+    {
+        auto it = std::find_if( m_builtPads.begin(), m_builtPads.end(), aMatch );
+        return it != m_builtPads.end() ? &*it : nullptr;
+    };
 
     for( const SI_ENDPOINT& ep : m_setup.endpoints )
     {
@@ -236,22 +292,17 @@ std::vector<SI_PROBE_RESULT> SI_SESSION::Analyse( const SI_BUILD_RESULT& aBuild,
         if( m_setup.diffPair )
         {
             // P − N, the N pad being the same part's pad on the other side of the pair
-            const PAD* nPad = nullptr;
-            wxString   ref = ep.pad.BeforeLast( '-' );
+            const BUILT_PAD* self = builtPad( [&]( const BUILT_PAD& p )
+                                              {
+                                                  return p.name == ep.pad;
+                                              } );
+            wxString         ref = self ? self->ref : ep.pad.BeforeLast( '-' );
+            const BUILT_PAD* nPad = builtPad( [&]( const BUILT_PAD& p )
+                                              {
+                                                  return !ref.IsEmpty() && p.ref == ref && !p.pSide;
+                                              } );
 
-            for( const SI_TOPO_NODE& node : m_topology.nodes )
-            {
-                const PAD* pad = node.kind == SI_NODE_KIND::PAD ? static_cast<const PAD*>( node.item ) : nullptr;
-
-                if( pad && pad->GetParentFootprint() && pad->GetParentFootprint()->GetReference() == ref
-                    && !side.count( pad->GetNetCode() ) )
-                {
-                    nPad = pad;
-                    break;
-                }
-            }
-
-            int nNode = nPad ? padNode( SiPadName( *nPad ) ) : -1;
+            int nNode = nPad ? padNode( nPad->name ) : -1;
 
             if( nNode >= 0 && wave( nNode ) )
             {

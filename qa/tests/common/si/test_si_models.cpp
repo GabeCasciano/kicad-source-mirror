@@ -76,6 +76,9 @@ BOOST_AUTO_TEST_CASE( ParseComponentValue )
         { "2.2u", 2.2e-6 },      { "2.2\xC2\xB5" "F", 2.2e-6 },
         { "10p", 1e-11 },        { "33R 1%", 33.0 },     { "DNP", std::nullopt },
         { "", std::nullopt },
+        // a space before the prefix or unit
+        { "4.7 k", 4700.0 },     { "1 k", 1000.0 },      { "100 nF", 1e-7 },
+        { "33 \xCE\xA9", 33.0 }, { "100 10%", 100.0 },   { "10 5", 10.0 },
     };
 
     for( const auto& [text, expected] : cases )

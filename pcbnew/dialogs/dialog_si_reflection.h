@@ -20,6 +20,7 @@
 #ifndef PCBNEW_DIALOGS_DIALOG_SI_REFLECTION_H
 #define PCBNEW_DIALOGS_DIALOG_SI_REFLECTION_H
 
+#include <map>
 #include <vector>
 
 #include <dialog_shim.h>
@@ -69,6 +70,13 @@ private:
     void fillSeriesGrid();
     wxString chainText() const;
 
+    /// What the grids show of the board (pads, series parts and values, chain nets): only right
+    /// after the session was refreshed
+    wxString boardSignature() const;
+
+    /// Show what Build's refresh found changed on the board
+    void showBoardChanges();
+
     void showError( const wxString& aMessage );
     void clearResults();
     void showResults( const std::vector<SI_PROBE_RESULT>& aProbes );
@@ -87,6 +95,9 @@ private:
     SI_SESSION      m_session;
     bool            m_haveNet = false;
     wxString        m_ibisDir;
+
+    std::map<wxString, wxString> m_seriesBoardValues;    ///< series part values as last shown
+    wxString                     m_shownSignature;       ///< boardSignature() as last shown
 
     WX_INFOBAR*   m_infoBar = nullptr;
     NET_SELECTOR* m_netSelector = nullptr;

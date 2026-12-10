@@ -30,7 +30,8 @@ std::string SiEncodeRunRequest( const SI_CIRCUIT& aCircuit, double aTimeoutS )
 {
     nlohmann::json request = { { "netlist", SiWriteNetlist( aCircuit ) },
                                { "vectors", SiProbeVectors( aCircuit ) },
-                               { "timeout_s", aTimeoutS } };
+                               { "timeout_s", aTimeoutS },
+                               { "tstop_s", aCircuit.tStop } };
     return request.dump();
 }
 

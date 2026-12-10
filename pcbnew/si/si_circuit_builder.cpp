@@ -560,7 +560,8 @@ bool CIRCUIT_BUILDER::addSeriesParts()
         if( a == m_result.padNodes.end() || b == m_result.padNodes.end() )
             continue;   // a pad the topology didn't reach is already an error
 
-        // The kind by reference prefix: R, C, L; anything else (FB, JP, …) is a short
+        // The kind by reference prefix: C, L, R or a resistor network (RN, RA, …) or array; anything
+        // else (FB, JP, …) is a short, unless the user gave it a value (then a resistor)
         wxString prefix;
 
         for( wxUniChar ch : ref )
@@ -575,12 +576,19 @@ bool CIRCUIT_BUILDER::addSeriesParts()
 
         SI_LUMPED::KIND kind = SI_LUMPED::KIND::R;
         std::string     label = "series " + ref.ToStdString();
+        auto            over = m_setup.seriesValues.find( ref );
+        const wxString  libItem = part.part->GetFPID().GetLibItemName();
 
         if( prefix == wxS( "C" ) )
+        {
             kind = SI_LUMPED::KIND::C;
+        }
         else if( prefix == wxS( "L" ) )
+        {
             kind = SI_LUMPED::KIND::L;
-        else if( prefix != wxS( "R" ) )
+        }
+        else if( !prefix.StartsWith( wxS( "R" ) ) && !libItem.StartsWith( wxS( "R_Array_" ) )
+                 && over == m_setup.seriesValues.end() )
         {
             m_result.warnings.push_back( wxString::Format( _( "%s treated as a short." ), ref ) );
             c.lumped.push_back( { SI_LUMPED::KIND::R, a->second, b->second, 1e-3, label } );
@@ -588,7 +596,6 @@ bool CIRCUIT_BUILDER::addSeriesParts()
         }
 
         std::optional<double> value;
-        auto                  over = m_setup.seriesValues.find( ref );
 
         if( over != m_setup.seriesValues.end() )
             value = over->second;

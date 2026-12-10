@@ -63,6 +63,14 @@ public:
      */
     bool SetNet( const wxString& aNet, bool aDiffPair, wxString* aError );
 
+    /**
+     * Chain and topology again from the board as it is now (the dialog is modeless, the board
+     * may have changed), keeping the setup — reconciled like a saved one.  False, with no chain
+     * and no topology, when the net is gone.  The chain and topology hold board pointers: refresh
+     * before using them after the board may have changed.
+     */
+    bool Refresh( wxString* aError );
+
     SI_SETUP&                    Setup() { return m_setup; }
     const SI_SETUP&              Setup() const { return m_setup; }
     const SI_TOPOLOGY&           Topology() const { return m_topology; }
@@ -72,11 +80,13 @@ public:
     /// The footprints of the series parts on the chain, by reference
     std::vector<wxString> SeriesParts() const;
 
-    SI_BUILD_RESULT Build( const SI_LINE_PARAMS_SOURCE& aParams, const SI_IBIS_PROVIDER* aIbis ) const;
+    /// The circuit of the board as it is now: refreshes first
+    SI_BUILD_RESULT Build( const SI_LINE_PARAMS_SOURCE& aParams, const SI_IBIS_PROVIDER* aIbis );
 
     /**
      * The probed waves with their edge metrics: drivers first, then receivers, each in setup order;
-     * in a pair one wave per part, P − N.
+     * in a pair one wave per part, P − N.  Uses no board item (the board may change while
+     * ngspice runs).
      */
     std::vector<SI_PROBE_RESULT> Analyse( const SI_BUILD_RESULT& aBuild, const SI_RUN_RESULT& aRun ) const;
 
@@ -84,12 +94,24 @@ public:
     bool SaveSetup();
 
 private:
+    /// SetNet with aCurrent null (the saved setup), Refresh with the current one
+    bool load( const wxString& aNet, bool aDiffPair, const SI_SETUP* aCurrent, wxString* aError );
+
+    /// A pad of the last build, for Analyse
+    struct BUILT_PAD
+    {
+        wxString name;      ///< "R2-1"
+        wxString ref;       ///< "R2"
+        bool     pSide;     ///< on the setup net's side of the chain
+    };
+
     BOARD&                m_board;
     PROJECT&              m_project;
     SI_SETUP              m_setup;
     SI_CHAIN              m_chain;
     SI_TOPOLOGY           m_topology;
     std::vector<wxString> m_warnings;
+    std::vector<BUILT_PAD> m_builtPads;
 };
 
 #endif // PCBNEW_SI_SI_SESSION_H

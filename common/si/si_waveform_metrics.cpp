@@ -20,6 +20,7 @@
 #include <si/si_waveform_metrics.h>
 
 #include <algorithm>
+#include <cmath>
 
 
 SI_EDGE_METRICS SiMeasureEdge( const std::vector<double>& aT, const std::vector<double>& aV, double aSourceT50,
@@ -108,6 +109,11 @@ SI_EDGE_METRICS SiMeasureEdge( const std::vector<double>& aT, const std::vector<
 
         m.settling = aT[last] + f * ( aT[last + 1] - aT[last] ) - aSourceT50;
     }
+
+    // Still leaving the band in the last tenth of the run: not settled (vFinal is just the last
+    // sample of a ringing wave)
+    if( last < n && aT[last] >= aT[n - 1] - 0.1 * ( aT[n - 1] - aT.front() ) )
+        m.settling = NAN;
 
     return m;
 }

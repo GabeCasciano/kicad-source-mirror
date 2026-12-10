@@ -21,7 +21,11 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <functional>
 #include <mutex>
+
+#include <fmt/format.h>
 
 #include <wx/filename.h>
 #include <wx/utils.h>
@@ -101,8 +105,9 @@ private:
 
 /**
  * Borrows the simulator for one SI run: installs its own reporter and listener and remembers
- * eeschema's (and the current plot); on exit waits for the run's last callback, then puts
- * eeschema's back, also when unwinding.
+ * eeschema's (and the current plot, and the circuit it loaded); on exit waits for the run's last
+ * callback, then puts eeschema's back, also when unwinding.  The circuit matters: eeschema's
+ * tuners and multi-run steps rerun it without loading it again.
  */
 class SI_SIM_GUARD
 {
@@ -111,7 +116,8 @@ public:
             m_sim( aSim ),
             m_oldReporter( aSim.GetReporter() ),
             m_oldListener( aSim.GetSimStateListener() ),
-            m_oldPlot( aSim.CurrentPlotName() )
+            m_oldPlot( aSim.CurrentPlotName() ),
+            m_oldNetlist( aSim.GetNetlist() )
     {
         m_sim.SetReporter( &m_reporter );
         m_sim.SetSimStateListener( &m_listener );
@@ -121,6 +127,10 @@ public:
     {
         if( m_ran )
             m_listener.WaitIdle( std::chrono::milliseconds( 1000 ) );
+
+        // LoadNetlist replaced eeschema's circuit (its plots stay); load it again
+        if( !m_oldNetlist.empty() && m_sim.GetNetlist() != m_oldNetlist && !m_sim.IsRunning() )
+            m_sim.LoadNetlist( m_oldNetlist );
 
         m_sim.SetSimStateListener( m_oldListener );
         m_sim.SetReporter( m_oldReporter );
@@ -139,6 +149,7 @@ private:
     REPORTER*           m_oldReporter;
     SIM_STATE_LISTENER* m_oldListener;
     wxString            m_oldPlot;
+    std::string         m_oldNetlist;
     SI_LOG_REPORTER     m_reporter;
     SI_STATE_LISTENER   m_listener;
     bool                m_ran = false;
@@ -166,6 +177,7 @@ bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PR
     std::string              netlist;
     std::vector<std::string> vectors;
     double                   timeout = 60.0;
+    double                   tStop = 0.0;
 
     try
     {
@@ -173,6 +185,7 @@ bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PR
         netlist = request.at( "netlist" ).get<std::string>();
         vectors = request.value( "vectors", std::vector<std::string>() );
         timeout = request.value( "timeout_s", 60.0 );
+        tStop = request.value( "tstop_s", 0.0 );
     }
     catch( const std::exception& e )
     {
@@ -247,6 +260,14 @@ bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PR
             {
                 error = "no_results";
                 message = "ngspice produced no time vector.";
+            }
+            else if( tStop > 0 && time.back() < tStop * ( 1 - 1e-3 ) )
+            {
+                // ngspice gave up ("timestep too small") or was stopped: a partial wave would
+                // measure as a result
+                error = "incomplete";
+                message = fmt::format( "The simulation stopped at {:.4g} ns of {:.4g} ns.", time.back() * 1e9,
+                                       tStop * 1e9 );
             }
 
             for( const std::string& name : vectors )
@@ -375,15 +396,28 @@ bool SiIbisSubckt( const std::string& aRequestJson, std::string& aResponseJson )
         {
             KIBIS_PARAMETER params;
 
+            // KIBIS knows "MIN" and "MAX"; anything else is typical
+            std::string kibisCorner = corner;
+
+            for( char& ch : kibisCorner )
+                ch = (char) std::toupper( (unsigned char) ch );
+
             for( IBIS_CORNER* c : { &params.m_Rpin, &params.m_Lpin, &params.m_Cpin, &params.m_Ccomp,
                                     &params.m_supply } )
             {
-                params.SetCornerFromString( *c, corner );
+                params.SetCornerFromString( *c, kibisCorner );
             }
 
-            // A SPICE name from the pin and the model: [A-Za-z0-9_]
-            name = "ibis_" + component + "_" + pin + "_" + model + ( role == "driver" ? "_drv" : "_rx" )
-                   + ( inverted ? "_inv" : "" );
+            // A SPICE name from the pin and the model, [A-Za-z0-9_], and a hash of everything else
+            // that shapes the subcircuit: one netlist may hold the same pin at another corner, from
+            // another file or (a driver) with other timing
+            const std::string source = fmt::format( "{}\n{}\n{}\n{:.17g}\n{:.17g}", file, kibisCorner, role,
+                                                    role == "driver" ? delay : 0.0,
+                                                    role == "driver" ? duration : 0.0 );
+
+            name = fmt::format( "ibis_{}_{}_{}_{}{}_{:08x}", component, pin, model,
+                                role == "driver" ? "drv" : "rx", inverted ? "_inv" : "",
+                                (uint32_t) std::hash<std::string>()( source ) );
 
             for( char& ch : name )
             {

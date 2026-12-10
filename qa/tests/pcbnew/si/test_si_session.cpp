@@ -26,6 +26,7 @@
 
 #include <board.h>
 #include <json_common.h>
+#include <pcb_track.h>
 #include <project.h>
 #include <project/project_file.h>
 #include <settings/settings_manager.h>
@@ -259,6 +260,39 @@ BOOST_AUTO_TEST_CASE( AnalyseSingleEnded )
 
     // Source 50 % at delay + t_r / 0.8 / 2 = 500 ps + 312.5 ps; receiver 50 % at 1.5 ns
     BOOST_CHECK_CLOSE( probes[1].metrics.delay, 1.5e-9 - 0.8125e-9, 1e-6 );
+}
+
+
+BOOST_AUTO_TEST_CASE( BuildSeesBoardEdits )
+{
+    SI_SESSION session( *m_board, Project() );
+    wxString   error;
+    BOOST_REQUIRE_MESSAGE( session.SetNet( wxS( "STRAIGHT" ), false, &error ), error );
+    BOOST_REQUIRE( session.Build( m_params, nullptr ).error.IsEmpty() );
+
+    session.Setup().endpoints[0].rs = 33.0;    // an edit in the dialog, not saved
+
+    // Unroute the net after loading it (the dialog is modeless)
+    std::vector<std::unique_ptr<PCB_TRACK>> removed;
+    std::vector<PCB_TRACK*>                 tracks( m_board->Tracks().begin(), m_board->Tracks().end() );
+
+    for( PCB_TRACK* track : tracks )
+    {
+        if( track->GetNetname() == wxS( "STRAIGHT" ) )
+        {
+            m_board->Remove( track );
+            removed.emplace_back( track );
+        }
+    }
+
+    BOOST_REQUIRE( !removed.empty() );
+
+    SI_BUILD_RESULT r = session.Build( m_params, nullptr );
+    BOOST_CHECK_MESSAGE( !r.error.IsEmpty(), "built from the copper as it was when the net was loaded" );
+    BOOST_CHECK( session.Topology().edges.empty() );
+    BOOST_REQUIRE_EQUAL( session.Setup().endpoints.size(), 2u );
+    BOOST_CHECK( session.Setup().endpoints[0].pad == wxS( "R1-1" ) );
+    BOOST_CHECK_EQUAL( session.Setup().endpoints[0].rs, 33.0 );   // the dialog's setup, not the saved one
 }
 
 BOOST_AUTO_TEST_CASE( ActionRegistered )

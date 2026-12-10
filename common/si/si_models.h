@@ -84,7 +84,8 @@ double SiCopperRPerM( double aWidthM, double aThicknessM, double aRho = 1.72e-8 
 
 /**
  * A part value as written on a footprint: "33", "33R", "4k7", "4R7", "1M" (mega), "1m" (milli),
- * "100nF", "2.2µF", "10p".  Only the first whitespace-separated token is read; SI prefixes
+ * "100nF", "2.2µF", "10p", "4.7 k", "100 nF".  Only the first whitespace-separated token is read
+ * (joined to the next when it is a bare number and the next starts with a letter); SI prefixes
  * p n u µ m k M G; R, k or M between digits act as the decimal point; trailing F, H, R, Ω or
  * "ohm" are ignored.  Nothing for anything else ("DNP", "").
  */

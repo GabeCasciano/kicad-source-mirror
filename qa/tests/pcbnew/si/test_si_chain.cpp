@@ -160,6 +160,42 @@ BOOST_AUTO_TEST_CASE( UnparseableValueNeedsOverride )
 }
 
 
+// Resistor networks and arrays (RN, RA, RP, …) are resistors, not shorts
+BOOST_AUTO_TEST_CASE( ResistorNetworkIsResistor )
+{
+    FOOTPRINT* part = m_board->FindFootprintByReference( wxS( "R1" ) );
+    BOOST_REQUIRE( part );
+    part->SetReference( wxS( "RN1" ) );
+
+    SI_BUILD_RESULT r = Build( wxS( "NET_A" ) );
+    BOOST_REQUIRE_MESSAGE( r.error.IsEmpty(), r.error );
+    BOOST_CHECK_EQUAL( lumped( r.circuit, SI_LUMPED::KIND::R, 33.0 ).size(), 1u );
+    BOOST_CHECK( lumped( r.circuit, SI_LUMPED::KIND::R, 1e-3 ).empty() );
+}
+
+
+// Another part is a short, unless the user gives it a value
+BOOST_AUTO_TEST_CASE( OverrideAppliesToAnyPart )
+{
+    FOOTPRINT* part = m_board->FindFootprintByReference( wxS( "R1" ) );
+    BOOST_REQUIRE( part );
+    part->SetReference( wxS( "FB1" ) );
+
+    SI_BUILD_RESULT r = Build( wxS( "NET_A" ) );
+    BOOST_REQUIRE_MESSAGE( r.error.IsEmpty(), r.error );
+    BOOST_CHECK_EQUAL( lumped( r.circuit, SI_LUMPED::KIND::R, 1e-3 ).size(), 1u );
+
+    r = Build( wxS( "NET_A" ),
+               []( SI_SETUP& s )
+               {
+                   s.seriesValues[wxS( "FB1" )] = 10.0;
+               } );
+    BOOST_REQUIRE_MESSAGE( r.error.IsEmpty(), r.error );
+    BOOST_CHECK_EQUAL( lumped( r.circuit, SI_LUMPED::KIND::R, 10.0 ).size(), 1u );
+    BOOST_CHECK( lumped( r.circuit, SI_LUMPED::KIND::R, 1e-3 ).empty() );
+}
+
+
 BOOST_AUTO_TEST_CASE( DnpPartSplitsChain )
 {
     SI_CHAIN chain = SiChainForNet( *m_board, NetCode( wxS( "NET_G" ) ) );

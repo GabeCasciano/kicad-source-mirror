@@ -47,6 +47,8 @@ BOOST_AUTO_TEST_CASE( EncodeDecode )
     BOOST_CHECK_EQUAL( request["netlist"].get<std::string>(), SiWriteNetlist( c ) );
     BOOST_CHECK( request["vectors"].get<std::vector<std::string>>() == SiProbeVectors( c ) );
     BOOST_CHECK_EQUAL( request["timeout_s"].get<double>(), 60.0 );
+    BOOST_REQUIRE( request.contains( "tstop_s" ) );    // the service checks the run got there
+    BOOST_CHECK_EQUAL( request["tstop_s"].get<double>(), 1e-9 );
 
     SI_RUN_RESULT busy = SiDecodeRunResponse( R"({"ok":false,"error":"busy","message":"m","log":"l"})" );
     BOOST_CHECK( !busy.ok );

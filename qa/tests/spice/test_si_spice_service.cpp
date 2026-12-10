@@ -46,7 +46,8 @@ nlohmann::json request( const SI_CIRCUIT& aCircuit, double aTimeout = 60 )
 {
     return { { "netlist", SiWriteNetlist( aCircuit ) },
              { "vectors", SiProbeVectors( aCircuit ) },
-             { "timeout_s", aTimeout } };
+             { "timeout_s", aTimeout },
+             { "tstop_s", aCircuit.tStop } };
 }
 
 
@@ -228,6 +229,52 @@ BOOST_AUTO_TEST_CASE( CoupledLinesRunRepeatedly )
     }
 
     sim->Command( "unset ngbehavior" );
+}
+
+
+// A transient that ends before its stop time (ngspice gave up, or was stopped) is no result
+BOOST_AUTO_TEST_CASE( IncompleteRunIsAnError )
+{
+    SI_CIRCUIT     c = SiTestLineCircuit( 50, 50 );
+    nlohmann::json req = request( c );
+    req["tstop_s"] = 2 * c.tStop;     // the netlist stops half way
+
+    nlohmann::json r = run( req );
+    BOOST_CHECK( !r["ok"].get<bool>() );
+    BOOST_CHECK_EQUAL( r["error"].get<std::string>(), "incomplete" );
+    BOOST_CHECK( r["time"].empty() );
+    BOOST_CHECK( r["vectors"].empty() );
+
+    BOOST_CHECK( run( request( c ) )["ok"].get<bool>() );
+}
+
+
+// eeschema's tuners and multi-run steps rerun the circuit it loaded, without loading it again
+BOOST_AUTO_TEST_CASE( LeavesLoadedCircuit )
+{
+    DETACH_ON_EXIT                   detach;
+    std::shared_ptr<SPICE_SIMULATOR> sim = SIMULATOR::CreateInstance( "ngspice" );
+    BOOST_REQUIRE( sim );
+
+    const std::string divider = "* schematic\nV1 in 0 DC 3\nR1 in out 2k\nR2 out 0 1k\n.op\n.end\n";
+    BOOST_REQUIRE( sim->LoadNetlist( divider ) );
+
+    BOOST_REQUIRE( run( request( SiTestLineCircuit( 50, 50 ) ) )["ok"].get<bool>() );
+    BOOST_CHECK_EQUAL( sim->GetNetlist(), divider );
+
+    BOOST_REQUIRE( sim->Run() );
+
+    // bg_run: the background thread may not have started yet
+    int waits = 0;
+
+    do
+    {
+        std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
+    } while( sim->IsRunning() && ++waits < 250 );
+
+    std::vector<double> out = sim->GetRealVector( "v(out)" );
+    BOOST_REQUIRE_EQUAL( out.size(), 1u );
+    BOOST_CHECK_CLOSE( out[0], 1.0, 1e-6 );
 }
 
 

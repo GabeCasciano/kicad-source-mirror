@@ -128,24 +128,27 @@ bool isUnitSuffix( const std::string& aRest )
     return false;
 }
 
-} // namespace
 
-
-std::optional<double> SiParseComponentValue( const std::string& aValue )
+/// The whitespace-separated token at or after aPos (advancing aPos past it)
+std::string nextToken( const std::string& aText, size_t& aPos )
 {
-    // the first whitespace-separated token
-    size_t begin = 0;
+    while( aPos < aText.size() && std::isspace( (unsigned char) aText[aPos] ) )
+        ++aPos;
 
-    while( begin < aValue.size() && std::isspace( (unsigned char) aValue[begin] ) )
-        ++begin;
+    size_t begin = aPos;
 
-    size_t end = begin;
+    while( aPos < aText.size() && !std::isspace( (unsigned char) aText[aPos] ) )
+        ++aPos;
 
-    while( end < aValue.size() && !std::isspace( (unsigned char) aValue[end] ) )
-        ++end;
+    return aText.substr( begin, aPos - begin );
+}
 
-    std::string token = aValue.substr( begin, end - begin );
-    size_t      pos = 0;
+
+/// One token: digits, an optional SI prefix (or "4k7" style), an optional unit
+std::optional<double> parseToken( const std::string& aToken )
+{
+    const std::string& token = aToken;
+    size_t             pos = 0;
     std::string digits;
 
     while( pos < token.size() && ( std::isdigit( (unsigned char) token[pos] ) || token[pos] == '.' ) )
@@ -182,4 +185,27 @@ std::optional<double> SiParseComponentValue( const std::string& aValue )
         return std::nullopt;
 
     return mantissa * multiplier;
+}
+
+} // namespace
+
+
+std::optional<double> SiParseComponentValue( const std::string& aValue )
+{
+    // The first whitespace-separated token; "4.7 k", "100 nF": a bare number joined to the prefix
+    // or unit after it (but "33 1%" is 33)
+    size_t      at = 0;
+    std::string token = nextToken( aValue, at );
+    std::string next = nextToken( aValue, at );
+
+    bool bareNumber = !token.empty()
+                      && token.find_first_not_of( "0123456789." ) == std::string::npos;
+
+    if( bareNumber && !next.empty() && !std::isdigit( (unsigned char) next[0] ) )
+    {
+        if( std::optional<double> joined = parseToken( token + next ) )
+            return joined;
+    }
+
+    return parseToken( token );
 }
