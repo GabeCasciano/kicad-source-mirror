@@ -38,7 +38,9 @@
 
 struct PDN_SOLVER_OPTIONS
 {
-    size_t m_DirectLimit = 1'500'000;      ///< above this many unknowns: conjugate gradients
+    /// Above this many unknowns: conjugate gradients.  The direct factorisation cannot be
+    /// cancelled part-way, so it is kept to systems it finishes in about a second.
+    size_t m_DirectLimit = 250'000;
     double m_IterativeTolerance = 1e-10;   ///< relative residual of the iterative solve
 };
 

@@ -177,6 +177,42 @@ BOOST_AUTO_TEST_CASE( RotatedPadAnchorArea )
 }
 
 
+BOOST_AUTO_TEST_CASE( CurvedPortPadAnchorInsideCopper )
+{
+    // A free (thermal-relieved) round pad edge is the copper boundary. The anchor must follow
+    // the same polygon, or it bulges out of the copper between the copper's chord vertices.
+    for( PAD_SHAPE shape : { PAD_SHAPE::CIRCLE, PAD_SHAPE::ROUNDRECT } )
+    {
+        std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard( ZONE_CONNECTION::THERMAL );
+        PAD* pad = PDN_TEST::AddSmdPad( *board, wxS( "U3" ), VECTOR2D( 26, 5 ), VECTOR2D( 3, 3 ), F_Cu,
+                                        netCode( *board, wxS( "+3V3" ) ) );
+        pad->SetShape( PADSTACK::ALL_LAYERS, shape );
+
+        if( shape == PAD_SHAPE::ROUNDRECT )
+            pad->SetRoundRectRadiusRatio( PADSTACK::ALL_LAYERS, 0.25 );
+
+        board->BuildConnectivity();
+        KI_TEST::FillZones( board.get() );
+
+        PDN_EXTRACTED ex = extractPlus( *board, { pad->m_Uuid } );
+        BOOST_REQUIRE( ex.m_PortPads.count( pad->m_Uuid ) );
+        const PDN_TERMINAL& terminal = ex.m_PortPads.at( pad->m_Uuid );
+        BOOST_REQUIRE_EQUAL( terminal.m_Anchors.size(), 1u );
+
+        auto [layer, anchor] = findAnchor( ex, terminal.m_Anchors[0] );
+        BOOST_REQUIRE( anchor );
+        const PDN_LAYER_GEOMETRY* front = layerOf( ex, F_Cu );
+        BOOST_REQUIRE( front );
+
+        SHAPE_POLY_SET outside = anchor->m_Shape;
+        outside.BooleanSubtract( front->m_Copper );
+        BOOST_TEST_MESSAGE( "shape " << int( shape ) << ": anchor area outside copper " << areaMm2( outside )
+                                     << " mm2" );
+        BOOST_CHECK_SMALL( areaMm2( outside ), 1e-5 );
+    }
+}
+
+
 BOOST_AUTO_TEST_CASE( OtherNetExcluded )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();

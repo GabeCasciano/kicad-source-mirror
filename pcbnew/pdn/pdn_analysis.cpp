@@ -25,6 +25,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 #include <board.h>
 #include <footprint.h>
@@ -126,6 +127,13 @@ std::vector<PART> findParts( const BOARD& aBoard, const std::vector<PDN_PART_SET
 
         if( !fp )
             continue;
+
+        if( !aSinks && !( std::abs( settings.m_Value ) > 0.0 ) )
+        {
+            aOut.m_Errors.push_back( wxString::Format( _( "%s has no voltage: set a voltage for it" ),
+                                                       fp->GetReference() ) );
+            continue;
+        }
 
         if( aSinks && !( std::abs( settings.m_Value ) > 0.0 ) )
         {
@@ -288,6 +296,109 @@ std::shared_ptr<PDN_FIELD> makeField( const PDN_PROBLEM& aProblem, std::vector<P
     return field;
 }
 
+/// Area of a polygon set in mm^2 (outlines less holes)
+double polyAreaMm2( const SHAPE_POLY_SET& aPoly )
+{
+    double iu2 = 0.0;
+
+    for( int o = 0; o < aPoly.OutlineCount(); ++o )
+    {
+        iu2 += aPoly.COutline( o ).Area( true );
+
+        for( int h = 0; h < aPoly.HoleCount( o ); ++h )
+            iu2 -= aPoly.CHole( o, h ).Area( true );
+    }
+
+    return iu2 / ( pcbIUScale.IU_PER_MM * pcbIUScale.IU_PER_MM );
+}
+
+
+/// |J| is averaged over this radius for the headline peak
+constexpr double J_AVERAGE_RADIUS_MM = 0.5;
+
+
+/**
+ * The largest |J| averaged, by area, over the triangles whose centroids lie within aRadiusMm of
+ * a triangle's centroid; and that centroid (mm).  At the corners of pads and of the copper |J| is
+ * singular, so the single worst triangle grows without bound as the mesh is refined and nearly
+ * always sits at a pad; the average over a fixed disc converges.  Only copper triangles count,
+ * so a narrow neck keeps its own density.
+ */
+std::pair<double, VECTOR2D> peakAveragedJ( const PDN_MESH& aMesh, const std::vector<double>& aTriJ,
+                                           double aRadiusMm )
+{
+    const size_t          n = std::min( aMesh.m_Tris.size(), aTriJ.size() );
+    std::vector<VECTOR2D> centroid( n );
+    std::vector<double>   area( n );
+
+    std::unordered_map<uint64_t, std::vector<int>> cells;
+
+    auto cellOf = [&]( const VECTOR2D& aP )
+    {
+        return std::pair<int, int>( (int) std::floor( aP.x / aRadiusMm ), (int) std::floor( aP.y / aRadiusMm ) );
+    };
+
+    auto key = []( int aX, int aY ) { return ( uint64_t( uint32_t( aX ) ) << 32 ) | uint32_t( aY ); };
+
+    for( size_t t = 0; t < n; ++t )
+    {
+        if( std::isnan( aTriJ[t] ) )
+            continue;
+
+        const VECTOR2D& a = aMesh.m_Nodes[aMesh.m_Tris[t][0]];
+        const VECTOR2D& b = aMesh.m_Nodes[aMesh.m_Tris[t][1]];
+        const VECTOR2D& c = aMesh.m_Nodes[aMesh.m_Tris[t][2]];
+
+        centroid[t] = ( a + b + c ) / 3.0;
+        area[t] = std::abs( ( b - a ).Cross( c - a ) ) / 2.0;
+
+        const auto [cx, cy] = cellOf( centroid[t] );
+        cells[key( cx, cy )].push_back( (int) t );
+    }
+
+    const double r2 = aRadiusMm * aRadiusMm;
+    double       best = 0.0;
+    VECTOR2D     bestPos;
+
+    for( size_t t = 0; t < n; ++t )
+    {
+        if( std::isnan( aTriJ[t] ) )
+            continue;
+
+        const auto [cx, cy] = cellOf( centroid[t] );
+        double     sumA = 0.0;
+        double     sumJA = 0.0;
+
+        for( int dx = -1; dx <= 1; ++dx )
+        {
+            for( int dy = -1; dy <= 1; ++dy )
+            {
+                auto it = cells.find( key( cx + dx, cy + dy ) );
+
+                if( it == cells.end() )
+                    continue;
+
+                for( int u : it->second )
+                {
+                    if( ( centroid[u] - centroid[t] ).SquaredEuclideanNorm() > r2 )
+                        continue;
+
+                    sumA += area[u];
+                    sumJA += area[u] * aTriJ[u];
+                }
+            }
+        }
+
+        if( sumA > 0.0 && sumJA / sumA > best )
+        {
+            best = sumJA / sumA;
+            bestPos = centroid[t];
+        }
+    }
+
+    return { best, bestPos };
+}
+
 } // namespace
 
 
@@ -302,7 +413,7 @@ PDN_RUN_OPTIONS PdnOptionsFromSettings( const PDN_ANALYSIS_SETTINGS& aSettings )
     PDN_RUN_OPTIONS options;
 
     if( aSettings.m_MeshMaxEdgeMm > 0.0 )
-        options.m_Mesh.m_MaxEdgeMm = aSettings.m_MeshMaxEdgeMm;
+        options.m_Mesh.m_MaxEdgeMm = std::max( PDN_MIN_MESH_MM, aSettings.m_MeshMaxEdgeMm );
 
     return options;
 }
@@ -322,6 +433,14 @@ PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSett
     }
 
     const NETINFO_ITEM* returnNet = nullptr;
+
+    if( aSettings.m_ReturnNet == aSettings.m_Net )
+    {
+        out.m_Errors.push_back( wxString::Format( _( "The return net cannot be %s itself: choose another "
+                                                     "return net or none" ),
+                                                  aSettings.m_Net ) );
+        return out;
+    }
 
     if( !aSettings.m_ReturnNet.IsEmpty() )
     {
@@ -418,7 +537,10 @@ PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSett
 }
 
 
-PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( double )>& aProgress )
+namespace
+{
+
+PDN_RESULT computeUnguarded( const PDN_PREPARED& aPrepared, const std::function<bool( double )>& aProgress )
 {
     const auto start = std::chrono::steady_clock::now();
     PDN_RESULT result;
@@ -450,15 +572,38 @@ PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( 
     if( !report( 0.1 ) )
         return cancelledResult();
 
+    // Nothing drives the net: there is nothing to solve
+    if( aPrepared.m_Power.m_Sources.empty() )
+        return result;
+
     std::vector<const PDN_PROBLEM*> problems = { &aPrepared.m_Power };
 
     if( aPrepared.m_Return )
         problems.push_back( &*aPrepared.m_Return );
 
     size_t layerCount = 0;
+    double copperMm2 = 0.0;
 
     for( const PDN_PROBLEM* problem : problems )
+    {
         layerCount += problem->m_Layers.size();
+
+        for( const PDN_LAYER_GEOMETRY& layer : problem->m_Layers )
+            copperMm2 += polyAreaMm2( layer.m_Copper );
+    }
+
+    // Refuse before meshing what would not fit in memory: a mesh of edge h has about
+    // area / (sqrt(3)/4 h^2) triangles.
+    const double h = aPrepared.m_Options.m_Mesh.m_MaxEdgeMm;
+    const double estimate = copperMm2 / ( std::sqrt( 3.0 ) / 4.0 * h * h );
+
+    if( estimate > double( aPrepared.m_Options.m_MaxTriangles ) )
+    {
+        result.m_Errors.push_back( wxString::Format( _( "The mesh would have about %.1f million triangles: "
+                                                        "use a larger mesh size" ),
+                                                     estimate / 1e6 ) );
+        return result;
+    }
 
     // Mesh: 0.1 .. 0.7
     std::vector<std::vector<PDN_MESH>> meshes( problems.size() );
@@ -617,18 +762,10 @@ PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( 
 
         for( size_t l = 0; l < meshes[p].size() && l < solutions[p].m_TriJ.size(); ++l )
         {
-            const PDN_MESH& mesh = meshes[p][l];
+            const auto [j, c] = peakAveragedJ( meshes[p][l], solutions[p].m_TriJ[l], J_AVERAGE_RADIUS_MM );
 
-            for( size_t t = 0; t < mesh.m_Tris.size() && t < solutions[p].m_TriJ[l].size(); ++t )
+            if( j > result.m_MaxJ )
             {
-                const double j = solutions[p].m_TriJ[l][t];
-
-                if( std::isnan( j ) || j <= result.m_MaxJ )
-                    continue;
-
-                const auto& tri = mesh.m_Tris[t];
-                const VECTOR2D c = ( mesh.m_Nodes[tri[0]] + mesh.m_Nodes[tri[1]] + mesh.m_Nodes[tri[2]] ) / 3.0;
-
                 result.m_MaxJ = j;
                 result.m_MaxJLayer = problems[p]->m_Layers[l].m_Layer;
                 result.m_MaxJPos = VECTOR2I( pcbIUScale.mmToIU( c.x ), pcbIUScale.mmToIU( c.y ) );
@@ -650,6 +787,35 @@ PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( 
     result.m_Seconds = std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count();
     report( 1.0 );
     return result;
+}
+
+} // namespace
+
+
+PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( double )>& aProgress )
+{
+    // This runs on a worker thread: an exception escaping it would end KiCad
+    auto failed = [&]( const wxString& aMessage )
+    {
+        PDN_RESULT result;
+        result.m_Errors = aPrepared.m_Errors;
+        result.m_Warnings = aPrepared.m_Warnings;
+        result.m_Errors.push_back( aMessage );
+        return result;
+    };
+
+    try
+    {
+        return computeUnguarded( aPrepared, aProgress );
+    }
+    catch( const std::bad_alloc& )
+    {
+        return failed( _( "Not enough memory for this analysis: use a larger mesh size" ) );
+    }
+    catch( const std::exception& e )
+    {
+        return failed( wxString::Format( _( "The analysis failed: %s" ), wxString::FromUTF8( e.what() ) ) );
+    }
 }
 
 

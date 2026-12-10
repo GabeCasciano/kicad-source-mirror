@@ -206,7 +206,7 @@ namespace
 {
 
 constexpr double COPPER_ERROR_MM = 0.01;    ///< Chord error for round copper (inside the shape)
-constexpr double ANCHOR_ERROR_MM = 0.002;   ///< Chord error for anchor outlines
+constexpr double ANCHOR_ERROR_MM = 0.002;   ///< Chord error for via and hole landing discs
 constexpr double PROBE_FACTOR = 0.9;        ///< Landing probes sit this far out on the disc
 
 
@@ -411,7 +411,10 @@ PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<K
 
             PDN_ANCHOR anchor;
             anchor.m_Id = nextAnchor++;
-            pad->TransformShapeToPolygon( anchor.m_Shape, layer, 0, anchorError, ERROR_INSIDE );
+            // The same polygon as the pad's copper: where the pad edge is the copper edge (thermal
+            // relief, a pad off any pour) a finer outline would bulge out between the copper's
+            // chord vertices and cross it.
+            pad->TransformShapeToPolygon( anchor.m_Shape, layer, 0, copperError, ERROR_INSIDE );
             anchor.m_Shape.ClearArcs();
             anchor.m_Shape.Simplify();
             terminal.m_Anchors.push_back( anchor.m_Id );

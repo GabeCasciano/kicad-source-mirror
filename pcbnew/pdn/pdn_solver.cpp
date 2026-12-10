@@ -84,6 +84,10 @@ struct STAMP
 } // namespace
 
 
+/// The iterative solve polls for cancel this often
+constexpr int CANCEL_POLL_ITERATIONS = 4;
+
+
 PDN_SOLUTION PdnSolve( const PDN_PROBLEM& aProblem, const std::vector<PDN_MESH>& aMeshes,
                        const PDN_SOLVER_OPTIONS& aOptions, const std::function<bool()>& aCancelled )
 {
@@ -450,24 +454,62 @@ PDN_SOLUTION PdnSolve( const PDN_PROBLEM& aProblem, const std::vector<PDN_MESH>&
         }
         else
         {
-            using PRECONDITIONER = Eigen::IncompleteCholesky<double, Eigen::Lower, Eigen::AMDOrdering<int>>;
-            Eigen::ConjugateGradient<Eigen::SparseMatrix<double>, Eigen::Lower | Eigen::Upper, PRECONDITIONER> cg;
-
-            cg.setTolerance( aOptions.m_IterativeTolerance );
-            cg.setMaxIterations( std::max( 2000, 20 * (int) std::sqrt( (double) freeCount ) ) );
-            cg.compute( k );
+            // Preconditioned conjugate gradients, written out so that cancel is polled as it
+            // iterates: a big board takes thousands of iterations, which Eigen's
+            // ConjugateGradient runs as one blocking call.
+            Eigen::IncompleteCholesky<double, Eigen::Lower, Eigen::AMDOrdering<int>> ic;
+            ic.compute( k );
 
             if( cancelled() )
                 return sol;
 
-            if( cg.info() == Eigen::Success )
-                x = cg.solve( rhs );
+            if( ic.info() != Eigen::Success )
+            {
+                sol.m_Errors.push_back( _( "The solver failed (singular system)" ) );
+                return sol;
+            }
 
-            if( cg.info() != Eigen::Success )
+            const double rhsNorm = rhs.norm();
+            const int    maxIterations = std::max( 2000, 20 * (int) std::sqrt( (double) freeCount ) );
+            double       residual = 0.0;
+            int          iteration = 0;
+
+            if( rhsNorm > 0.0 )
+            {
+                Eigen::VectorXd r = rhs;
+                Eigen::VectorXd z = ic.solve( r );
+                Eigen::VectorXd p = z;
+                Eigen::VectorXd q( freeCount );
+                double          rz = r.dot( z );
+
+                residual = 1.0;
+
+                for( ; iteration < maxIterations; ++iteration )
+                {
+                    if( iteration % CANCEL_POLL_ITERATIONS == 0 && cancelled() )
+                        return sol;
+
+                    q.noalias() = k * p;
+                    const double alpha = rz / p.dot( q );
+                    x += alpha * p;
+                    r -= alpha * q;
+                    residual = r.norm() / rhsNorm;
+
+                    if( residual < aOptions.m_IterativeTolerance )
+                        break;
+
+                    z = ic.solve( r );
+                    const double rzNext = r.dot( z );
+                    p = z + ( rzNext / rz ) * p;
+                    rz = rzNext;
+                }
+            }
+
+            if( !( residual < aOptions.m_IterativeTolerance ) && rhsNorm > 0.0 )
             {
                 sol.m_Errors.push_back( wxString::Format( _( "The iterative solver did not converge (residual "
                                                              "%g after %d iterations)" ),
-                                                          cg.error(), (int) cg.iterations() ) );
+                                                          residual, iteration ) );
                 return sol;
             }
         }

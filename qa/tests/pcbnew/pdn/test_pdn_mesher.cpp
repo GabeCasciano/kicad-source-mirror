@@ -140,6 +140,59 @@ BOOST_AUTO_TEST_CASE( MeshCoversArea )
 }
 
 
+BOOST_AUTO_TEST_CASE( MeshTinyInputFeatureStillFullyRefined )
+{
+    // A sub-micron jog and a hair-thin spike, as Clipper leaves on real zone fills. Their
+    // triangles can never meet the angle bound, but that is the input's fault, not the budget's:
+    // the mesh must not report it as cut short.
+    PDN_LAYER_GEOMETRY layer;
+    layer.m_Layer = F_Cu;
+    layer.m_ThicknessMm = PDN_TEST::T35;
+
+    SHAPE_LINE_CHAIN outline;
+    auto             mm = []( double x, double y ) { return VECTOR2I( pcbIUScale.mmToIU( x ), pcbIUScale.mmToIU( y ) ); };
+    outline.Append( mm( 0, 0 ) );
+    outline.Append( mm( 10, 0 ) );
+    outline.Append( mm( 10, 5 ) );
+    outline.Append( mm( 10.0004, 5.0003 ) );
+    outline.Append( mm( 10, 5.0006 ) );
+    outline.Append( mm( 10, 10 ) );
+    outline.Append( mm( 3, 10 ) );
+    outline.Append( mm( 2.9995, 14 ) );
+    outline.Append( mm( 2.999, 10 ) );
+    outline.Append( mm( 0, 10 ) );
+    outline.SetClosed( true );
+    layer.m_Copper.AddOutline( outline );
+
+    PDN_MESH_OPTIONS opts;
+    opts.m_MaxEdgeMm = 0.5;
+
+    PDN_MESH mesh = PdnMeshLayer( layer, opts );
+
+    BOOST_REQUIRE( mesh.m_Error.IsEmpty() );
+    BOOST_REQUIRE( !mesh.m_Tris.empty() );
+    BOOST_CHECK( mesh.m_FullyRefined );
+}
+
+
+BOOST_AUTO_TEST_CASE( MeshBudgetExhaustedNotFullyRefined )
+{
+    PDN_LAYER_GEOMETRY layer;
+    layer.m_Layer = F_Cu;
+    layer.m_ThicknessMm = PDN_TEST::T35;
+    layer.m_Copper = PDN_TEST::Rect( 0, 0, 52, 10 );
+
+    PDN_MESH_OPTIONS opts;
+    opts.m_MaxEdgeMm = 0.5;
+    opts.m_MaxSteiner = 10;
+
+    PDN_MESH mesh = PdnMeshLayer( layer, opts );
+
+    BOOST_REQUIRE( mesh.m_Error.IsEmpty() );
+    BOOST_CHECK( !mesh.m_FullyRefined );
+}
+
+
 BOOST_AUTO_TEST_CASE( MeshHoleNoCrack )
 {
     PDN_LAYER_GEOMETRY layer;

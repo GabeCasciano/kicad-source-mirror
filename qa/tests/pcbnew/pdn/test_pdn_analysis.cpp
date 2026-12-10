@@ -319,4 +319,118 @@ BOOST_AUTO_TEST_CASE( CancelStopsRun )
 }
 
 
+BOOST_AUTO_TEST_CASE( PlaneBoardHasNoMeshWarnings )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakePlaneBoard();
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::PlaneSettings( *board ) );
+
+    BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) << " warnings: " << dump( result.m_Warnings ) );
+    BOOST_CHECK( result.m_Errors.empty() );
+    BOOST_CHECK( result.m_Warnings.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( MeshSizeHasFloor )
+{
+    PDN_ANALYSIS_SETTINGS settings;
+    settings.m_MeshMaxEdgeMm = 0.001;
+
+    BOOST_CHECK_CLOSE( PdnOptionsFromSettings( settings ).m_Mesh.m_MaxEdgeMm, PDN_MIN_MESH_MM, 1e-9 );
+}
+
+
+BOOST_AUTO_TEST_CASE( OversizeMeshRefused )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    PDN_PREPARED           prepared = PdnPrepare( *board, PDN_TEST::StripSettings( *board ) );
+    prepared.m_Options.m_MaxTriangles = 100;
+
+    PDN_RESULT result = PdnCompute( prepared );
+
+    BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) );
+    BOOST_CHECK( mentions( result.m_Errors, wxS( "larger mesh size" ) ) );
+    BOOST_CHECK( !result.m_PowerField );
+    BOOST_CHECK( result.m_Sinks.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( ComputeSurvivesOutOfMemory )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    PDN_PREPARED           prepared = PdnPrepare( *board, PDN_TEST::StripSettings( *board ) );
+
+    PDN_RESULT result = PdnCompute( prepared,
+                                    []( double aFraction )
+                                    {
+                                        if( aFraction > 0.5 )
+                                            throw std::bad_alloc();
+
+                                        return true;
+                                    } );
+
+    BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) );
+    BOOST_CHECK( !result.m_Cancelled );
+    BOOST_CHECK( mentions( result.m_Errors, wxS( "memory" ) ) );
+    BOOST_CHECK( !result.m_PowerField );
+}
+
+
+BOOST_AUTO_TEST_CASE( ReturnNetSameAsPowerRefused )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
+    settings.m_ReturnNet = settings.m_Net;
+
+    PDN_RESULT result = PdnRun( *board, settings );
+
+    BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) );
+    BOOST_CHECK( mentions( result.m_Errors, wxS( "return net" ) ) );
+    BOOST_CHECK( result.m_Sinks.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( ZeroVoltSourceRefused )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
+    BOOST_REQUIRE_EQUAL( settings.m_Sources.size(), 1u );
+    settings.m_Sources[0].m_Value = 0.0;
+
+    PDN_RESULT result = PdnRun( *board, settings );
+
+    BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) );
+    BOOST_CHECK( mentions( result.m_Errors, wxS( "set a voltage" ) ) );
+    BOOST_CHECK( result.m_Sinks.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( MaxCurrentDensityIsMeshIndependent )
+{
+    // A 10 mm strip at 1 A carries |J| = I / (w t) = 1 / (10 * 0.035) = 2.857 A/mm2.
+    {
+        std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+        PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board ) );
+        BOOST_CHECK_CLOSE( result.m_MaxJ, 1.0 / ( 10.0 * 0.035 ), 2.0 );
+    }
+
+    // On the plane board the worst single triangle sits at a pad corner, where |J| is singular
+    // and grows as the mesh is refined. The headline maximum must not.
+    std::unique_ptr<BOARD> board = PDN_TEST::MakePlaneBoard();
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::PlaneSettings( *board );
+    std::vector<double>    maxJ;
+
+    for( double h : { 0.5, 0.25 } )
+    {
+        settings.m_MeshMaxEdgeMm = h;
+        PDN_RESULT result = PdnRun( *board, settings );
+
+        BOOST_TEST_MESSAGE( "h " << h << ": max |J| " << result.m_MaxJ << " A/mm2 at (" << result.m_MaxJPos.x
+                                 << ", " << result.m_MaxJPos.y << ")" );
+        maxJ.push_back( result.m_MaxJ );
+    }
+
+    BOOST_CHECK_CLOSE( maxJ[1], maxJ[0], 5.0 );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

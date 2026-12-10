@@ -46,10 +46,15 @@
 class BOARD;
 
 
+/// The smallest mesh edge a setting can ask for; smaller values are raised to it.
+constexpr double PDN_MIN_MESH_MM = 0.05;
+
+
 struct PDN_RUN_OPTIONS
 {
     PDN_MESH_OPTIONS   m_Mesh;
     PDN_SOLVER_OPTIONS m_Solver;
+    size_t             m_MaxTriangles = 5'000'000;   ///< estimate over every layer of both nets; above: refused
 };
 
 

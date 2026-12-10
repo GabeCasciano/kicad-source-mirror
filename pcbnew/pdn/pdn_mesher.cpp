@@ -544,14 +544,11 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         return mesh;
     }
 
-    auto leftOver = []( const CDT::Unrefined& aU )
-    {
-        // Sharp corners of the input itself can never be refined: not a mesher failure
-        return aU.shortEdgeTriangles + aU.circumcenterOutside + aU.circumcenterOnVertex + aU.shortEdges
-               + aU.splitVertexInvalid;
-    };
-
-    mesh.m_FullyRefined = budgetLeftOver && leftOver( lastAngle ) == 0 && leftOver( lastArea ) == 0;
+    // Only the Steiner budget (or refinement that never settles) makes a mesh approximate.  The
+    // triangles CDT leaves unrefined (lastAngle, lastArea) sit at sharp corners and sub-micron
+    // features of the input itself; no mesh size can clear them, and they carry no error worth a
+    // warning.
+    mesh.m_FullyRefined = budgetLeftOver;
 
     if( cancelled() )
         return mesh;

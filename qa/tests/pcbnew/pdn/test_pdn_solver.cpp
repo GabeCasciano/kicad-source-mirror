@@ -251,6 +251,37 @@ BOOST_AUTO_TEST_CASE( IterativeMatchesDirect )
 }
 
 
+BOOST_AUTO_TEST_CASE( IterativeSolveChecksCancelWhileIterating )
+{
+    // The iterative path is the one big boards take; it must poll for cancel as it iterates,
+    // not only around one blocking solve call.
+    PDN_PROBLEM           problem = PDN_TEST::StripProblem();
+    std::vector<PDN_MESH> meshes = PDN_TEST::MeshProblem( problem, 0.25 );
+
+    int  directCalls = 0;
+    auto countDirect = [&]() { ++directCalls; return false; };
+    PdnSolve( problem, meshes, PDN_SOLVER_OPTIONS(), countDirect );
+
+    PDN_SOLVER_OPTIONS iterativeOpts;
+    iterativeOpts.m_DirectLimit = 0;
+    int          iterativeCalls = 0;
+    auto         countIterative = [&]() { ++iterativeCalls; return false; };
+    PDN_SOLUTION full = PdnSolve( problem, meshes, iterativeOpts, countIterative );
+
+    BOOST_REQUIRE( full.m_Errors.empty() );
+    BOOST_TEST_MESSAGE( "cancel polls: direct " << directCalls << ", iterative " << iterativeCalls );
+    BOOST_CHECK_GT( iterativeCalls, directCalls + 3 );
+
+    // Cancelling part-way through the iterations stops the solve
+    const int stopAt = directCalls + 2;
+    int       calls = 0;
+    PDN_SOLUTION stopped = PdnSolve( problem, meshes, iterativeOpts, [&]() { return ++calls >= stopAt; } );
+
+    BOOST_CHECK( stopped.m_Cancelled );
+    BOOST_CHECK_EQUAL( calls, stopAt );
+}
+
+
 BOOST_AUTO_TEST_CASE( SolveCancel )
 {
     PDN_PROBLEM           problem = PDN_TEST::StripProblem();
