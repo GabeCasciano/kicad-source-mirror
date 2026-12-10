@@ -15,7 +15,8 @@
 # Installs come from custom/10.0 only: an install replaces the daily kicad-custom in the prefix
 # and points ~/.local/bin/kicad-custom at this checkout's launcher.
 # Overrides: KICAD_SRC (default: this checkout), KICAD_BUILD (default $KICAD_SRC/build),
-# KICAD_PREFIX (default ~/opt/kicad-custom), JOBS.
+# KICAD_PREFIX (default ~/opt/kicad-custom), JOBS, KICAD_SPICE_QA (ON builds qa_spice; applies when
+# configuring, so pass --reconfigure).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -48,7 +49,7 @@ while [[ $# -gt 0 ]]; do
     --desktop-only) DESKTOP_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -213,7 +214,7 @@ if [[ $RECONF == 1 || ! -f "$BUILD/build.ninja" ]]; then
     -DCMAKE_INSTALL_RPATH="$PREFIX/lib" \
     -DUSE_CCACHE=ON \
     -DKICAD_USE_CMAKE_FINDPROTOBUF=ON \
-    -DKICAD_SPICE_QA=OFF \
+    -DKICAD_SPICE_QA="${KICAD_SPICE_QA:-OFF}" \
     -DKICAD_UPDATE_CHECK=OFF \
     -DKICAD_INSTALL_DEMOS=OFF \
     -DCMAKE_CXX_FLAGS=-fuse-ld=mold \
