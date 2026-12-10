@@ -760,3 +760,47 @@ BOOST_AUTO_TEST_CASE( SameRouteInA21DegreeFrame )
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+
+BOOST_FIXTURE_TEST_SUITE( PnsAnyAnglePerf, AA_ROUTING_FIXTURE )
+
+
+/// Script C's via field, 40 MOVEs spaced evenly along (117,89) -> (121.5,91.5) -> (126,94.5).
+BOOST_AUTO_TEST_CASE( ViaFieldMoveTime )
+{
+    const VECTOR2D path[] = { VECTOR2D( 117, 89 ), VECTOR2D( 121.5, 91.5 ), VECTOR2D( 126, 94.5 ) };
+    const double   leg0 = ( path[1] - path[0] ).EuclideanNorm();
+    const double   total = leg0 + ( path[2] - path[1] ).EuclideanNorm();
+    const int      moves = 40;
+
+    std::vector<ROUTE_STEP> steps;
+
+    for( int k = 1; k <= moves; k++ )
+    {
+        const double   s = total * k / moves;
+        const VECTOR2D p = s <= leg0 ? path[0] + ( path[1] - path[0] ) * ( s / leg0 )
+                                     : path[1] + ( path[2] - path[1] ) * ( ( s - leg0 ) / ( total - leg0 ) );
+        steps.push_back( { ROUTE_STEP::MOVE, MmPt( p.x, p.y ) } );
+    }
+
+    steps.push_back( { ROUTE_STEP::FINISH } );
+
+    ROUTE_RESULT r = RunRouteScript( *m_board, script( "C40", wxS( "TP5" ), wxS( "TP6" ), steps ),
+                                     anyAngle() );
+
+    BOOST_REQUIRE_EQUAL( r.moveMs.size(), (size_t) moves );
+
+    std::vector<double> sorted = r.moveMs;
+    std::sort( sorted.begin(), sorted.end() );
+
+    const double maxMs = sorted.back();
+    const double medianMs = ( sorted[moves / 2 - 1] + sorted[moves / 2] ) / 2.0;
+
+    BOOST_TEST_MESSAGE( "via field, " << moves << " moves: median " << medianMs << " ms, max " << maxMs
+                                      << " ms" );
+    BOOST_CHECK_LT( maxMs, 150.0 );
+    BOOST_CHECK_LT( medianMs, 5.0 );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()

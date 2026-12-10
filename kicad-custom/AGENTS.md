@@ -93,6 +93,12 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `docs/plans/2026-12-09-feature-6-pdn-ir-drop.md`, research
   `docs/research/2026-12-09-feature-6-pdn-ir-drop.md`; see "Feature 6: PDN IR
   drop" below.
+- **Feature 7, any-angle routing: built, in review** (2026-12-10) on
+  `feature/any-angle-routing` (worktree `worktrees/any-angle`, from
+  `integration/next` @ 8f34bfd9cf), pushed, not merged, not installed. Plan
+  `docs/plans/2026-12-09-feature-7-any-angle-routing.md`, research
+  `docs/research/2026-12-09-feature-7-any-angle-routing.md`; see "Feature 7:
+  any-angle routing" below.
 
 ## What the rename changed (every place)
 
@@ -390,6 +396,66 @@ cursor readout, only while the pane is open, only inside the viewport.
   Run, Cancel → stops within a second. Export CSV… writes
   `part,pads,current_a,…`. On a real board: select the regulator, + Source,
   select the loads, + Sink, set currents, Run.
+
+## Feature 7: any-angle routing (branch `feature/any-angle-routing`)
+
+Track Corner Mode ▸ Any Angle (Ctrl+Shift+Alt+W, router context menu) is a
+corner style for Walk around: the track runs straight to the cursor and wraps
+obstacles at their clearance with tangent lines and arcs centred on them (a
+taut string). Choosing it switches the router to Walk around; a 45°/90° style
+or Ctrl+/ turns it off; the status bar says "Any angle". '/' puts the wrap on
+the other side; otherwise the shorter side wins. Results are plain
+PCB_TRACK/PCB_ARC items, so boards open in stock 10.0.
+
+| Where | What |
+|---|---|
+| `pcbnew/router/pns_any_angle_geom.*` | pins (disk centre, radius, wrap sense, group), tangents, `Tighten` (drops a pin only if its neighbours' tangent clears every known group), `BuildPieces`/`Realise` (integer chain; an arc only when sagitta ≥ 1 µm, else a corner 1 nm outside the disk) |
+| `pcbnew/router/pns_any_angle_pins.*` | obstacle shape → convex groups of disks; hug radius = `GetClearance( obs, line, false )` + w/2 + 3 µm guard; circle/segment/rect/polygon/chain/arc (ARC_HIGH_DEF chords)/compound |
+| `pcbnew/router/pns_any_angle_walkaround.*` | `ANY_ANGLE_WALKAROUND : ALGO_BASE`: per side, first collision → insert the hit group's wrap chain → tighten; a loop or 256 insertions or 100 ms (`m_PNSProcessClusterTimeout`) is STUCK with the prefix before the collision |
+| `pcbnew/router/pns_line_placer.*` | guarded hooks: `routeStep` → `routeStepAnyAngle`, the straight initial line, `FlipPosture` side, side reset, and in `FixRoute` a non-arc segment after an arc is committed as a segment (kimath's `ArcIndex()` files it under the arc) |
+| `pcbnew/router/pns_routing_settings.*` | `any_angle` (JSON, default false); `AnyAngleActive()` = flag && Walk around |
+| `pcbnew/router/router_tool.cpp` | the action `pcbnew.InteractiveRouter.SwitchRoundingAnyAngle`, exclusive check marks, status text |
+
+- Default behaviour: unchanged. `PnsGolden45` replays 120 recorded 45°/90°
+  routes (5 scripts × 2 boards × 4 corner styles × Walk/Shove/Highlight × 0°/21°
+  frame, recorded on unmodified `integration/next`) and they still match; the
+  same runs with `any_angle = true` in Shove/Highlight match too (80 runs).
+  No diff in pns_walkaround/shove/optimizer/node/dragger/diff_pair*/meander*/
+  frame or kimath.
+- Tests: qa_pcbnew `PnsAnyAngleGeom` (18), `PnsAnyAnglePins` (6),
+  `PnsAnyAngleWalk` (7), `PnsAnyAngleSettings` (3), `PnsAnyAngleRouting` (13,
+  each route applied to a fresh board and copper-DRC'd), `PnsAnyAngleFrame`
+  (0° vs 21° within 1.41 nm), `PnsAnyAnglePerf`, `PnsGolden45`; board
+  `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`. `build.sh --tests` now
+  runs `PNS*:Pns*`.
+- Performance (RelWithDebInfo, gabe-deb-desk, `PnsAnyAnglePerf/ViaFieldMoveTime`,
+  40 moves through the 4×4 via field): median 0.16 ms, max 8 ms per move
+  (budget 5 / 150 ms).
+- Limits:
+  - Single tracks in Walk around only. Shove and Highlight ignore the flag
+    (45° as before); diff pairs, drag (D/G) and length tuning stay 45°.
+    Dragging or shoving an any-angle track re-45s the touched part (upstream
+    #22361). The flag survives mode changes: back in Walk around it is on
+    again.
+  - Greedy side choice, like walkaround; '/' flips. No mouse-trail homotopy.
+  - Dense areas or big keepouts can hit 256 insertions / 100 ms: the head
+    stops before the first collision (as walkaround's stuck case).
+  - Tracks sit 3 µm beyond the minimum clearance (the guard).
+  - Pads with several sub-shapes (roundrect, custom) reach the router as one
+    polygon, so they are hugged at its corners, not at round corners; arc
+    tracks are hugged per ARC_HIGH_DEF chord.
+  - The Router Settings dialog does not show the style; Ctrl+/ does not cycle
+    into it.
+  - The kimath `ArcIndex()` bug is worked around only for any-angle commits;
+    45° rounded modes are untouched.
+- Manual recipe (after install, or `kicad-custom/scripts/kicad-custom
+  --build-tree pcbnew qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`): hover
+  TP1, X, Ctrl+Shift+Alt+W → status "Any angle / Walk around"; move to TP2 →
+  the track bends over P1 with one small arc at clearance; '/' → under P1,
+  '/' again → back; right-click ▸ Track Corner Mode → only Any Angle checked;
+  click TP2 → seg-arc-seg committed, DRC clean. New route, Ctrl+/ → "45-degree".
+  Router Settings (Ctrl+<) ▸ Shove → 45° posture, the menu shows 45 checked.
+  Highlight collisions + Ctrl+Shift+Alt+W → back to Walk around, Any angle.
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 
