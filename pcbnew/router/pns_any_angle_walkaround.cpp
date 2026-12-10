@@ -1,0 +1,315 @@
+/*
+ * KiRouter - a push-and-(sometimes-)shove PCB router
+ *
+ * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "pns_any_angle_walkaround.h"
+
+#include <algorithm>
+#include <limits>
+#include <map>
+
+#include <advanced_config.h>
+
+#include "pns_any_angle_geom.h"
+#include "pns_any_angle_pins.h"
+#include "pns_arc.h"
+#include "pns_node.h"
+#include "pns_segment.h"
+#include "pns_via.h"
+#include "time_limit.h"
+
+namespace PNS
+{
+
+using namespace ANY_ANGLE;
+
+namespace
+{
+
+double cross( const VECTOR2D& aA, const VECTOR2D& aB )
+{
+    return aA.x * aB.y - aA.y * aB.x;
+}
+
+
+/// The obstacle aPiece hits first (nearest its start), or nullptr.
+const ITEM* firstObstacle( NODE* aWorld, const LINE& aLine, const PIECE& aPiece )
+{
+    NODE::OBSTACLES obstacles;
+    VECTOR2I        start;
+
+    if( aPiece.isArc )
+    {
+        ARC arc( aLine, aPiece.arc );
+        aWorld->QueryColliding( &arc, obstacles );
+        start = aPiece.arc.GetP0();
+    }
+    else
+    {
+        SEGMENT seg( aLine, aPiece.seg );
+        aWorld->QueryColliding( &seg, obstacles );
+        start = aPiece.seg.A;
+    }
+
+    const ITEM* best = nullptr;
+    int         bestDist = std::numeric_limits<int>::max();
+    VECTOR2I    bestKey;
+
+    for( const OBSTACLE& obs : obstacles )
+    {
+        const SHAPE* shape = obs.m_item->Shape( aLine.Layer() );
+
+        if( !shape )
+            continue;
+
+        int dist = 0;
+        shape->Collide( start, std::numeric_limits<int>::max() / 2, &dist );
+
+        // the obstacle set is ordered by address: break ties by position, for repeatability
+        const VECTOR2I key = shape->BBox().GetOrigin();
+
+        if( !best || dist < bestDist
+            || ( dist == bestDist && ( key.x < bestKey.x
+                                       || ( key.x == bestKey.x && key.y < bestKey.y ) ) ) )
+        {
+            best = obs.m_item;
+            bestDist = dist;
+            bestKey = key;
+        }
+    }
+
+    return best;
+}
+
+} // namespace
+
+
+ANY_ANGLE_WALKAROUND::ANY_ANGLE_WALKAROUND( NODE* aWorld, ROUTER* aRouter ) :
+        ALGO_BASE( aRouter ),
+        m_world( aWorld ),
+        m_iterationLimit( 256 ),
+        m_timeLimit( ADVANCED_CFG::GetCfg().m_PNSProcessClusterTimeout )
+{
+}
+
+
+ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::RouteSide( const LINE& aInitialPath,
+                                                              SIDE        aSide )
+{
+    TIME_LIMIT limit( m_timeLimit );
+    return routeSide( aInitialPath, aSide, limit );
+}
+
+
+ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::Route( const LINE& aInitialPath )
+{
+    TIME_LIMIT     limit( m_timeLimit );
+    const VECTOR2I target = aInitialPath.CLine().CLastPoint();
+
+    auto closer = [&]( const RESULT& aA, const RESULT& aB ) -> const RESULT&
+    {
+        const auto distA = ( aA.line.CLine().CLastPoint() - target ).SquaredEuclideanNorm();
+        const auto distB = ( aB.line.CLine().CLastPoint() - target ).SquaredEuclideanNorm();
+        return distB < distA ? aB : aA;
+    };
+
+    if( m_preferredSide )
+    {
+        RESULT first = routeSide( aInitialPath, *m_preferredSide, limit );
+
+        if( first.status == STATUS::DONE )
+            return first;
+
+        const SIDE other = *m_preferredSide == SIDE::POS ? SIDE::NEG : SIDE::POS;
+        RESULT     second = routeSide( aInitialPath, other, limit );
+
+        if( second.status == STATUS::DONE )
+            return second;
+
+        return closer( first, second );
+    }
+
+    RESULT pos = routeSide( aInitialPath, SIDE::POS, limit );
+    RESULT neg = routeSide( aInitialPath, SIDE::NEG, limit );
+
+    if( pos.status == STATUS::DONE && neg.status == STATUS::DONE )
+        return neg.line.CLine().Length() < pos.line.CLine().Length() ? neg : pos;
+
+    if( pos.status == STATUS::DONE )
+        return pos;
+
+    if( neg.status == STATUS::DONE )
+        return neg;
+
+    return closer( pos, neg );
+}
+
+
+ANY_ANGLE_WALKAROUND::RESULT ANY_ANGLE_WALKAROUND::routeSide( const LINE& aInitialPath,
+                                                              SIDE aSide, const TIME_LIMIT& aLimit )
+{
+    const SHAPE_LINE_CHAIN& initial = aInitialPath.CLine();
+    const VECTOR2I          start = initial.CPoint( 0 );
+    const int               dir = static_cast<int>( aSide );
+
+    RESULT result;
+    result.side = aSide;
+
+    auto finish = [&]( STATUS aStatus, const SHAPE_LINE_CHAIN& aChain ) -> RESULT
+    {
+        result.status = aStatus;
+        result.line = LINE( aInitialPath, aChain );
+        return result;
+    };
+
+    if( initial.PointCount() < 2 )
+        return finish( STATUS::STUCK, initial );
+
+    PIN s, t;
+    s.c = VECTOR2D( start );
+    t.c = VECTOR2D( initial.CLastPoint() );
+
+    std::vector<PIN>                                 pins = { s, t };
+    std::vector<GROUP>                               groups;
+    std::map<const ITEM*, std::pair<size_t, size_t>> itemGroups;   // [first, last)
+    int                                              insertions = 0;
+
+    while( true )
+    {
+        const std::vector<PIECE> pieces = BuildPieces( pins );
+        size_t                   hitPiece = pieces.size();
+        const ITEM*              hit = nullptr;
+
+        for( size_t k = 0; k < pieces.size() && !hit; k++ )
+        {
+            hit = firstObstacle( m_world, aInitialPath, pieces[k] );
+            hitPiece = k;
+        }
+
+        if( !hit )
+        {
+            RESULT done = finish( STATUS::DONE, ChainOf( start, pieces ) );
+
+            if( aInitialPath.EndsWithVia() )
+            {
+                done.line.AppendVia( aInitialPath.Via() );
+
+                if( m_world->CheckColliding( &done.line.Via() ) )
+                {
+                    done.status = STATUS::STUCK;
+                    done.line.RemoveVia();
+                }
+            }
+
+            return done;
+        }
+
+        const SHAPE_LINE_CHAIN prefix = ChainOf( start, pieces, hitPiece );
+
+        if( insertions >= m_iterationLimit || aLimit.Expired() )
+            return finish( STATUS::STUCK, prefix );
+
+        auto known = itemGroups.find( hit );
+
+        if( known == itemGroups.end() )
+        {
+            const size_t first = groups.size();
+
+            for( GROUP& g : GroupsForItem( hit, aInitialPath, *m_world ) )
+                groups.push_back( std::move( g ) );
+
+            known = itemGroups.emplace( hit, std::make_pair( first, groups.size() ) ).first;
+        }
+
+        // the hit obstacle's pins on this side of the hit piece's chord (or within reach of it)
+        const PIECE&   piece = pieces[hitPiece];
+        const VECTOR2D a( piece.isArc ? piece.arc.GetP0() : piece.seg.A );
+        const VECTOR2D b( piece.isArc ? piece.arc.GetP1() : piece.seg.B );
+        const double   chordLen = ( b - a ).EuclideanNorm();
+        const VECTOR2D along = chordLen > 0.0 ? ( b - a ) / chordLen
+                                              : ( t.c - s.c ).Resize( 1.0 );
+
+        std::vector<std::pair<double, PIN>> candidates;
+
+        for( size_t g = known->second.first; g < known->second.second; g++ )
+        {
+            for( const VECTOR2D& v : groups[g].hull )
+            {
+                if( dir * cross( along, v - a ) >= groups[g].r )
+                    continue;
+
+                const bool present = std::any_of( pins.begin(), pins.end(),
+                                                  [&]( const PIN& p )
+                                                  {
+                                                      return p.group == (int) g && p.c == v;
+                                                  } );
+
+                if( present )
+                    continue;
+
+                PIN p;
+                p.c = v;
+                p.r = groups[g].r;
+                p.dir = dir;
+                p.group = (int) g;
+                candidates.emplace_back( ( v - a ).Dot( along ), p );
+            }
+        }
+
+        // nothing new to wrap: the string cannot get round (or the numbers failed)
+        if( candidates.empty() )
+            return finish( STATUS::STUCK, prefix );
+
+        std::stable_sort( candidates.begin(), candidates.end(),
+                          []( const auto& aX, const auto& aY ) { return aX.first < aY.first; } );
+
+        // a segment leaves pins[pin]: insert after it.  An arc wraps pins[pin]: insert before
+        // or after it, by where along the arc the obstacle lies.
+        size_t at = piece.pin + 1;
+
+        if( piece.isArc )
+        {
+            double mean = 0.0;
+
+            for( const auto& [proj, pin] : candidates )
+                mean += proj;
+
+            mean /= candidates.size();
+
+            if( mean < chordLen / 2.0 )
+                at = piece.pin;
+        }
+
+        std::vector<PIN> inserted;
+
+        for( const auto& [proj, pin] : candidates )
+            inserted.push_back( pin );
+
+        pins.insert( pins.begin() + at, inserted.begin(), inserted.end() );
+        insertions++;
+
+        TAUT taut = Tighten( std::move( pins ), groups );
+
+        if( taut.loop )
+            return finish( STATUS::STUCK, prefix );
+
+        pins = std::move( taut.pins );
+    }
+}
+
+} // namespace PNS

@@ -350,4 +350,27 @@ BOOST_AUTO_TEST_CASE( LoopIsReported )
 }
 
 
+BOOST_AUTO_TEST_CASE( ReleaseNeverReopensAKnownCollision )
+{
+    // Two overlapping disks (a via pair at 1 mm pitch).  Released one by one against their own
+    // group only, B goes (the tangent from A clears it), then A goes (the straight line clears
+    // A) -- and the straight line cuts B again.  A pin stays while its shortcut cuts any known
+    // group.
+    std::vector<PIN>   pins = { point( 117, 89 ), disk( 120, 90, 0.603, +1 ),
+                                disk( 120, 91, 0.603, +1 ), point( 126, 94.5 ) };
+    std::vector<GROUP> groups = diskGroups( pins );
+
+    TAUT taut = Tighten( pins, groups );
+
+    BOOST_REQUIRE_EQUAL( taut.pins.size(), 3u );
+    BOOST_CHECK( near( taut.pins[1].c, mm( 120, 90 ), 0.0 ) );
+
+    const std::vector<TANGENT> legs = { *Tangent( taut.pins[0], taut.pins[1] ),
+                                        *Tangent( taut.pins[1], taut.pins[2] ) };
+
+    for( const TANGENT& leg : legs )
+        BOOST_CHECK_GE( Clearance( leg.a, leg.b, groups[1] ), 0.0 );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

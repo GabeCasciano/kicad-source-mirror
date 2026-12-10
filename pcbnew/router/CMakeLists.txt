@@ -24,6 +24,7 @@ set( PCBNEW_PNS_SRCS
     pns_frame.cpp
     pns_any_angle_geom.cpp
     pns_any_angle_pins.cpp
+    pns_any_angle_walkaround.cpp
     pns_kicad_iface.cpp
     pns_algo_base.cpp
     pns_arc.cpp
@@ -68,6 +69,7 @@ set( PCBNEW_PNS_QA_SRCS
     pns_frame.cpp
     pns_any_angle_geom.cpp
     pns_any_angle_pins.cpp
+    pns_any_angle_walkaround.cpp
     pns_kicad_iface.cpp
     pns_algo_base.cpp
     pns_arc.cpp

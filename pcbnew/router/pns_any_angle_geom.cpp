@@ -24,6 +24,7 @@
 #include <limits>
 
 #include <geometry/shape_arc.h>
+#include <math/box2.h>
 #include <math/util.h>
 
 namespace PNS::ANY_ANGLE
@@ -245,6 +246,51 @@ double Clearance( const VECTOR2D& aA, const VECTOR2D& aB, const GROUP& aGroup )
 
 TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups )
 {
+    // each group's grown bounding box, to skip the far ones quickly
+    std::vector<BOX2D> boxes;
+
+    for( const GROUP& g : aGroups )
+    {
+        BOX2D box;
+
+        if( !g.hull.empty() )
+        {
+            box = BOX2D( g.hull.front(), VECTOR2D( 0, 0 ) );
+
+            for( const VECTOR2D& v : g.hull )
+                box.Merge( v );
+
+            box.Inflate( g.r );
+        }
+
+        boxes.push_back( box );
+    }
+
+    // The shortcut past pins[i] must clear pins[i]'s group and every other known group (but
+    // those of the two neighbours, which it touches by construction): released against its own
+    // group alone, a pin can reopen a collision that an earlier release had shortcut.
+    auto clears = [&]( const TANGENT& aT, size_t aIndex ) -> bool
+    {
+        BOX2D seg( aT.a, VECTOR2D( 0, 0 ) );
+        seg.Merge( aT.b );
+
+        for( size_t g = 0; g < aGroups.size(); g++ )
+        {
+            const bool own = (int) g == aPins[aIndex].group;
+
+            if( !own && ( (int) g == aPins[aIndex - 1].group || (int) g == aPins[aIndex + 1].group ) )
+                continue;
+
+            if( !own && !boxes[g].Intersects( seg ) )
+                continue;
+
+            if( Clearance( aT.a, aT.b, aGroups[g] ) < 0.0 )
+                return false;
+        }
+
+        return true;
+    };
+
     bool erased = true;
 
     while( erased )
@@ -260,7 +306,7 @@ TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups )
 
             std::optional<TANGENT> t = Tangent( aPins[i - 1], aPins[i + 1] );
 
-            if( t && Clearance( t->a, t->b, aGroups[g] ) >= 0.0 )
+            if( t && clears( *t, i ) )
             {
                 aPins.erase( aPins.begin() + i );
                 erased = true;
@@ -315,16 +361,28 @@ double Length( const std::vector<PIN>& aPins )
 }
 
 
-SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins )
+std::vector<PIECE> BuildPieces( const std::vector<PIN>& aPins )
 {
-    SHAPE_LINE_CHAIN chain;
+    std::vector<PIECE> pieces;
 
-    if( aPins.empty() )
-        return chain;
-
-    chain.Append( roundPt( aPins.front().c ) );
+    if( aPins.size() < 2 )
+        return pieces;
 
     const std::vector<TANGENT> t = tangents( aPins );
+    VECTOR2I                   cur = roundPt( aPins.front().c );
+
+    auto addSeg = [&]( const VECTOR2I& aEnd, size_t aPin )
+    {
+        if( aEnd != cur )
+        {
+            PIECE p;
+            p.seg = SEG( cur, aEnd );
+            p.pin = aPin;
+            pieces.push_back( p );
+        }
+
+        cur = aEnd;
+    };
 
     for( size_t i = 1; i + 1 < aPins.size(); i++ )
     {
@@ -343,7 +401,7 @@ SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins )
             // Where the two tangent lines meet; 1 nm further out so rounding cannot pull the
             // corner (and the segments through it) into the disk.
             const double dist = pin.r > 0.0 ? pin.r / std::cos( theta / 2.0 ) + 1.0 : 0.0;
-            chain.Append( roundPt( pin.c + uMid * dist ) );
+            addSeg( roundPt( pin.c + uMid * dist ), i - 1 );
         }
         else
         {
@@ -351,13 +409,54 @@ SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins )
             const VECTOR2I end = roundPt( departure );
             const VECTOR2I mid = roundPt( pin.c + uMid * pin.r );
 
-            chain.Append( start );
-            chain.Append( SHAPE_ARC( start, mid, end, 0 ) );
+            addSeg( start, i - 1 );
+
+            PIECE p;
+            p.isArc = true;
+            p.arc = SHAPE_ARC( start, mid, end, 0 );
+            p.pin = i;
+            pieces.push_back( p );
+            cur = end;
         }
     }
 
-    chain.Append( roundPt( aPins.back().c ) );
+    addSeg( roundPt( aPins.back().c ), aPins.size() - 2 );
+    return pieces;
+}
+
+
+SHAPE_LINE_CHAIN ChainOf( const VECTOR2I& aStart, const std::vector<PIECE>& aPieces,
+                          size_t aCount )
+{
+    SHAPE_LINE_CHAIN chain;
+    chain.Append( aStart );
+
+    for( size_t k = 0; k < aPieces.size() && k < aCount; k++ )
+    {
+        const PIECE& p = aPieces[k];
+
+        if( p.isArc )
+        {
+            chain.Append( p.arc.GetP0() );
+            chain.Append( p.arc );
+        }
+        else
+        {
+            chain.Append( p.seg.A );
+            chain.Append( p.seg.B );
+        }
+    }
+
     return chain;
+}
+
+
+SHAPE_LINE_CHAIN Realise( const std::vector<PIN>& aPins )
+{
+    if( aPins.empty() )
+        return SHAPE_LINE_CHAIN();
+
+    return ChainOf( roundPt( aPins.front().c ), BuildPieces( aPins ) );
 }
 
 } // namespace PNS::ANY_ANGLE

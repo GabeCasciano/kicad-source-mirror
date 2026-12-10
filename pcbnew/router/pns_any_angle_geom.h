@@ -31,6 +31,7 @@
 #ifndef PNS_ANY_ANGLE_GEOM_H
 #define PNS_ANY_ANGLE_GEOM_H
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -95,7 +96,8 @@ struct TAUT
 
 /**
  * Pull the string tight: repeatedly release an inner pin whose neighbours' tangent clears the
- * pin's group.  aPins.front() and aPins.back() are the end points and are always kept.
+ * pin's group and every other group in aGroups (except the neighbours' own).  aPins.front()
+ * and aPins.back() are the end points and are always kept.
  */
 TAUT Tighten( std::vector<PIN> aPins, const std::vector<GROUP>& aGroups );
 
@@ -107,6 +109,25 @@ double Length( const std::vector<PIN>& aPins );
 
 /// A pin whose arc would be shallower than this (nm) becomes a single corner.
 constexpr int MIN_ARC_SAGITTA = 1000;
+
+/**
+ * One piece of the realised string: the segment along the tangent leaving pins[pin] (it ends
+ * at the next pin's arc or corner), or the arc round pins[pin].
+ */
+struct PIECE
+{
+    bool      isArc = false;
+    SEG       seg;
+    SHAPE_ARC arc;
+    size_t    pin = 0;
+};
+
+/// The realised string, piece by piece, in order (zero-length segments left out).
+std::vector<PIECE> BuildPieces( const std::vector<PIN>& aPins );
+
+/// aPieces (all of them, or the first aCount) as one chain starting at aStart.
+SHAPE_LINE_CHAIN ChainOf( const VECTOR2I& aStart, const std::vector<PIECE>& aPieces,
+                          size_t aCount = SIZE_MAX );
 
 /**
  * The string in integer nm: segments and SHAPE_ARCs.  Each tangent point is rounded once and
