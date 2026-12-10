@@ -43,8 +43,20 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   (`org.kicad.KiCad` + 4 `.Library.*` packages) was **uninstalled 2026-12-09**
   with Gabriel's go-ahead; its settings folder `~/.var/app/org.kicad.KiCad` is
   kept. A fresh machine gets the libraries from GitLab via `install-libraries.sh`.
-- Next: feature 2 (impedance profiles) — brainstorming with Gabriel; research
-  in `docs/research/2026-12-09-feature-2-impedance.md`.
+- **Feature 2 (impedance profiles): phases 1–4 built 2026-12-09** on
+  `feature/impedance-profiles`, pushed, **awaiting Gabriel's review** (not
+  merged, not installed). Plan `docs/plans/2026-12-09-feature-2-impedance-panel.md`,
+  design `…-impedance-panel-design.md`. Code: `pcbnew/impedance/` (adapter,
+  recompute, meter, cache, selection, panel model, routing meter, view item),
+  `pcbnew/widgets/pcb_impedance_panel.*`, `pcbnew/tools/impedance_tool.*`,
+  `pcbnew/pcb_edit_frame_impedance.cpp`, the router hook in `router_tool.cpp`;
+  project data in `.kicad_pro` → `kicad_custom_impedance` (stock KiCad ignores
+  it). Tests: qa_pcbnew `BoardImpedance:Impedance*`, qa_common
+  `StackupImpedance:TranslineFieldSolver`.
+  API for features 3 and 5 (`pcbnew/impedance/board_impedance.h`):
+  `BOARD_IMPEDANCE::GetReferenceLayers( layer, netclass )`, static `DielectricHeight`,
+  `Analyse( key )` / `AnalyseTrack( track )` → `LINE_IMPEDANCE` (Z0, Zdiff,
+  εeff, delay).
 
 ## What the rename changed (every place)
 
