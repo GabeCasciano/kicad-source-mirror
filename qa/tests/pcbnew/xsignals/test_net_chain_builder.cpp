@@ -592,6 +592,36 @@ BOOST_AUTO_TEST_CASE( ChainsSurviveBuildListOfNets )
 }
 
 
+// A chain tagged by hand (upstream's net attribute, no builder chain) keeps its end pads when the
+// nets are rebuilt: the pad UUIDs survive BuildListOfNets(), the pads are found again from them
+// (upstream's ResolveTerminalPads(), which its parser calls after a load).
+BOOST_AUTO_TEST_CASE( HandTaggedChainKeepsEndPadsThroughBuildListOfNets )
+{
+    AddL2( *this );   // mode stays Off: no builder chains
+
+    PAD* u1 = const_cast<PAD*>( PadOf( *this, wxS( "U1" ), wxS( "L2" ) ) );
+    PAD* u2 = const_cast<PAD*>( PadOf( *this, wxS( "U2" ), wxS( "L2_C" ) ) );
+
+    for( const wxString& name : { wxS( "L2" ), wxS( "L2_B" ), wxS( "L2_C" ) } )
+    {
+        Net( name )->SetNetChain( wxS( "X" ) );
+        Net( name )->SetTerminal( 0, u1 );
+        Net( name )->SetTerminal( 1, u2 );
+    }
+
+    BOOST_REQUIRE( m_board->GetNetChains().Empty() );
+
+    m_board->BuildListOfNets();
+
+    for( const wxString& name : { wxS( "L2" ), wxS( "L2_B" ), wxS( "L2_C" ) } )
+    {
+        BOOST_CHECK_EQUAL( Net( name )->GetNetChain(), wxS( "X" ) );
+        BOOST_CHECK_MESSAGE( Net( name )->GetTerminalPad( 0 ) == u1, name );
+        BOOST_CHECK_MESSAGE( Net( name )->GetTerminalPad( 1 ) == u2, name );
+    }
+}
+
+
 BOOST_AUTO_TEST_CASE( RemovingAnEndFootprintRebuilds )
 {
     AddL2( *this );

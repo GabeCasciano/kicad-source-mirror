@@ -34,6 +34,7 @@
 #include <pcb_track.h>
 #include <string_utils.h>
 #include <zone.h>
+#include <xsignals/net_chains.h>
 #include <unordered_map>
 
 
@@ -215,6 +216,15 @@ void NETINFO_LIST::buildListOfNets()
         auto ip1 = preservedPad1.find( net->GetNetCode() );
         if( ip1 != preservedPad1.end() )
             net->SetTerminalPadUuid( 1, ip1->second );
+    }
+
+    // kicad-custom xSignals: chains tagged by hand (no builder chain) find their end pads again
+    // from the kept UUIDs, as upstream's parser does after a load.  The builder's chains are
+    // written again by SynchronizeNetsAndNetClasses() below.
+    for( NETINFO_ITEM* net : *this )
+    {
+        if( !m_parent->GetNetChains().ForNet( net->GetNetCode() ) )
+            net->ResolveTerminalPads( m_parent );
     }
 
     m_parent->SynchronizeNetsAndNetClasses( false );
