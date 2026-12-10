@@ -126,6 +126,13 @@ public:
 
     void SetFreeAngleMode( bool aEnable ) { m_freeAngleMode = aEnable; }
 
+    ///< kicad-custom: the "Any angle" corner style (taut string round the obstacles).
+    bool GetAnyAngle() const { return m_anyAngle; }
+    void SetAnyAngle( bool aEnable ) { m_anyAngle = aEnable; }
+
+    ///< Any angle routes only in walkaround mode.
+    bool AnyAngleActive() const { return m_anyAngle && m_routingMode == RM_Walkaround; }
+
     const DIRECTION_45 InitialDirection() const;
 
     int ShoveIterationLimit() const;
@@ -168,6 +175,7 @@ private:
     bool m_smoothDraggedSegments;
     bool m_allowDRCViolations;
     bool m_freeAngleMode;
+    bool m_anyAngle;
     bool m_snapToTracks;
     bool m_snapToPads;
     bool m_optimizeEntireDraggedTrack;

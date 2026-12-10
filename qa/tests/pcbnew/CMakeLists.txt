@@ -274,6 +274,7 @@ set( QA_PCBNEW_SRCS
     router/test_pns_any_angle_geom.cpp
     router/test_pns_any_angle_pins.cpp
     router/test_pns_any_angle_walk.cpp
+    router/test_pns_any_angle_routing.cpp
 
     group_saveload.cpp
 )
