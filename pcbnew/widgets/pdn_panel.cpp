@@ -43,13 +43,16 @@
 #include <wx/textdlg.h>
 #include <wx/wrapsizer.h>
 
+#include <board_commit.h>
 #include <confirm.h>
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
+#include <zone.h>
 #include <pcb_edit_frame.h>
 #include <project.h>
 #include <project/project_file.h>
+#include <tool/actions.h>
 #include <tool/tool_manager.h>
 #include <tools/pcb_selection_tool.h>
 #include <widgets/net_selector.h>
@@ -57,12 +60,12 @@
 
 #include <pcb_draw_panel_gal.h>
 #include <thread_pool.h>
-#include <tools/zone_filler_tool.h>
 #include <view/view.h>
 #include <view/view_controls.h>
 #include <widgets/wx_progress_reporters.h>
 
 #include <pdn/pdn_analysis.h>
+#include <pdn/pdn_board_model.h>
 #include <pdn/pdn_heatmap_item.h>
 #include <pdn/pdn_panel_model.h>
 
@@ -436,6 +439,25 @@ void PDN_PANEL::buildControls()
     m_layerChoice->Bind( wxEVT_CHOICE, [this]( wxCommandEvent& ) { updateHeatmap(); } );
     m_opacity->Bind( wxEVT_SLIDER, [this]( wxCommandEvent& ) { updateHeatmap(); } );
     m_timer.Bind( wxEVT_TIMER, &PDN_PANEL::onTimer, this );
+
+    // Closing the pane (its X, the View menu, a layout change) takes the map off the canvas;
+    // showing it again brings the map back
+    Bind( wxEVT_SHOW,
+          [this]( wxShowEvent& aEvent )
+          {
+              aEvent.Skip();
+
+              if( !aEvent.IsShown() )
+              {
+                  removeHeatmap();
+                  return;
+              }
+
+              updateHeatmap();
+
+              if( m_model && m_model->Result() && !m_timer.IsRunning() )
+                  m_timer.Start( 100 );
+          } );
 }
 
 
@@ -443,12 +465,14 @@ void PDN_PANEL::OnBoardChanged()
 {
     ClearResults();
 
-    // The old model's settings belong to the project being replaced
     m_model.reset();
 
     BOARD* board = m_frame->GetBoard();
 
-    m_model = std::make_unique<PDN_PANEL_MODEL>( m_frame->Prj().GetProjectFile().m_PdnSettings );
+    // Read through the frame on every use: a project switch frees the old settings before the
+    // new board arrives here, and a run may finish in between
+    m_model = std::make_unique<PDN_PANEL_MODEL>(
+            [this]() -> PDN_SETTINGS& { return m_frame->Prj().GetProjectFile().m_PdnSettings; } );
     showResults();
 
     if( board )
@@ -630,7 +654,29 @@ void PDN_PANEL::updateEnabled()
 
 void PDN_PANEL::afterEdit()
 {
-    m_frame->OnModify();
+    if( m_model )
+        m_model->NoteSetupChange( m_analysis );
+
+    // The setup lives in the project file, saved with the board: mark the board modified, but
+    // not through OnModify(), which would also mark every zone fill out of date
+    m_frame->GetScreen()->SetContentModified();
+    m_frame->UpdateTitle();
+    updateEnabled();
+}
+
+
+void PDN_PANEL::OnBoardModified()
+{
+    BOARD* board = m_frame->GetBoard();
+
+    if( !m_model || !board )
+        return;
+
+    const bool wasStale = m_model->IsStale();
+    m_model->NoteBoardModified( *board );
+
+    if( m_model->IsStale() != wasStale )
+        updateEnabled();
 }
 
 
@@ -1007,7 +1053,8 @@ void PDN_PANEL::OnBoardCompositeUpdate( BOARD& aBoard, std::vector<BOARD_ITEM*>&
 // ---- Running
 
 
-bool PDN_PANEL::prepare( const PDN_ANALYSIS_SETTINGS& aSettings, PDN_PREPARED& aOut )
+bool PDN_PANEL::prepare( const PDN_ANALYSIS_SETTINGS& aSettings, const std::vector<KIID>& aStaleZones,
+                         PDN_PREPARED& aOut )
 {
     // Reading the board (the union of every fill of the net on every layer) takes seconds on
     // a big board.  It runs on a worker behind a modal progress window, so the editor repaints
@@ -1016,7 +1063,7 @@ bool PDN_PANEL::prepare( const PDN_ANALYSIS_SETTINGS& aSettings, PDN_PREPARED& a
     std::future<void> future = GetKiCadThreadPool().submit_task(
             [&]()
             {
-                aOut = PdnPrepare( *board, aSettings );
+                aOut = PdnPrepare( *board, aSettings, &aStaleZones );
             } );
 
     if( future.wait_for( std::chrono::milliseconds( 300 ) ) != std::future_status::ready )
@@ -1041,26 +1088,27 @@ void PDN_PANEL::onRun()
     if( !analysis || !board || m_job )
         return;
 
-    // Zone fills older than the board: KiCad's own check (as before plotting) offers a refill
-    if( ZONE_FILLER_TOOL* filler = m_frame->GetToolManager()->GetTool<ZONE_FILLER_TOOL>() )
-        filler->CheckAllZones( m_frame );
+    // The analysed nets' zone fills, unless checked since the board last changed
+    std::set<int> nets;
+
+    for( const wxString& name : { analysis->m_Net, analysis->m_ReturnNet } )
+    {
+        const NETINFO_ITEM* net = name.IsEmpty() ? nullptr : board->FindNet( name );
+
+        if( net && net->GetNetCode() > 0 )
+            nets.insert( net->GetNetCode() );
+    }
+
+    std::vector<KIID> staleZones;
+
+    if( !nets.empty() && m_model->NeedsZoneCheck( nets ) )
+        staleZones = checkZoneFills( nets );
 
     auto job = std::make_shared<JOB>();
     job->m_Analysis = m_analysis;
 
-    m_model->BeginRun();
-    prepare( *analysis, job->m_Prepared );
-
-    if( !job->m_Prepared.m_StaleZones.empty()
-        && IsOK( m_frame, _( "Zones are out of date. Refill before analysing?" ) ) )
-    {
-        if( ZONE_FILLER_TOOL* filler = m_frame->GetToolManager()->GetTool<ZONE_FILLER_TOOL>() )
-            filler->FillAllZones( m_frame );
-
-        m_model->BeginRun();
-        job->m_Prepared = PDN_PREPARED();
-        prepare( *analysis, job->m_Prepared );
-    }
+    m_model->BeginRun( m_analysis );
+    prepare( *analysis, staleZones, job->m_Prepared );
 
     m_job = job;
     m_gauge->SetValue( 0 );
@@ -1080,6 +1128,70 @@ void PDN_PANEL::onRun()
 
     if( !m_timer.IsRunning() )
         m_timer.Start( 100 );
+}
+
+
+std::vector<KIID> PDN_PANEL::checkZoneFills( const std::set<int>& aNets )
+{
+    // KiCad flags a zone for refill only when the zone itself is edited, and its own check
+    // (ZONE_FILLER_TOOL::CheckAllZones) leaves no trace when its refill is declined: refill
+    // these nets' zones here, compare, and keep the refill only if asked to.
+    BOARD* board = m_frame->GetBoard();
+
+    const bool anyZone = std::any_of( board->Zones().begin(), board->Zones().end(),
+                                      [&]( const ZONE* aZone )
+                                      {
+                                          return !aZone->GetIsRuleArea() && aNets.count( aZone->GetNetCode() );
+                                      } );
+
+    if( !anyZone )
+    {
+        m_model->ZoneCheckDone( aNets );
+        return {};
+    }
+
+    BOARD_COMMIT      commit( m_frame );
+    bool              aborted = false;
+    std::vector<KIID> stale;
+
+    {
+        WX_PROGRESS_REPORTER reporter( m_frame, _( "Check Zones" ), 5, PR_CAN_ABORT );
+        stale = PdnRefillNetZones( *board, aNets, &commit, &reporter, &aborted );
+    }
+
+    bool keep = false;
+
+    if( !aborted && !stale.empty() )
+    {
+        wxString names;
+
+        for( int netCode : aNets )
+        {
+            if( const NETINFO_ITEM* net = board->FindNet( netCode ) )
+                names += ( names.IsEmpty() ? wxString() : wxString( wxS( ", " ) ) ) + net->GetNetname();
+        }
+
+        keep = IsOK( m_frame, wxString::Format( _( "The zone fills of %s are out of date.\n"
+                                                   "Refill them before analysing?" ),
+                                                names ) );
+    }
+
+    if( keep )
+        commit.Push( _( "Fill Zone(s)" ), SKIP_CONNECTIVITY | ZONE_FILL_OP );
+    else
+        commit.Revert();
+
+    // As after KiCad's own check: the fill rebuilt connectivity from the refilled zones
+    board->BuildConnectivity();
+    m_frame->GetToolManager()->PostEvent( EVENTS::ConnectivityChangedEvent );
+    m_frame->GetCanvas()->RedrawRatsnest();
+    m_frame->GetCanvas()->Refresh();
+
+    if( aborted || ( !stale.empty() && !keep ) )
+        return stale;
+
+    m_model->ZoneCheckDone( aNets );
+    return {};
 }
 
 
@@ -1118,6 +1230,11 @@ void PDN_PANEL::finishRun()
     // Keep the map on the same net and quantity; rebuild it from the new field
     removeHeatmap();
     m_model->SetResult( job->m_Analysis, std::move( job->m_Result ) );
+
+    // Board Setup may have changed the stackup while the run was going
+    if( m_frame->GetBoard() )
+        m_model->CheckStackup( *m_frame->GetBoard() );
+
     showResults();
     updateHeatmap();
     updateEnabled();
@@ -1137,7 +1254,7 @@ void PDN_PANEL::onTimer( wxTimerEvent& aEvent )
 
     updateCursorReadout();
 
-    if( !m_job && !( m_model && m_model->Result() ) )
+    if( !m_job && !( m_model && m_model->Result() && IsShown() ) )
         m_timer.Stop();
 }
 
@@ -1384,7 +1501,8 @@ void PDN_PANEL::updateHeatmap()
 
     KIGFX::VIEW* view = m_frame->GetCanvas() ? m_frame->GetCanvas()->GetView() : nullptr;
 
-    if( !field || quantitySel == 2 || !view )
+    // No map while the pane is closed: nothing would say what it shows or that it is stale
+    if( !field || quantitySel == 2 || !view || !IsShown() )
     {
         removeHeatmap();
         m_rangeMin->GetParent()->Layout();

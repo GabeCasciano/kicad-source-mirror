@@ -36,7 +36,9 @@
 #include <pad.h>
 #include <pcb_shape.h>
 #include <pcb_track.h>
+#include <progress_reporter.h>
 #include <zone.h>
+#include <zone_filler.h>
 
 
 namespace
@@ -536,4 +538,90 @@ PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<K
     }
 
     return out;
+}
+
+
+std::vector<KIID> PdnRefillNetZones( BOARD& aBoard, const std::set<int>& aNetCodes, COMMIT* aCommit,
+                                     PROGRESS_REPORTER* aReporter, bool* aAborted )
+{
+    if( aAborted )
+        *aAborted = false;
+
+    std::vector<ZONE*> zones;
+
+    for( ZONE* zone : aBoard.Zones() )
+    {
+        if( !zone->GetIsRuleArea() && zone->IsOnCopperLayer() && aNetCodes.count( zone->GetNetCode() ) )
+            zones.push_back( zone );
+    }
+
+    if( zones.empty() )
+        return {};
+
+    // The fill as it is, then as the board makes it now
+    std::map<std::pair<ZONE*, PCB_LAYER_ID>, HASH_128> before;
+
+    for( ZONE* zone : zones )
+    {
+        for( PCB_LAYER_ID layer : zone->GetLayerSet() )
+        {
+            zone->BuildHashValue( layer );
+            before[{ zone, layer }] = zone->GetHashValue( layer );
+        }
+    }
+
+    ZONE_FILLER filler( &aBoard, aCommit );
+
+    if( aReporter )
+        filler.SetProgressReporter( aReporter );
+
+    std::vector<KIID> stale;
+
+    if( !filler.Fill( zones, false, nullptr ) )
+    {
+        if( aAborted )
+            *aAborted = true;
+
+        for( ZONE* zone : zones )
+            stale.push_back( zone->m_Uuid );
+
+        return stale;
+    }
+
+    for( ZONE* zone : zones )
+    {
+        bool changed = false;
+
+        for( PCB_LAYER_ID layer : zone->GetLayerSet() )
+        {
+            zone->BuildHashValue( layer );
+            changed |= zone->GetHashValue( layer ) != before[{ zone, layer }];
+        }
+
+        if( changed )
+            stale.push_back( zone->m_Uuid );
+    }
+
+    return stale;
+}
+
+
+std::string PdnStackupKey( const BOARD& aBoard )
+{
+    // Layer order and every thickness: copper sheets and barrel spans
+    const BOARD_STACKUP stackup = aBoard.GetStackupOrDefault();
+    std::string         key = std::to_string( aBoard.GetCopperLayerCount() );
+
+    for( const BOARD_STACKUP_ITEM* item : stackup.GetList() )
+    {
+        if( !item->IsEnabled() )
+            continue;
+
+        key += ";" + std::to_string( (int) item->GetType() ) + ":" + std::to_string( (int) item->GetBrdLayerId() );
+
+        for( int sub = 0; sub < std::max( 1, item->GetSublayersCount() ); ++sub )
+            key += "," + std::to_string( item->GetThickness( sub ) );
+    }
+
+    return key;
 }

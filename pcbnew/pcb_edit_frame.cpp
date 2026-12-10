@@ -2176,6 +2176,10 @@ void PCB_EDIT_FRAME::OnModify()
     if( m_isClosing )
         return;
 
+    // kicad-custom PDN IR drop: Board Setup changes fire no item event
+    if( m_pdnPanel )
+        m_pdnPanel->OnBoardModified();
+
     Update3DView( true, GetPcbNewSettings()->m_Display.m_Live3DRefresh );
 
     if( !GetTitle().StartsWith( wxT( "*" ) ) )

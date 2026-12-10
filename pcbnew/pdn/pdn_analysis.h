@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -73,6 +74,7 @@ struct PDN_PREPARED
     std::vector<wxString>      m_Errors;
     std::vector<wxString>      m_Warnings;
     std::vector<KIID>          m_StaleZones;
+    std::string                m_StackupKey;   ///< PdnStackupKey at prepare time
 };
 
 
@@ -126,11 +128,17 @@ struct PDN_RESULT
     double                            m_Seconds = 0.0;
     std::shared_ptr<const PDN_FIELD>  m_PowerField;
     std::shared_ptr<const PDN_FIELD>  m_ReturnField;
+    std::string                       m_StackupKey;   ///< the board's PdnStackupKey when it was read
 };
 
 
-/// Read everything the run needs from the board.  UI thread.
-PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSettings );
+/**
+ * Read everything the run needs from the board.  UI thread.  aCheckedStaleZones: the zones a
+ * fill check (PdnRefillNetZones) found out of date and left so; without one, zones flagged
+ * for a refill or never filled are reported.
+ */
+PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSettings,
+                         const std::vector<KIID>* aCheckedStaleZones = nullptr );
 
 /// Mesh and solve.  Any thread.  aProgress gets 0..1 and returns false to cancel.
 PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( double )>& aProgress = {} );

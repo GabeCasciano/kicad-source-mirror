@@ -303,4 +303,51 @@ BOOST_AUTO_TEST_CASE( ViaLandingsAndBarrel )
 }
 
 
+BOOST_AUTO_TEST_CASE( RefillCheckUpToDate )
+{
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    const int              net = board->FindNet( wxS( "+3V3" ) )->GetNetCode();
+    bool                   aborted = true;
+
+    BOOST_CHECK( PdnRefillNetZones( *board, { net }, nullptr, nullptr, &aborted ).empty() );
+    BOOST_CHECK( !aborted );
+}
+
+
+BOOST_AUTO_TEST_CASE( RefillCheckFindsFillChangedByTrack )
+{
+    // A track of another net through the pour: the fill is out of date, but nothing flags
+    // the zone (KiCad sets NeedRefill only when the zone itself is edited)
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    const int              net = board->FindNet( wxS( "+3V3" ) )->GetNetCode();
+    ZONE*                  zone = board->Zones().front();
+    const double           before = zone->GetFilledPolysList( F_Cu )->Area();
+
+    NETINFO_ITEM* sig = new NETINFO_ITEM( board.get(), wxS( "SIG" ) );
+    board->Add( sig );
+
+    PCB_TRACK* track = new PCB_TRACK( board.get() );
+    track->SetLayer( F_Cu );
+    track->SetStart( VECTOR2I( pcbIUScale.mmToIU( 20 ), pcbIUScale.mmToIU( 5 ) ) );
+    track->SetEnd( VECTOR2I( pcbIUScale.mmToIU( 30 ), pcbIUScale.mmToIU( 5 ) ) );
+    track->SetWidth( pcbIUScale.mmToIU( 0.25 ) );
+    track->SetNetCode( sig->GetNetCode() );
+    board->Add( track );
+    board->BuildConnectivity();
+    BOOST_REQUIRE( !zone->NeedRefill() );
+
+    bool aborted = true;
+
+    // Only the zones of the nets asked for are checked
+    BOOST_CHECK( PdnRefillNetZones( *board, { sig->GetNetCode() }, nullptr, nullptr, &aborted ).empty() );
+
+    const std::vector<KIID> stale = PdnRefillNetZones( *board, { net }, nullptr, nullptr, &aborted );
+    BOOST_CHECK( !aborted );
+    BOOST_REQUIRE_EQUAL( stale.size(), 1u );
+    BOOST_CHECK( stale.front() == zone->m_Uuid );
+
+    // Without a commit the refill stays on the board
+    BOOST_CHECK_LT( zone->GetFilledPolysList( F_Cu )->Area(), before );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -25,6 +25,8 @@
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
 
+#include <algorithm>
+
 #include <base_units.h>
 #include <board.h>
 #include <layer_ids.h>
@@ -151,5 +153,40 @@ BOOST_AUTO_TEST_CASE( HeatmapRunsCoverCopper )
     BOOST_CHECK_LT( runs.size(), (size_t) opaque / 4 );
 }
 
+
+BOOST_AUTO_TEST_CASE( HeatmapRunsInRows )
+{
+    // The map draws only the rows inside the viewport: runs come sorted by row
+    std::vector<PDN_RUN> runs;
+
+    for( int row = 0; row < 10; ++row )
+    {
+        runs.push_back( { row, 0, 4, { 1, 2, 3 } } );
+        runs.push_back( { row, 6, 9, { 4, 5, 6 } } );
+    }
+
+    const auto [first, last] = PdnRunsInRows( runs, 3, 5 );
+    BOOST_CHECK_EQUAL( last - first, 6u );
+
+    for( size_t i = first; i < last; ++i )
+        BOOST_CHECK( runs[i].m_Row >= 3 && runs[i].m_Row <= 5 );
+
+    const auto [belowFirst, belowLast] = PdnRunsInRows( runs, 20, 30 );
+    BOOST_CHECK_EQUAL( belowLast - belowFirst, 0u );
+
+    const auto [aboveFirst, aboveLast] = PdnRunsInRows( runs, -5, 0 );
+    BOOST_CHECK_EQUAL( aboveFirst, 0u );
+    BOOST_CHECK_EQUAL( aboveLast, 2u );
+
+    // PdnRasterRuns emits rows in order
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board ) );
+    BOOST_REQUIRE( result.m_PowerField );
+
+    const std::vector<PDN_RUN> raster =
+            PdnRasterRuns( result.m_PowerField->Rasterise( F_Cu, PDN_QUANTITY::DROP, 1024 ), 32 );
+    BOOST_CHECK( std::is_sorted( raster.begin(), raster.end(),
+                                 []( const PDN_RUN& a, const PDN_RUN& b ) { return a.m_Row < b.m_Row; } ) );
+}
 
 BOOST_AUTO_TEST_SUITE_END()

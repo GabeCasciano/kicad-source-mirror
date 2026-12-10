@@ -50,6 +50,9 @@ struct PDN_RUN
 /// The raster's copper pixels as runs, each colour channel quantised to aLevels levels
 std::vector<PDN_RUN> PdnRasterRuns( const PDN_RASTER& aRaster, int aLevels );
 
+/// The index range [first, last) of the runs on rows aRow0..aRow1 (aRuns sorted by row)
+std::pair<size_t, size_t> PdnRunsInRows( const std::vector<PDN_RUN>& aRuns, int aRow0, int aRow1 );
+
 
 
 

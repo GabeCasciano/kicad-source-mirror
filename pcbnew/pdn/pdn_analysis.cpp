@@ -420,10 +420,12 @@ PDN_RUN_OPTIONS PdnOptionsFromSettings( const PDN_ANALYSIS_SETTINGS& aSettings )
 }
 
 
-PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSettings )
+PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSettings,
+                         const std::vector<KIID>* aCheckedStaleZones )
 {
     PDN_PREPARED out;
     out.m_Options = PdnOptionsFromSettings( aSettings );
+    out.m_StackupKey = PdnStackupKey( aBoard );
 
     const NETINFO_ITEM* net = aBoard.FindNet( aSettings.m_Net );
 
@@ -523,6 +525,10 @@ PDN_PREPARED PdnPrepare( const BOARD& aBoard, const PDN_ANALYSIS_SETTINGS& aSett
 
         out.m_Return = std::move( problem );
     }
+
+    // A fill check knows better than the zones' flags (which only zone edits set)
+    if( aCheckedStaleZones )
+        out.m_StaleZones = *aCheckedStaleZones;
 
     if( !out.m_StaleZones.empty() )
     {
@@ -808,18 +814,23 @@ PDN_RESULT PdnCompute( const PDN_PREPARED& aPrepared, const std::function<bool( 
         return result;
     };
 
+    PDN_RESULT result;
+
     try
     {
-        return computeUnguarded( aPrepared, aProgress );
+        result = computeUnguarded( aPrepared, aProgress );
     }
     catch( const std::bad_alloc& )
     {
-        return failed( _( "Not enough memory for this analysis: use a larger mesh size" ) );
+        result = failed( _( "Not enough memory for this analysis: use a larger mesh size" ) );
     }
     catch( const std::exception& e )
     {
-        return failed( wxString::Format( _( "The analysis failed: %s" ), wxString::FromUTF8( e.what() ) ) );
+        result = failed( wxString::Format( _( "The analysis failed: %s" ), wxString::FromUTF8( e.what() ) ) );
     }
+
+    result.m_StackupKey = aPrepared.m_StackupKey;
+    return result;
 }
 
 

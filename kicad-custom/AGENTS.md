@@ -313,30 +313,42 @@ barrels as resistors R = ρh/(π(d+t)t) between the layers they land on, each
 port pad an equipotential super-node, sinks split I/n over their pads, the
 voltage relative to the highest source. Results: sink table (worst pad,
 drop, PASS/FAIL), sources, the busiest vias, a summary (total I, copper
-loss, max |J| averaged over 0.5 mm, unknowns, time), CSV; the drop or |J|
-drawn over the active or a chosen layer with a cursor readout.
+loss, max |J| averaged over 0.5 mm, unknowns, time), CSV (C number format in
+any locale); the drop or |J| drawn over the active or a chosen layer with a
+cursor readout, only while the pane is open, only inside the viewport.
 
 | Where | What |
 |---|---|
 | `thirdparty/eigen` (3.4.0 from master, MPL2 modules only), `thirdparty/cdt` (CDT 2.1.0, MPL2) | sparse LDLT / IC, constrained Delaunay + refinement |
 | `include/project/pdn_settings.h`, `common/project/pdn_settings.cpp`, `project_file.*` | `.kicad_pro` → `kicad_custom_pdn` (version 1); no key until an analysis exists; a newer version is kept verbatim and the panel is read-only |
-| `pcbnew/pdn/pdn_board_model.*`, `pdn_point_locator.h` | copper per layer (tracks, vias, pads, net shapes, fills), port-pad anchors, via/PTH landings and barrels (blind, buried, backdrill) |
+| `pcbnew/pdn/pdn_board_model.*`, `pdn_point_locator.h` | copper per layer (tracks, vias, pads, net shapes, fills), port-pad anchors, via/PTH landings and barrels (blind, buried, backdrill); `PdnRefillNetZones` (refill-and-compare fill check), `PdnStackupKey` |
 | `pcbnew/pdn/pdn_mesher.*` | CDT + Ruppert (20°, area √3/4·h²), triangles kept by centroid in copper, anchor tagging; 3 M Steiner budget per layer |
 | `pcbnew/pdn/pdn_solver.*` | FEM assembly, union-find super-nodes, LDLT ≤ 250 k unknowns else IC-preconditioned CG (polls cancel every 4 iterations), |J|, barrel currents, loss, KCL residual |
 | `pcbnew/pdn/pdn_analysis.*` | `PdnPrepare` (reads the board) / `PdnCompute` (any thread; no exception escapes) / `PdnRun`; mesh floor 0.05 mm; refuses > 5 M estimated triangles |
 | `pcbnew/pdn/pdn_field.*`, `pdn_heatmap_item.*` | probe V and |J| at a point, raster with viridis; the map is drawn as colour runs on `LAYER_GP_OVERLAY` |
-| `pcbnew/pdn/pdn_panel_model.*`, `pcbnew/widgets/pdn_panel.*`, `pcb_edit_frame_pdn.cpp` | setup from the selection, rows, CSV, staleness; the dock panel, run on the thread pool, timer-driven gauge and readout |
+| `pcbnew/pdn/pdn_panel_model.*`, `pcbnew/widgets/pdn_panel.*`, `pcb_edit_frame_pdn.cpp` | setup from the selection, rows, CSV, staleness, which nets' fills were checked; the dock panel, run on the thread pool, timer-driven gauge and readout |
+| `pcb_edit_frame.cpp` | `OnModify()` tells the panel (Board Setup changes fire no item event); `SetActiveLayer()` moves the map |
 | `pcbnew_settings.*` | `aui.show_pdn_panel` (false), `aui.pdn_panel_width` |
 
 - Default behaviour: hidden panel, one new View ▸ Panels entry and one Inspect
   entry; no board-format change; no new DRC results; `.kicad_pro` unchanged
   until an analysis is added.
-- Run: KiCad's zone-fill check first (it offers a refill if the board changed
-  since the last fill), then a prompt for unfilled zones; the board is read on
-  a worker behind a modal progress window (only shown after 300 ms; 2.6 s for
-  GND on `vme-wren`, 12 layers); meshing and solving run in the background
-  while the editor stays usable; Cancel stops within a few CG iterations.
-- Tests: qa_pcbnew `Pdn*` (81 cases: `PdnThirdParty`, `PdnMesher`,
+- Run: first the analysed nets' zones are refilled into an undoable commit and
+  compared with their fills (KiCad flags a zone for refill only when the zone
+  itself is edited, and its own check leaves no trace when declined); if they
+  differ, "The zone fills of … are out of date. Refill them before
+  analysing?" — Yes keeps the refill (one undo step), No keeps the old fills
+  and the results say "Zones not refilled". Skipped while no copper, outline
+  or Board Setup change happened since the last check. Then the board is read
+  on a worker behind a modal progress window (only shown after 300 ms; 2.6 s
+  for GND on `vme-wren`, 12 layers); meshing and solving run in the
+  background while the editor stays usable; Cancel stops within a few CG
+  iterations.
+- Out of date ("Results out of date — Run again"): copper, footprint or outline
+  edits, a stackup change in Board Setup, an edit of the shown analysis' setup.
+  Setup edits mark the board modified (saved with it, in `.kicad_pro`) without
+  `OnModify()`, so they do not mark zone fills dirty.
+- Tests: qa_pcbnew `Pdn*` (92 cases: `PdnThirdParty`, `PdnMesher`,
   `PdnSolver`, `PdnBarrel`, `PdnExtract`, `PdnAnalysis`, `PdnConvergence`,
   `PdnField`, `PdnPanelModel`, `PdnUi`), qa_common `ProjectFile`. Analytic
   targets: strip 5 squares 2.4571 mV; annulus R 0.17998 mΩ at h = 0.25
@@ -344,6 +356,10 @@ drawn over the active or a chosen layer with a cursor readout.
   squares; 1 via 1.339 mV, 4 vias 0.335 mV each. Demo board
   `qa/data/pcbnew/pdn/pdn_demo.kicad_pro` (regenerate:
   `KICAD_PDN_WRITE_DEMO=1 qa_pcbnew -t PdnConvergence/PdnWriteDemoBoard`).
+  `PdnPanelModel/GuessVoltageIgnoresLocale` and `CsvIgnoresLocale` need a
+  decimal-comma locale and warn "skipped" without one; this machine has
+  none installed: `localedef -i de_DE -f UTF-8 <dir>/de_DE.UTF-8` and run
+  with `LOCPATH=<dir>`.
 - Limits:
   - DC only, isothermal (one temperature for all copper), copper ρ only;
     no self-heating, no AC/PDN impedance, no current-limit DRC.
@@ -366,9 +382,12 @@ drawn over the active or a chosen layer with a cursor readout.
   → View ▸ Panels ▸ IR Drop → analysis "3V3" (U1 source 3.3 V; U2/U3/U4
   sinks 0.5/1/1.5 A) → Run: U2/U3/U4 drop ≈ 2.17/2.38/2.51 mV, the map on
   F.Cu, the cursor readout follows the mouse, PgDn shows B.Cu. Show ▸ |J|:
-  hot spots at U1's pad and the neck. Set U4's Min V to 3.3 → FAIL. Delete a
-  stitching via → amber "Results out of date" bar. Setup ▸ Mesh 0.05, Run,
-  Cancel → stops within a second. Export CSV… writes
+  hot spots at U1's pad and the neck. Set U4's Min V to 3.3 → amber "Results
+  out of date" bar; Run → FAIL. Delete a GND via inside the 3V3 pour → amber
+  bar; Run → "The zone fills of +3V3 are out of date…": No → Summary warns
+  "Zones not refilled"; Yes → no warning, Ctrl+Z undoes the refill. Close the
+  pane → the map leaves the canvas; reopen → it is back. Setup ▸ Mesh 0.05,
+  Run, Cancel → stops within a second. Export CSV… writes
   `part,pads,current_a,…`. On a real board: select the regulator, + Source,
   select the loads, + Sink, set currents, Run.
 

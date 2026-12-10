@@ -21,6 +21,7 @@
 #include <pdn/pdn_heatmap_item.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include <base_units.h>
@@ -71,6 +72,17 @@ std::vector<PDN_RUN> PdnRasterRuns( const PDN_RASTER& aRaster, int aLevels )
     }
 
     return runs;
+}
+
+
+std::pair<size_t, size_t> PdnRunsInRows( const std::vector<PDN_RUN>& aRuns, int aRow0, int aRow1 )
+{
+    auto first = std::lower_bound( aRuns.begin(), aRuns.end(), aRow0,
+                                   []( const PDN_RUN& aRun, int aRow ) { return aRun.m_Row < aRow; } );
+    auto last = std::upper_bound( first, aRuns.end(), aRow1,
+                                  []( int aRow, const PDN_RUN& aRun ) { return aRow < aRun.m_Row; } );
+
+    return { (size_t) ( first - aRuns.begin() ), (size_t) ( last - aRuns.begin() ) };
 }
 
 
@@ -183,11 +195,33 @@ void PDN_HEATMAP_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     const double x0 = m_originMm.x * iuPerMm;
     const double y0 = m_originMm.y * iuPerMm;
 
+    if( px <= 0.0 )
+        return;
+
+    // Only what the viewport shows: the overlay is redrawn on every router or drag preview
+    // (min / max: a flipped view's viewport may come mirrored)
+    const BOX2D  viewport = aView->GetViewport();
+    const double top = std::min( viewport.GetTop(), viewport.GetBottom() );
+    const double bottom = std::max( viewport.GetTop(), viewport.GetBottom() );
+    const double left = std::min( viewport.GetLeft(), viewport.GetRight() );
+    const double right = std::max( viewport.GetLeft(), viewport.GetRight() );
+    const double rowLimit = std::numeric_limits<int>::max() / 2;
+    const int    row0 = (int) std::clamp( std::floor( ( top - y0 ) / px ) - 1, -rowLimit, rowLimit );
+    const int    row1 = (int) std::clamp( std::ceil( ( bottom - y0 ) / px ) + 1, -rowLimit, rowLimit );
+    const int    col0 = (int) std::clamp( std::floor( ( left - x0 ) / px ) - 1, -rowLimit, rowLimit );
+    const int    col1 = (int) std::clamp( std::ceil( ( right - x0 ) / px ) + 1, -rowLimit, rowLimit );
+    const auto [first, last] = PdnRunsInRows( m_runs, row0, row1 );
+
     gal->SetIsStroke( false );
     gal->SetIsFill( true );
 
-    for( const PDN_RUN& run : m_runs )
+    for( size_t i = first; i < last; ++i )
     {
+        const PDN_RUN& run = m_runs[i];
+
+        if( run.m_X1 < col0 || run.m_X0 > col1 )
+            continue;
+
         gal->SetFillColor( KIGFX::COLOR4D( run.m_Rgb[0] / 255.0, run.m_Rgb[1] / 255.0, run.m_Rgb[2] / 255.0,
                                            m_opacity ) );
         gal->DrawRectangle( VECTOR2D( x0 + run.m_X0 * px, y0 + run.m_Row * px ),

@@ -26,7 +26,9 @@
 #ifndef PDN_PANEL_MODEL_H
 #define PDN_PANEL_MODEL_H
 
+#include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include <kiid.h>
@@ -67,8 +69,11 @@ class PDN_PANEL_MODEL
 public:
     explicit PDN_PANEL_MODEL( PDN_SETTINGS& aSettings );
 
-    PDN_SETTINGS&       Settings() { return m_settings; }
-    const PDN_SETTINGS& Settings() const { return m_settings; }
+    /// Settings read through aSettings on every use: the open project's, whichever that is
+    explicit PDN_PANEL_MODEL( std::function<PDN_SETTINGS&()> aSettings );
+
+    PDN_SETTINGS&       Settings() { return m_settings(); }
+    const PDN_SETTINGS& Settings() const { return m_settings(); }
 
     /**
      * Add the selected footprints (all their pads on the net) or pads (merged per footprint)
@@ -82,8 +87,9 @@ public:
     /// A new analysis of aNet (name = net, return net "GND" if the board has it); its index
     int AddAnalysis( const BOARD& aBoard, const wxString& aNet );
 
-    /// A run starts reading the board: copper edits from now on make its result stale
-    void BeginRun();
+    /// A run of aAnalysis starts reading the board: copper edits, and edits of that analysis'
+    /// setup (any analysis' when aAnalysis < 0), from now on make its result stale
+    void BeginRun( int aAnalysis = -1 );
 
     void              SetResult( int aAnalysis, PDN_RESULT aResult );
     void              ClearResult();
@@ -92,6 +98,19 @@ public:
 
     /// Copper changed after the run: the result no longer matches the board
     void NoteBoardChange( const std::vector<BOARD_ITEM*>& aItems );
+
+    /// The board was modified (any commit, Board Setup): fills unchecked, stale if the stackup changed
+    void NoteBoardModified( const BOARD& aBoard );
+
+    /// Stale if the result was computed for another stackup than aBoard's
+    void CheckStackup( const BOARD& aBoard );
+
+    /// Analysis aAnalysis' setup was edited: its result no longer matches
+    void NoteSetupChange( int aAnalysis );
+
+    /// The zone fills of aNetCodes have not been checked since the board last changed
+    bool NeedsZoneCheck( const std::set<int>& aNetCodes ) const;
+    void ZoneCheckDone( const std::set<int>& aNetCodes );
     bool IsStale() const { return m_result && m_stale; }
 
     std::vector<PDN_SINK_ROW> SinkRows() const;
@@ -107,12 +126,14 @@ public:
 private:
     double nominalVolts() const;
 
-    PDN_SETTINGS&             m_settings;
-    std::optional<PDN_RESULT> m_result;
-    int                       m_resultAnalysis = -1;
-    bool                      m_stale = false;
-    bool                      m_running = false;
-    bool                      m_changedInRun = false;
+    std::function<PDN_SETTINGS&()> m_settings;
+    std::optional<PDN_RESULT>      m_result;
+    int                            m_resultAnalysis = -1;
+    bool                           m_stale = false;
+    bool                           m_running = false;
+    int                            m_runAnalysis = -1;
+    bool                           m_changedInRun = false;
+    std::set<int>                  m_checkedNets;   ///< nets whose zone fills matched the board
 };
 
 #endif // PDN_PANEL_MODEL_H

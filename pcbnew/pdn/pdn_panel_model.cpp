@@ -20,13 +20,16 @@
 #include <pdn/pdn_panel_model.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <regex>
+#include <system_error>
 
 #include <board.h>
 #include <footprint.h>
 #include <netinfo.h>
 #include <pad.h>
+#include <pdn/pdn_board_model.h>
 #include <wx/translation.h>
 
 
@@ -72,12 +75,76 @@ wxString padList( const PDN_SINK_RESULT& aSink )
     return pads;
 }
 
+/// A number as C writes it, whatever LC_NUMERIC says (CSV must stay comma-separated)
+wxString cNumber( double aValue, std::chars_format aFormat, int aPrecision )
+{
+    char buf[64];
+    auto [end, ec] = std::to_chars( buf, buf + sizeof( buf ), aValue, aFormat, aPrecision );
+    return ec == std::errc() ? wxString( buf, (size_t) ( end - buf ) ) : wxString();
+}
+
+
+/// A number as C reads it, whatever LC_NUMERIC says
+std::optional<double> cDouble( const std::string& aText )
+{
+    double value = 0.0;
+    auto [end, ec] = std::from_chars( aText.data(), aText.data() + aText.size(), value );
+
+    if( ec != std::errc() )
+        return std::nullopt;
+
+    return value;
+}
+
 } // namespace
 
 
 PDN_PANEL_MODEL::PDN_PANEL_MODEL( PDN_SETTINGS& aSettings ) :
-        m_settings( aSettings )
+        m_settings( [&aSettings]() -> PDN_SETTINGS& { return aSettings; } )
 {
+}
+
+
+PDN_PANEL_MODEL::PDN_PANEL_MODEL( std::function<PDN_SETTINGS&()> aSettings ) :
+        m_settings( std::move( aSettings ) )
+{
+}
+
+
+void PDN_PANEL_MODEL::NoteBoardModified( const BOARD& aBoard )
+{
+    // Rules, clearances or the outline may have changed: the fills need a fresh check
+    m_checkedNets.clear();
+    CheckStackup( aBoard );
+}
+
+
+void PDN_PANEL_MODEL::CheckStackup( const BOARD& aBoard )
+{
+    if( m_result && m_result->m_StackupKey != PdnStackupKey( aBoard ) )
+        m_stale = true;
+}
+
+
+void PDN_PANEL_MODEL::NoteSetupChange( int aAnalysis )
+{
+    if( m_result && aAnalysis == m_resultAnalysis )
+        m_stale = true;
+
+    if( m_running && ( m_runAnalysis < 0 || aAnalysis == m_runAnalysis ) )
+        m_changedInRun = true;
+}
+
+
+bool PDN_PANEL_MODEL::NeedsZoneCheck( const std::set<int>& aNetCodes ) const
+{
+    return !std::includes( m_checkedNets.begin(), m_checkedNets.end(), aNetCodes.begin(), aNetCodes.end() );
+}
+
+
+void PDN_PANEL_MODEL::ZoneCheckDone( const std::set<int>& aNetCodes )
+{
+    m_checkedNets.insert( aNetCodes.begin(), aNetCodes.end() );
 }
 
 
@@ -92,13 +159,13 @@ bool PDN_PANEL_MODEL::AddFromSelection( int aAnalysis, PDN_ROLE aRole, const std
         return false;
     };
 
-    if( m_settings.IsReadOnly() )
+    if( Settings().IsReadOnly() )
         return fail( _( "This project's IR-drop setup was written by a newer version and is read-only" ) );
 
-    if( aAnalysis < 0 || aAnalysis >= (int) m_settings.m_Analyses.size() )
+    if( aAnalysis < 0 || aAnalysis >= (int) Settings().m_Analyses.size() )
         return fail( _( "No analysis is selected" ) );
 
-    PDN_ANALYSIS_SETTINGS&          analysis = m_settings.m_Analyses[aAnalysis];
+    PDN_ANALYSIS_SETTINGS&          analysis = Settings().m_Analyses[aAnalysis];
     std::vector<PDN_PART_SETTINGS>& parts = aRole == PDN_ROLE::SOURCE ? analysis.m_Sources : analysis.m_Sinks;
     const NETINFO_ITEM*             net = aBoard.FindNet( analysis.m_Net );
 
@@ -224,14 +291,15 @@ int PDN_PANEL_MODEL::AddAnalysis( const BOARD& aBoard, const wxString& aNet )
     if( const NETINFO_ITEM* gnd = aBoard.FindNet( wxS( "GND" ) ); gnd && gnd->GetNetCode() > 0 && aNet != wxS( "GND" ) )
         analysis.m_ReturnNet = wxS( "GND" );
 
-    m_settings.m_Analyses.push_back( analysis );
-    return (int) m_settings.m_Analyses.size() - 1;
+    Settings().m_Analyses.push_back( analysis );
+    return (int) Settings().m_Analyses.size() - 1;
 }
 
 
-void PDN_PANEL_MODEL::BeginRun()
+void PDN_PANEL_MODEL::BeginRun( int aAnalysis )
 {
     m_running = true;
+    m_runAnalysis = aAnalysis;
     m_changedInRun = false;
 }
 
@@ -242,6 +310,7 @@ void PDN_PANEL_MODEL::SetResult( int aAnalysis, PDN_RESULT aResult )
     m_resultAnalysis = aAnalysis;
     m_stale = m_running && m_changedInRun;
     m_running = false;
+    m_runAnalysis = -1;
     m_changedInRun = false;
 }
 
@@ -252,21 +321,26 @@ void PDN_PANEL_MODEL::ClearResult()
     m_resultAnalysis = -1;
     m_stale = false;
     m_running = false;
+    m_runAnalysis = -1;
     m_changedInRun = false;
 }
 
 
 void PDN_PANEL_MODEL::NoteBoardChange( const std::vector<BOARD_ITEM*>& aItems )
 {
-    if( !m_result && !m_running )
-        return;
-
     for( const BOARD_ITEM* item : aItems )
     {
-        if( item && ( item->IsOnCopperLayer() || item->Type() == PCB_FOOTPRINT_T ) )
+        // Copper, footprints and the outline: the copper (or its next fill) no longer matches
+        if( item && ( item->IsOnCopperLayer() || item->Type() == PCB_FOOTPRINT_T || item->IsOnLayer( Edge_Cuts ) ) )
         {
-            m_stale = m_result.has_value();
-            m_changedInRun = m_running;
+            m_checkedNets.clear();
+
+            if( m_result )
+                m_stale = true;
+
+            if( m_running )
+                m_changedInRun = true;
+
             return;
         }
     }
@@ -342,12 +416,13 @@ wxString PDN_PANEL_MODEL::ToCsv() const
             status = *sink.m_Pass ? wxS( "PASS" ) : wxS( "FAIL" );
 
         csv += csvField( sink.m_Label ) + wxS( "," ) + csvField( padList( sink ) ) + wxS( "," )
-               + wxString::Format( wxS( "%.6g" ), sink.m_Amps ) + wxS( "," )
+               + cNumber( sink.m_Amps, std::chars_format::general, 6 ) + wxS( "," )
                + ( sink.m_Connected ? csvField( sink.m_WorstPad ) : wxString() ) + wxS( "," )
-               + ( sink.m_Connected ? wxString::Format( wxS( "%.6f" ), sink.m_WorstVolts ) : wxString() )
+               + ( sink.m_Connected ? cNumber( sink.m_WorstVolts, std::chars_format::fixed, 6 ) : wxString() )
                + wxS( "," )
-               + ( sink.m_Connected ? wxString::Format( wxS( "%.4f" ), sink.m_DropVolts * 1e3 ) : wxString() )
-               + wxS( "," ) + ( sink.m_MinVolts ? wxString::Format( wxS( "%.6g" ), *sink.m_MinVolts ) : wxString() )
+               + ( sink.m_Connected ? cNumber( sink.m_DropVolts * 1e3, std::chars_format::fixed, 4 ) : wxString() )
+               + wxS( "," )
+               + ( sink.m_MinVolts ? cNumber( *sink.m_MinVolts, std::chars_format::general, 6 ) : wxString() )
                + wxS( "," ) + status + wxS( "\n" );
     }
 
@@ -363,11 +438,11 @@ std::optional<double> PDN_PANEL_MODEL::GuessVoltage( const wxString& aNetName )
 
     // "3V3", "1V8", "P3V3_AUX": the V is the decimal point
     if( std::regex_search( name, match, std::regex( R"((\d+)V(\d+))" ) ) )
-        return std::stod( match[1].str() + "." + match[2].str() );
+        return cDouble( match[1].str() + "." + match[2].str() );
 
     // "+3.3V", "+5V", "12V"
     if( std::regex_search( name, match, std::regex( R"((\d+(\.\d+)?)V)" ) ) )
-        return std::stod( match[1].str() );
+        return cDouble( match[1].str() );
 
     return std::nullopt;
 }

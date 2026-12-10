@@ -28,6 +28,7 @@
 
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 #include <kiid.h>
@@ -39,6 +40,8 @@
 class BOARD;
 class BOARD_ITEM;
 class BOARD_STACKUP;
+class COMMIT;
+class PROGRESS_REPORTER;
 
 
 /// Distance between the middles of two copper layers' thickness, in mm (0 for one layer).
@@ -86,5 +89,19 @@ struct PDN_EXTRACTED
  */
 PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<KIID>& aPortPads,
                              double aRhoOhmM, double aPlatingMm );
+
+
+/**
+ * Refill the zones of aNetCodes (copper, not rule areas) and list those whose fill changed:
+ * their fill did not match the board.  The refill goes into aCommit (push to keep it, revert to
+ * drop it); with no commit it stays on the board.  When aReporter is cancelled, aAborted is
+ * set and every zone of the nets is listed (none was checked).  UI thread.
+ */
+std::vector<KIID> PdnRefillNetZones( BOARD& aBoard, const std::set<int>& aNetCodes, COMMIT* aCommit,
+                                     PROGRESS_REPORTER* aReporter, bool* aAborted = nullptr );
+
+
+/// What of the board's setup the analysis reads (the stackup's layers and thicknesses), as text
+std::string PdnStackupKey( const BOARD& aBoard );
 
 #endif // PDN_BOARD_MODEL_H

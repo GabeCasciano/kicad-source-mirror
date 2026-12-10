@@ -459,4 +459,31 @@ BOOST_AUTO_TEST_CASE( CurrentDensityScaleTopsAtHeadlinePeak )
 }
 
 
+BOOST_AUTO_TEST_CASE( DeclinedRefillWarns )
+{
+    // The panel's own fill check found the zone out of date and the refill was declined
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    ZONE*                  zone = board->Zones().front();
+    BOOST_REQUIRE( !zone->NeedRefill() );
+
+    const std::vector<KIID> declined = { zone->m_Uuid };
+    PDN_RESULT result = PdnCompute( PdnPrepare( *board, PDN_TEST::StripSettings( *board ), &declined ) );
+
+    BOOST_TEST_MESSAGE( "warnings: " << dump( result.m_Warnings ) );
+    BOOST_CHECK( mentions( result.m_Warnings, wxS( "Zones not refilled" ) ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( CheckedFillsReplaceRefillFlag )
+{
+    // A checked fill that matched the board is up to date, whatever the zone's flag says
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    board->Zones().front()->SetNeedRefill( true );
+
+    const std::vector<KIID> none;
+    PDN_PREPARED prepared = PdnPrepare( *board, PDN_TEST::StripSettings( *board ), &none );
+
+    BOOST_CHECK( !mentions( prepared.m_Warnings, wxS( "Zones not refilled" ) ) );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -27,6 +27,7 @@
 
 #include <future>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include <wx/panel.h>
@@ -72,6 +73,9 @@ public:
     /// Stop a run and drop the results (and the heatmap)
     void ClearResults();
 
+    /// The frame marked the board modified (any commit, Board Setup)
+    void OnBoardModified();
+
     // BOARD_LISTENER: copper edits make the result stale
     void OnBoardItemAdded( BOARD& aBoard, BOARD_ITEM* aItem ) override;
     void OnBoardItemsAdded( BOARD& aBoard, std::vector<BOARD_ITEM*>& aItems ) override;
@@ -107,7 +111,7 @@ private:
     void showAnalysis();           ///< the current analysis' controls and grids from the settings
     void fillGrids();
     void updateEnabled();
-    void afterEdit();              ///< the setup changed: mark the board modified
+    void afterEdit();              ///< the setup changed: result stale, project modified
 
     PDN_ANALYSIS_SETTINGS* current();
     bool                   readOnly() const;
@@ -124,8 +128,12 @@ private:
     void onRemoveParts( wxCommandEvent& aEvent );
 
     // Running
-    bool prepare( const PDN_ANALYSIS_SETTINGS& aSettings, PDN_PREPARED& aOut );
-    void onRun();
+    bool prepare( const PDN_ANALYSIS_SETTINGS& aSettings, const std::vector<KIID>& aStaleZones,
+                  PDN_PREPARED& aOut );
+
+    /// Refill aNets' zones and compare; offers to keep the refill.  The zones left out of date.
+    std::vector<KIID> checkZoneFills( const std::set<int>& aNets );
+    void              onRun();
     void cancelJob( bool aWait );
     void finishRun();
     void onTimer( wxTimerEvent& aEvent );
