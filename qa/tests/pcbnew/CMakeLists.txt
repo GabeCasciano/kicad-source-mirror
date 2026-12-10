@@ -90,6 +90,7 @@ set( QA_PCBNEW_SRCS
     impedance/test_impedance_routing_meter.cpp
     si/test_si_spice_client.cpp
     si/test_diff_pair_geometry.cpp
+    si/test_si_topology.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp

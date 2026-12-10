@@ -539,6 +539,7 @@ set( PCBNEW_IMPEDANCE_SRCS
 # kicad-custom SI reflection analysis (board extraction, circuit builder, ngspice client)
 set( PCBNEW_SI_SRCS
     si/si_spice_client.cpp
+    si/si_topology.cpp
     )
 
 set( PCBNEW_SRCS
