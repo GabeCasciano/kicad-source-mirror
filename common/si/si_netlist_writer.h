@@ -32,7 +32,11 @@
 #include <si/si_circuit.h>
 
 
-std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit );
+/**
+ * The netlist for ngspice.  @a aStandalone adds a `.print tran` of the probes, so that
+ * `ngspice -b` simulates an exported file on its own.
+ */
+std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit, bool aStandalone = false );
 
 /// "v(<node>)" for each probe, in order
 std::vector<std::string> SiProbeVectors( const SI_CIRCUIT& aCircuit );

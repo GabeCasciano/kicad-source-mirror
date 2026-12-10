@@ -260,4 +260,17 @@ BOOST_AUTO_TEST_CASE( NoLtraOrXspice )
 }
 
 
+// An exported netlist runs on its own: `ngspice -b` simulates only when something is printed
+BOOST_AUTO_TEST_CASE( StandalonePrintsProbes )
+{
+    std::string netlist = SiWriteNetlist( matchedLine(), true );
+
+    BOOST_CHECK( hasLine( netlist, ".print tran v(drv) v(rcv)" ) );
+    BOOST_CHECK( hasLine( netlist, ".save v(drv) v(rcv)" ) );
+    BOOST_CHECK_EQUAL( lines( netlist ).back(), ".end" );
+
+    BOOST_CHECK( SiWriteNetlist( matchedLine() ).find( ".print" ) == std::string::npos );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

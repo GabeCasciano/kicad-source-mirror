@@ -45,7 +45,7 @@ void label( std::string& aOut, const std::string& aLabel )
 } // namespace
 
 
-std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit )
+std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit, bool aStandalone )
 {
     std::string out = "* " + aCircuit.title + "\n";
     auto        node = [&]( int aNode ) -> const std::string&
@@ -164,12 +164,17 @@ std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit )
 
     out += fmt::format( ".tran {} {}\n", num( aCircuit.tStep ), num( aCircuit.tStop ) );
 
-    std::string save = ".save";
+    std::string probes;
 
     for( const std::string& vec : SiProbeVectors( aCircuit ) )
-        save += " " + vec;
+        probes += " " + vec;
 
-    out += save + "\n.end\n";
+    out += ".save" + probes + "\n";
+
+    if( aStandalone )
+        out += ".print tran" + probes + "\n";
+
+    out += ".end\n";
     return out;
 }
 
