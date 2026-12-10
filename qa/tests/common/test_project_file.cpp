@@ -30,6 +30,7 @@
 #include <project.h>
 #include <project/project_file.h>
 #include <project/impedance_settings.h>
+#include <project/pdn_settings.h>
 #include <project/project_local_settings.h>
 #include <project/xsignals_settings.h>
 #include <settings/settings_manager.h>
@@ -1017,6 +1018,181 @@ BOOST_AUTO_TEST_CASE( XSignalsNewerVersionKeptVerbatim )
     std::ifstream  in( proPath );
     nlohmann::json saved = nlohmann::json::parse( in );
     BOOST_CHECK_EQUAL( saved["kicad_custom_xsignals"], future );
+}
+
+
+/**
+ * PDN IR drop: the analyses are read from, and saved to, the top-level key "kicad_custom_pdn".
+ */
+BOOST_AUTO_TEST_CASE( PdnSettingsRoundTrip )
+{
+    fs::path projectDir = m_tempDir / "pdn_rt";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "pdn_rt.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "pdn_rt.kicad_pro", "version": 3 },
+                        "kicad_custom_pdn": { "version": 1, "analyses": [
+                            { "name": "3V3 rail", "net": "+3V3", "return_net": "GND",
+                              "temperature_c": 40.0, "resistivity_ohm_m": 1.72e-8,
+                              "plating_mm": 0.025, "mesh_max_edge_mm": 0.5,
+                              "sources": [ { "ref": "U1", "uuid": "11111111-1111-1111-1111-111111111111",
+                                             "pads": [ "2" ], "volts": 3.3 } ],
+                              "sinks": [ { "ref": "U5", "uuid": "55555555-5555-5555-5555-555555555555",
+                                           "pads": [], "amps": 0.8, "min_volts": 3.135 } ] } ] } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        PDN_SETTINGS& pdn = settingsManager.Prj().GetProjectFile().m_PdnSettings;
+
+        BOOST_CHECK( !pdn.IsReadOnly() );
+        BOOST_REQUIRE_EQUAL( pdn.m_Analyses.size(), 1u );
+
+        PDN_ANALYSIS_SETTINGS& a = pdn.m_Analyses[0];
+        BOOST_CHECK_EQUAL( a.m_Name, wxS( "3V3 rail" ) );
+        BOOST_CHECK_EQUAL( a.m_Net, wxS( "+3V3" ) );
+        BOOST_CHECK_EQUAL( a.m_ReturnNet, wxS( "GND" ) );
+        BOOST_CHECK_CLOSE( a.m_TemperatureC, 40.0, 1e-9 );
+        BOOST_CHECK_CLOSE( a.m_ResistivityOhmM, 1.72e-8, 1e-9 );
+        BOOST_CHECK_CLOSE( a.m_PlatingMm, 0.025, 1e-9 );
+        BOOST_CHECK_CLOSE( a.m_MeshMaxEdgeMm, 0.5, 1e-9 );
+
+        BOOST_REQUIRE_EQUAL( a.m_Sources.size(), 1u );
+        BOOST_CHECK_EQUAL( a.m_Sources[0].m_Ref, wxS( "U1" ) );
+        BOOST_CHECK_EQUAL( a.m_Sources[0].m_Uuid, wxS( "11111111-1111-1111-1111-111111111111" ) );
+        BOOST_REQUIRE_EQUAL( a.m_Sources[0].m_Pads.size(), 1u );
+        BOOST_CHECK_EQUAL( a.m_Sources[0].m_Pads[0], wxS( "2" ) );
+        BOOST_CHECK_CLOSE( a.m_Sources[0].m_Value, 3.3, 1e-9 );
+        BOOST_CHECK( !a.m_Sources[0].m_MinVolts.has_value() );
+
+        BOOST_REQUIRE_EQUAL( a.m_Sinks.size(), 1u );
+        BOOST_CHECK_EQUAL( a.m_Sinks[0].m_Ref, wxS( "U5" ) );
+        BOOST_CHECK( a.m_Sinks[0].m_Pads.empty() );
+        BOOST_CHECK_CLOSE( a.m_Sinks[0].m_Value, 0.8, 1e-9 );
+        BOOST_REQUIRE( a.m_Sinks[0].m_MinVolts.has_value() );
+        BOOST_CHECK_CLOSE( *a.m_Sinks[0].m_MinVolts, 3.135, 1e-9 );
+
+        a.m_Sinks[0].m_Value = 1.2;
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    {
+        std::ifstream  in( proPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        const nlohmann::json& pdn = saved["kicad_custom_pdn"];
+
+        BOOST_CHECK_EQUAL( pdn["version"].get<int>(), 1 );
+        BOOST_CHECK_CLOSE( pdn["analyses"][0]["sinks"][0]["amps"].get<double>(), 1.2, 1e-9 );
+        BOOST_CHECK( !pdn["analyses"][0]["sources"][0].contains( "min_volts" ) );
+        BOOST_CHECK( saved.contains( "meta" ) );
+        BOOST_CHECK_EQUAL( saved["meta"]["filename"].get<std::string>(), "pdn_rt.kicad_pro" );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        PDN_SETTINGS& pdn = settingsManager.Prj().GetProjectFile().m_PdnSettings;
+        BOOST_REQUIRE_EQUAL( pdn.m_Analyses.size(), 1u );
+        BOOST_REQUIRE_EQUAL( pdn.m_Analyses[0].m_Sinks.size(), 1u );
+        BOOST_CHECK_CLOSE( pdn.m_Analyses[0].m_Sinks[0].m_Value, 1.2, 1e-9 );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( PdnSettingsAbsentIsEmptyAndClean )
+{
+    fs::path projectDir = m_tempDir / "pdn_absent";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "pdn_absent.kicad_pro";
+
+    auto readFile = []( const fs::path& aPath )
+    {
+        std::ifstream in( aPath );
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        return buffer.str();
+    };
+
+    // A canonical file written by this build, without the key.
+    {
+        std::ofstream seed( proPath );
+        seed << R"({"meta":{"version":3}})";
+        seed.close();
+
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+        BOOST_REQUIRE( mgr.SaveProject() );
+        mgr.UnloadProject( &mgr.Prj(), false );
+    }
+
+    std::string before = readFile( proPath );
+    BOOST_REQUIRE( before.find( "kicad_custom_pdn" ) == std::string::npos );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+
+    PROJECT_FILE& projectFile = mgr.Prj().GetProjectFile();
+    BOOST_CHECK( projectFile.m_PdnSettings.m_Analyses.empty() );
+    BOOST_CHECK( !projectFile.m_PdnSettings.IsReadOnly() );
+    BOOST_CHECK( projectFile.m_PdnSettings.ToJson() == nlohmann::json::object() );
+
+    BOOST_CHECK( !projectFile.SaveToFile( wxString( projectDir.string() ) ) );
+    BOOST_CHECK_EQUAL( before, readFile( proPath ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( PdnSettingsNewerVersionKeptVerbatim )
+{
+    fs::path projectDir = m_tempDir / "pdn_v2";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "pdn_v2.kicad_pro";
+
+    nlohmann::json future = nlohmann::json::parse(
+            R"({ "version": 2, "analyses": [ { "name": "x", "net": "+5V", "wires": 3 } ], "future": 1 })" );
+
+    {
+        nlohmann::json pro = nlohmann::json::parse( R"({ "meta": { "filename": "pdn_v2.kicad_pro", "version": 3 } })" );
+        pro["kicad_custom_pdn"] = future;
+        std::ofstream proFile( proPath );
+        proFile << pro.dump( 2 );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        PROJECT_FILE& projectFile = settingsManager.Prj().GetProjectFile();
+
+        BOOST_CHECK( projectFile.m_PdnSettings.IsReadOnly() );
+        BOOST_CHECK( projectFile.m_PdnSettings.m_Analyses.empty() );
+
+        projectFile.m_GridRotationDeg = 5.0;   // force a real save
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    std::ifstream  in( proPath );
+    nlohmann::json saved = nlohmann::json::parse( in );
+    BOOST_CHECK_EQUAL( saved["kicad_custom_pdn"], future );
+}
+
+
+BOOST_AUTO_TEST_CASE( PdnSettingsMalformedEntrySkipped )
+{
+    PDN_SETTINGS pdn;
+
+    BOOST_CHECK_NO_THROW( pdn.FromJson( nlohmann::json::parse(
+            R"({ "version": 1, "analyses": [ { "name": "a", "net": "+3V3",
+                   "sinks": [ { "ref": "U2", "amps": "lots" }, { "ref": "U3", "amps": 0.5 } ] } ] })" ) ) );
+
+    BOOST_REQUIRE_EQUAL( pdn.m_Analyses.size(), 1u );
+    BOOST_REQUIRE_EQUAL( pdn.m_Analyses[0].m_Sinks.size(), 1u );
+    BOOST_CHECK_EQUAL( pdn.m_Analyses[0].m_Sinks[0].m_Ref, wxS( "U3" ) );
+    BOOST_CHECK_CLOSE( pdn.m_Analyses[0].m_Sinks[0].m_Value, 0.5, 1e-9 );
+
+    BOOST_CHECK_NO_THROW( pdn.FromJson( nlohmann::json( 42 ) ) );
+    BOOST_CHECK( pdn.m_Analyses.empty() );
 }
 
 

@@ -26,6 +26,7 @@
 #include <kiid.h>
 #include <project/board_project_settings.h>
 #include <project/impedance_settings.h>
+#include <project/pdn_settings.h>
 #include <project/xsignals_settings.h>
 #include <settings/json_settings.h>
 #include <settings/nested_settings.h>
@@ -274,6 +275,9 @@ public:
     /// top-level key "kicad_custom_si" (pcbnew reads and writes it); "" when unused, and then
     /// the key isn't written.
     std::string                   m_SiSetups;
+    /// kicad-custom PDN IR drop: the analyses (power net, sources, sinks).  Stored under the
+    /// top-level key "kicad_custom_pdn", written only once an analysis exists.
+    PDN_SETTINGS                  m_PdnSettings;
 
 private:
     /**

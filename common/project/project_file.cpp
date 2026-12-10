@@ -107,6 +107,45 @@ public:
 private:
     XSIGNALS_SETTINGS& m_xsignals;
 };
+
+
+/**
+ * The "kicad_custom_pdn" param, with the same rules as "kicad_custom_xsignals": no key in a file
+ * that has none while there are no analyses, and once stored it replaces the file's copy (so a
+ * removed analysis or part stays removed).
+ */
+class PARAM_PDN_JSON : public PARAM_LAMBDA<nlohmann::json>
+{
+public:
+    PARAM_PDN_JSON( const std::string& aJsonPath, PDN_SETTINGS& aPdn ) :
+            PARAM_LAMBDA<nlohmann::json>( aJsonPath,
+                    [&aPdn]() -> nlohmann::json
+                    {
+                        return aPdn.ToJson();
+                    },
+                    [&aPdn]( const nlohmann::json& aJson )
+                    {
+                        aPdn.FromJson( aJson );
+                    },
+                    nlohmann::json::object() ),
+            m_pdn( aPdn )
+    {
+    }
+
+    void Store( JSON_SETTINGS* aSettings ) const override
+    {
+        if( m_pdn.ToJson().empty() && !aSettings->Contains( GetJsonPath() ) )
+            return;
+
+        if( !ClearUnknownKeys() )
+            const_cast<PARAM_PDN_JSON*>( this )->SetClearUnknownKeys();
+
+        PARAM_LAMBDA<nlohmann::json>::Store( aSettings );
+    }
+
+private:
+    PDN_SETTINGS& m_pdn;
+};
 } // namespace
 
 
@@ -312,6 +351,9 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
                 m_SiSetups = aJson.is_null() ? std::string() : aJson.dump();
             } ) );
 
+
+    // kicad-custom PDN IR drop.  A top-level key of its own, versioned inside.
+    m_params.emplace_back( new PARAM_PDN_JSON( "kicad_custom_pdn", m_PdnSettings ) );
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );
     registerMigration( 2, 3, std::bind( &PROJECT_FILE::migrateSchema2To3, this ) );
