@@ -87,6 +87,12 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `docs/plans/2026-12-09-feature-5-si-reflection.md`, research
   `docs/research/2026-12-09-feature-5-si-reflection.md`; see "Feature 5: SI
   reflection" below.
+- **Feature 6, PDN DC IR drop: built, awaiting review** (2026-12-10) on
+  `feature/pdn-ir-drop` (worktree `worktrees/pdn`, from `integration/next`),
+  pushed, not merged, not installed. Plan
+  `docs/plans/2026-12-09-feature-6-pdn-ir-drop.md`, research
+  `docs/research/2026-12-09-feature-6-pdn-ir-drop.md`; see "Feature 6: PDN IR
+  drop" below.
 
 ## What the rename changed (every place)
 
@@ -294,6 +300,77 @@ pads are plotted with delay, overshoot, ringback and settling.
 - Limits: constant (DC) copper R, no dielectric or skin loss; via formulas
   ±20 %; no crosstalk, field solver, eye diagram, broadside pairs, plane
   effects or package parasitics; IBIS drivers add 0.5–2 s a run.
+
+## Feature 6: PDN IR drop (branch `feature/pdn-ir-drop`)
+
+View ▸ Panels ▸ IR Drop (also Inspect ▸ IR Drop; `PCB_ACTIONS::showPdnPanel`)
+docks a pane in its own AUI column (`.Right().Layer(4).Row(2)`, beside the
+impedance panel). An analysis is a power net, an optional return net (none =
+ideal return), sources (parts at a voltage) and sinks (parts drawing a
+current, optional min V). Run meshes the net's copper on every layer and
+solves the DC voltage: P1 triangles (stiffness × t/ρ) per layer, via and PTH
+barrels as resistors R = ρh/(π(d+t)t) between the layers they land on, each
+port pad an equipotential super-node, sinks split I/n over their pads, the
+voltage relative to the highest source. Results: sink table (worst pad,
+drop, PASS/FAIL), sources, the busiest vias, a summary (total I, copper
+loss, max |J| averaged over 0.5 mm, unknowns, time), CSV; the drop or |J|
+drawn over the active or a chosen layer with a cursor readout.
+
+| Where | What |
+|---|---|
+| `thirdparty/eigen` (3.4.0 from master, MPL2 modules only), `thirdparty/cdt` (CDT 2.1.0, MPL2) | sparse LDLT / IC, constrained Delaunay + refinement |
+| `include/project/pdn_settings.h`, `common/project/pdn_settings.cpp`, `project_file.*` | `.kicad_pro` → `kicad_custom_pdn` (version 1); no key until an analysis exists; a newer version is kept verbatim and the panel is read-only |
+| `pcbnew/pdn/pdn_board_model.*`, `pdn_point_locator.h` | copper per layer (tracks, vias, pads, net shapes, fills), port-pad anchors, via/PTH landings and barrels (blind, buried, backdrill) |
+| `pcbnew/pdn/pdn_mesher.*` | CDT + Ruppert (20°, area √3/4·h²), triangles kept by centroid in copper, anchor tagging; 3 M Steiner budget per layer |
+| `pcbnew/pdn/pdn_solver.*` | FEM assembly, union-find super-nodes, LDLT ≤ 250 k unknowns else IC-preconditioned CG (polls cancel every 4 iterations), |J|, barrel currents, loss, KCL residual |
+| `pcbnew/pdn/pdn_analysis.*` | `PdnPrepare` (reads the board) / `PdnCompute` (any thread; no exception escapes) / `PdnRun`; mesh floor 0.05 mm; refuses > 5 M estimated triangles |
+| `pcbnew/pdn/pdn_field.*`, `pdn_heatmap_item.*` | probe V and |J| at a point, raster with viridis; the map is drawn as colour runs on `LAYER_GP_OVERLAY` |
+| `pcbnew/pdn/pdn_panel_model.*`, `pcbnew/widgets/pdn_panel.*`, `pcb_edit_frame_pdn.cpp` | setup from the selection, rows, CSV, staleness; the dock panel, run on the thread pool, timer-driven gauge and readout |
+| `pcbnew_settings.*` | `aui.show_pdn_panel` (false), `aui.pdn_panel_width` |
+
+- Default behaviour: hidden panel, one new View ▸ Panels entry and one Inspect
+  entry; no board-format change; no new DRC results; `.kicad_pro` unchanged
+  until an analysis is added.
+- Run: KiCad's zone-fill check first (it offers a refill if the board changed
+  since the last fill), then a prompt for unfilled zones; the board is read on
+  a worker behind a modal progress window (only shown after 300 ms; 2.6 s for
+  GND on `vme-wren`, 12 layers); meshing and solving run in the background
+  while the editor stays usable; Cancel stops within a few CG iterations.
+- Tests: qa_pcbnew `Pdn*` (81 cases: `PdnThirdParty`, `PdnMesher`,
+  `PdnSolver`, `PdnBarrel`, `PdnExtract`, `PdnAnalysis`, `PdnConvergence`,
+  `PdnField`, `PdnPanelModel`, `PdnUi`), qa_common `ProjectFile`. Analytic
+  targets: strip 5 squares 2.4571 mV; annulus R 0.17998 mΩ at h = 0.25
+  (−0.06 %, errors 0.74/0.09/0.06 % at h = 1/0.5/0.25); L-bend corner 0.555
+  squares; 1 via 1.339 mV, 4 vias 0.335 mV each. Demo board
+  `qa/data/pcbnew/pdn/pdn_demo.kicad_pro` (regenerate:
+  `KICAD_PDN_WRITE_DEMO=1 qa_pcbnew -t PdnConvergence/PdnWriteDemoBoard`).
+- Limits:
+  - DC only, isothermal (one temperature for all copper), copper ρ only;
+    no self-heating, no AC/PDN impedance, no current-limit DRC.
+  - Linear triangles underestimate the drop slightly: ≈1 % at the default
+    0.5 mm mesh on the demo plane (2.495/2.514/2.525 mV at h = 1/0.5/0.25);
+    PASS/FAIL near the limit is not conservative — refine the mesh there.
+  - Port pads are ideal equipotentials (no pad-to-die or solder resistance);
+    sink current splits evenly over its pads.
+  - The |J| map scale ends at the 0.5 mm-averaged peak; single triangles at
+    copper corners (singular) saturate.
+  - The map is 1024 px over the layer's copper with 32 levels per channel;
+    it draws over every layer (overlay), so a non-active layer's map covers
+    the copper above it.
+  - Mesh size per analysis; boards over ~5 M estimated triangles are refused
+    (raise the mesh size).
+  - Not done: worker-thread `_()` strings, partly connected sinks still draw
+    on their powered pads, isolated via rings on other-net layers are meshed
+    (harmless), no warning when a via's layers are missing from the stackup.
+- Manual recipe (after install): open `qa/data/pcbnew/pdn/pdn_demo.kicad_pro`
+  → View ▸ Panels ▸ IR Drop → analysis "3V3" (U1 source 3.3 V; U2/U3/U4
+  sinks 0.5/1/1.5 A) → Run: U2/U3/U4 drop ≈ 2.17/2.38/2.51 mV, the map on
+  F.Cu, the cursor readout follows the mouse, PgDn shows B.Cu. Show ▸ |J|:
+  hot spots at U1's pad and the neck. Set U4's Min V to 3.3 → FAIL. Delete a
+  stitching via → amber "Results out of date" bar. Setup ▸ Mesh 0.05, Run,
+  Cancel → stops within a second. Export CSV… writes
+  `part,pads,current_a,…`. On a real board: select the regulator, + Source,
+  select the loads, + Sink, set currents, Run.
 
 ## Environment facts (gabe-deb-desk, checked 2026-12-09)
 
