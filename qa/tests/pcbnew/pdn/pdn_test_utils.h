@@ -32,8 +32,22 @@
 #include <pdn/pdn_problem.h>
 
 
+class BOARD;
+
+
 namespace PDN_TEST
 {
+
+/// Test stackups: S2 = F.Cu 35 um / core 1.53 mm / B.Cu 35 um.
+/// S4 = F.Cu 35 um / 0.2 mm / In1 35 um / 1.0 mm / In2 35 um / 0.2 mm / B.Cu 35 um.
+enum class STACKUP
+{
+    S2,
+    S4
+};
+
+/// Set the board's copper layer count and a stackup with exactly these thicknesses.
+void SetStackup( BOARD& aBoard, STACKUP aStackup );
 
 /// Copper sheet resistance at 35 um and rho = 1.72e-8 ohm m: 0.491429 mohm per square.
 constexpr double RHO = 1.72e-8;

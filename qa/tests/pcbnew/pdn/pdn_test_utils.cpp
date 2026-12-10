@@ -22,6 +22,9 @@
 #include <cmath>
 
 #include <base_units.h>
+#include <board.h>
+#include <board_design_settings.h>
+#include <board_stackup_manager/board_stackup.h>
 
 
 namespace PDN_TEST
@@ -30,6 +33,38 @@ namespace PDN_TEST
 static VECTOR2I toIu( double aXmm, double aYmm )
 {
     return VECTOR2I( pcbIUScale.mmToIU( aXmm ), pcbIUScale.mmToIU( aYmm ) );
+}
+
+
+void SetStackup( BOARD& aBoard, STACKUP aStackup )
+{
+    const int                 layers = aStackup == STACKUP::S2 ? 2 : 4;
+    const std::vector<double> dielectricsMm = aStackup == STACKUP::S2 ? std::vector<double>{ 1.53 }
+                                                                      : std::vector<double>{ 0.2, 1.0, 0.2 };
+
+    BOARD_DESIGN_SETTINGS& bds = aBoard.GetDesignSettings();
+    aBoard.SetCopperLayerCount( layers );
+    bds.GetStackupDescriptor().BuildDefaultStackupList( &bds, layers );
+    bds.m_HasStackup = true;
+
+    size_t dielectric = 0;
+
+    for( BOARD_STACKUP_ITEM* item : bds.GetStackupDescriptor().GetList() )
+    {
+        if( item->GetType() == BS_ITEM_TYPE_COPPER )
+        {
+            item->SetThickness( pcbIUScale.mmToIU( T35 ) );
+        }
+        else if( item->GetType() == BS_ITEM_TYPE_DIELECTRIC )
+        {
+            for( int sub = 1; sub < item->GetSublayersCount(); ++sub )
+                item->SetThickness( 0, sub );
+
+            item->SetThickness( pcbIUScale.mmToIU( dielectricsMm.at( dielectric++ ) ), 0 );
+        }
+    }
+
+    bds.SetBoardThickness( bds.GetStackupDescriptor().BuildBoardThicknessFromStackup() );
 }
 
 
