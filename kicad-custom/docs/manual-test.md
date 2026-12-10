@@ -1,0 +1,75 @@
+# kicad-custom: manual test recipes (features 2–7 and the polish pass)
+
+Run these once `integration/next` is installed (`update`). Test boards live in the source tree
+(`qa/data/pcbnew/...`) of the checkout that was installed. Each recipe is short; together they
+take about an hour.
+
+## Polish pass (branding, launcher, install guard)
+1. Open the PCB editor and the 3D viewer: both window titles end with "— KiCad Custom".
+2. Help menu: "About KiCad Custom".
+3. Open and re-save a project that never used the rotated grid: its `.kicad_pro` has no
+   `rotated_grid` key.
+
+## Feature 2: Impedance panel
+Use a 6-layer JLC06161H-3313 board (dielectric εr 4.3, as in JLCPCB's calculator).
+1. View ▸ Panels ▸ Impedance; + New "SE50", Single, 50 Ω → F.Cu ≈ 0.151 mm and In2.Cu ≈
+   0.142 mm, both ✓.
+2. Board Setup: link a netclass to SE50; route one of its nets → a green ≈ 50 Ω meter next to
+   the cursor.
+3. Board Setup: change the L1–L2 prepreg to 0.12 mm, OK → an info bar and "Stackup changed:
+   F.Cu 0.151 → 0.17x mm".
+4. Set the minimum track width to 0.2 mm → the F.Cu row shows "✗ min".
+5. Select a few tracks → one bar per group; a USB pair shows Zdiff.
+6. Open the Fabrication section: etch 0.5 mil, mask 0.6 mil over the trace, 1.0 mil between
+   traces (JLCPCB's values), with a JLCPCB reset button.
+7. Save; the `.kicad_pro` has widths in `tuning_profiles` and the rest in
+   `kicad_custom_impedance`.
+
+## Feature 3: Return-path DRC
+1. On a 4-layer board (F / In1 GND / In2 PWR / B), cut a 1 mm slot in the In1 GND pour under a
+   track; refill.
+2. Custom rule: `(rule rp (condition "A.NetName == '<net>'") (constraint return_path (stitch_distance 1mm)))`.
+3. Run DRC → one "Return path gap" with its outline. Move the track over solid plane → gone.
+4. Add an F→B via on that net → "Missing return-path stitching" (GND→PWR). A GND–PWR capacitor
+   within 1 mm clears it.
+5. Board Setup ▸ Violation Severity: both items under Signal Integrity, as warnings.
+6. If the track's netclass has an impedance profile, the DRC uses the same reference layers as
+   the Impedance panel.
+
+## Feature 4: xSignals
+Open `qa/data/pcbnew/xsignals/byte_lane.kicad_pro`.
+1. Board Setup ▸ xSignals: 9 chains (DQ5 39.2 mm). Rename DQ0 → BL0_DQ0, OK, save, reopen: the
+   name stays. Field `xSignal=block` on R6 → DQ5 leaves the list.
+2. DRC → DQ5 `net_chain_length` and `net_chain_skew`, both naming chain "DQ5".
+3. Tune DQ5_R → HUD "DQ5_R | DQ5", 39.2 mm, window 39.8/40.2, Remaining +0.800 mm, green once
+   inside.
+4. Net inspector: chain columns, Group by net chain, right-click a DQ track ▸ Net Chains ▸
+   Highlight/Select.
+5. Set xSignals to Off: chain columns and menu items gone, HUD as stock, no chain keys saved.
+6. Resistor arrays: an `R_Array_Convex_4x0402` (or field `xSignal=array`) bridges pads
+   1–8, 2–7, 3–6, 4–5.
+
+## Feature 5: Reflection analysis
+1. Open `qa/data/pcbnew/si/si_line_50ohm.kicad_pro`, select the track, Inspect ▸ Reflection
+   Analysis…, Run → R2-1 overshoot ≈ 36 %.
+2. Rs 50, R term 50, Run → 0 %.
+3. Rs 2, Run → settling "—", the log notes the ringing.
+4. Dialog open: delete the track, Run → "not fully routed"; undo, Run → plots again.
+5. Export Netlist…, then `ngspice -b SIG50.cir`.
+6. `si_chain.kicad_pro`, net DP_P, tick Differential pair, R diff 100, Run.
+
+## Feature 6: IR drop
+1. Open `qa/data/pcbnew/pdn/pdn_demo.kicad_pro`, View ▸ Panels ▸ IR Drop, Run → U2/U3/U4
+   drops ≈ 2.17 / 2.38 / 2.51 mV, map on F.Cu; PgDn shows B.Cu.
+2. Set U4 Min V to 3.3 → amber out-of-date bar; Run → FAIL.
+3. Delete a GND via in the 3V3 pour, Run: answer No → Summary warns "Zones not refilled";
+   answer Yes → no warning, Ctrl+Z undoes the refill.
+4. Close the pane → the map leaves the canvas.
+5. Mesh 0.05, Run, Cancel → stops within a second.
+
+## Feature 7: Any-angle routing
+Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
+1. Hover TP1, X, then Ctrl+Shift+Alt+W → status bar "Any angle / Walk around".
+2. Move to TP2: the track arcs over P1 at clearance; '/' takes it under P1.
+3. Right-click ▸ Track Corner Mode: only Any Angle checked. Click TP2 → segment–arc–segment.
+4. Ctrl+/ → "45-degree". In Shove mode (Ctrl+<) the route stays 45°.
