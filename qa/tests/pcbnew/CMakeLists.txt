@@ -107,6 +107,7 @@ set( QA_PCBNEW_SRCS
     pdn/test_pdn_convergence.cpp
     pdn/test_pdn_field.cpp
     pdn/test_pdn_panel_model.cpp
+    grid_angle/test_grid_angle_panel_model.cpp     # kicad-custom Grid Angle panel
     pdn/test_pdn_ui.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
