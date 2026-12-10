@@ -175,6 +175,9 @@ set( QA_COMMON_SRCS
     transline_calculations/test_cross_section_solver.cpp
     transline_calculations/test_soldermask.cpp
     transline_calculations/test_stackup_impedance.cpp
+
+    # kicad-custom SI reflection analysis (common/si)
+    si/test_si_models.cpp
 )
 
 if( KICAD_TEST_DATABASE_LIBRARIES )

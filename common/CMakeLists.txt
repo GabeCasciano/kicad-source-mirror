@@ -734,6 +734,9 @@ set ( COMMON_TRANSLINE_CALCULATION_SRCS
     transline_calculations/coupled_stripline.cpp
     transline_calculations/cross_section_solver.cpp
     transline_calculations/stackup_impedance.cpp
+
+    # kicad-custom SI reflection analysis (pure circuit and netlist code)
+    si/si_models.cpp
     )
 
 set( COMMON_IMPORT_GFX_SRCS
