@@ -77,6 +77,10 @@ struct PDN_FIELD
     std::vector<LAYER> m_Layers;
     double             m_NominalVolts = 0.0;   ///< the highest source voltage (0 for a return net)
 
+    /// When above 0, the |J| colour scale ends here (the averaged peak the summary reports):
+    /// single triangles at pad and copper corners are singular and would wash out the map
+    double             m_JScaleMax = 0.0;
+
     /// Barycentric V at aMm on aLayer; nullopt off copper or on unpowered copper
     std::optional<double> VoltsAt( PCB_LAYER_ID aLayer, const VECTOR2D& aMm ) const;
 

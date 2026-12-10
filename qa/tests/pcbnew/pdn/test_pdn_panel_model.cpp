@@ -225,6 +225,30 @@ BOOST_AUTO_TEST_CASE( StaleAfterCopperChange )
 }
 
 
+BOOST_AUTO_TEST_CASE( StaleWhenCopperChangesDuringRun )
+{
+    // The run reads the board when it starts; an edit while it computes makes its result stale
+    // the moment it arrives.
+    std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
+    MODEL_FIXTURE          f( *board );
+    PCB_TRACK              track( board.get() );
+    track.SetLayer( F_Cu );
+
+    f.m_Model.BeginRun();
+    f.m_Model.SetResult( f.m_Analysis, stripResult( std::nullopt ) );
+    BOOST_CHECK( !f.m_Model.IsStale() );
+
+    f.m_Model.BeginRun();
+    f.m_Model.NoteBoardChange( { &track } );
+    f.m_Model.SetResult( f.m_Analysis, stripResult( std::nullopt ) );
+    BOOST_CHECK( f.m_Model.IsStale() );
+
+    f.m_Model.BeginRun();
+    f.m_Model.SetResult( f.m_Analysis, stripResult( std::nullopt ) );
+    BOOST_CHECK( !f.m_Model.IsStale() );
+}
+
+
 BOOST_AUTO_TEST_CASE( SinkRowsPassFail )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();

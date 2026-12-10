@@ -273,10 +273,11 @@ wxString zoneDescription( const BOARD& aBoard, const KIID& aZone )
 
 
 std::shared_ptr<PDN_FIELD> makeField( const PDN_PROBLEM& aProblem, std::vector<PDN_MESH>& aMeshes,
-                                      const PDN_SOLUTION& aSolution, double aNominal )
+                                      const PDN_SOLUTION& aSolution, double aNominal, double aJScaleMax )
 {
     auto field = std::make_shared<PDN_FIELD>();
     field->m_NominalVolts = aNominal;
+    field->m_JScaleMax = aJScaleMax;
 
     for( size_t l = 0; l < aProblem.m_Layers.size() && l < aMeshes.size(); ++l )
     {
@@ -742,6 +743,7 @@ PDN_RESULT computeUnguarded( const PDN_PREPARED& aPrepared, const std::function<
 
     // Totals, barrels and the current-density peak over both nets
     std::map<KIID, PDN_BARREL_RESULT> barrels;
+    std::vector<double>               netPeakJ( problems.size(), 0.0 );
 
     for( size_t p = 0; p < problems.size(); ++p )
     {
@@ -764,6 +766,8 @@ PDN_RESULT computeUnguarded( const PDN_PREPARED& aPrepared, const std::function<
         {
             const auto [j, c] = peakAveragedJ( meshes[p][l], solutions[p].m_TriJ[l], J_AVERAGE_RADIUS_MM );
 
+            netPeakJ[p] = std::max( netPeakJ[p], j );
+
             if( j > result.m_MaxJ )
             {
                 result.m_MaxJ = j;
@@ -779,10 +783,10 @@ PDN_RESULT computeUnguarded( const PDN_PREPARED& aPrepared, const std::function<
     std::stable_sort( result.m_Barrels.begin(), result.m_Barrels.end(),
                       []( const PDN_BARREL_RESULT& a, const PDN_BARREL_RESULT& b ) { return a.m_Amps > b.m_Amps; } );
 
-    result.m_PowerField = makeField( power, meshes[0], powerSolution, nominal );
+    result.m_PowerField = makeField( power, meshes[0], powerSolution, nominal, netPeakJ[0] );
 
     if( problems.size() > 1 )
-        result.m_ReturnField = makeField( *problems[1], meshes[1], solutions[1], 0.0 );
+        result.m_ReturnField = makeField( *problems[1], meshes[1], solutions[1], 0.0, netPeakJ[1] );
 
     result.m_Seconds = std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count();
     report( 1.0 );

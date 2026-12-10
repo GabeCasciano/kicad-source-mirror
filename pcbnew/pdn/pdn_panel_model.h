@@ -82,6 +82,9 @@ public:
     /// A new analysis of aNet (name = net, return net "GND" if the board has it); its index
     int AddAnalysis( const BOARD& aBoard, const wxString& aNet );
 
+    /// A run starts reading the board: copper edits from now on make its result stale
+    void BeginRun();
+
     void              SetResult( int aAnalysis, PDN_RESULT aResult );
     void              ClearResult();
     const PDN_RESULT* Result() const { return m_result ? &*m_result : nullptr; }
@@ -108,6 +111,8 @@ private:
     std::optional<PDN_RESULT> m_result;
     int                       m_resultAnalysis = -1;
     bool                      m_stale = false;
+    bool                      m_running = false;
+    bool                      m_changedInRun = false;
 };
 
 #endif // PDN_PANEL_MODEL_H

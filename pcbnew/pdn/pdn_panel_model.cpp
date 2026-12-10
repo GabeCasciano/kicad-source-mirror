@@ -229,11 +229,20 @@ int PDN_PANEL_MODEL::AddAnalysis( const BOARD& aBoard, const wxString& aNet )
 }
 
 
+void PDN_PANEL_MODEL::BeginRun()
+{
+    m_running = true;
+    m_changedInRun = false;
+}
+
+
 void PDN_PANEL_MODEL::SetResult( int aAnalysis, PDN_RESULT aResult )
 {
     m_result = std::move( aResult );
     m_resultAnalysis = aAnalysis;
-    m_stale = false;
+    m_stale = m_running && m_changedInRun;
+    m_running = false;
+    m_changedInRun = false;
 }
 
 
@@ -242,19 +251,22 @@ void PDN_PANEL_MODEL::ClearResult()
     m_result.reset();
     m_resultAnalysis = -1;
     m_stale = false;
+    m_running = false;
+    m_changedInRun = false;
 }
 
 
 void PDN_PANEL_MODEL::NoteBoardChange( const std::vector<BOARD_ITEM*>& aItems )
 {
-    if( !m_result )
+    if( !m_result && !m_running )
         return;
 
     for( const BOARD_ITEM* item : aItems )
     {
         if( item && ( item->IsOnCopperLayer() || item->Type() == PCB_FOOTPRINT_T ) )
         {
-            m_stale = true;
+            m_stale = m_result.has_value();
+            m_changedInRun = m_running;
             return;
         }
     }

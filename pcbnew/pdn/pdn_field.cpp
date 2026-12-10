@@ -252,6 +252,9 @@ std::pair<double, double> PDN_FIELD::Range( PDN_QUANTITY aQuantity ) const
     if( lo > hi )
         return { 0.0, 0.0 };
 
+    if( aQuantity == PDN_QUANTITY::CURRENT_DENSITY && m_JScaleMax > 0.0 )
+        hi = std::max( lo, std::min( hi, m_JScaleMax ) );
+
     return { lo, hi };
 }
 

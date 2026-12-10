@@ -433,4 +433,30 @@ BOOST_AUTO_TEST_CASE( MaxCurrentDensityIsMeshIndependent )
 }
 
 
+BOOST_AUTO_TEST_CASE( CurrentDensityScaleTopsAtHeadlinePeak )
+{
+    // The |J| colour scale ends at the averaged peak the summary reports, so single corner
+    // triangles (singular, far above it) saturate instead of washing the rest of the map out
+    std::unique_ptr<BOARD> board = PDN_TEST::MakePlaneBoard();
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::PlaneSettings( *board ) );
+    BOOST_REQUIRE( result.m_PowerField );
+
+    double rawMax = 0.0;
+
+    for( const PDN_FIELD::LAYER& layer : result.m_PowerField->m_Layers )
+    {
+        for( double j : layer.m_TriJ )
+        {
+            if( !std::isnan( j ) )
+                rawMax = std::max( rawMax, j );
+        }
+    }
+
+    const auto [lo, hi] = result.m_PowerField->Range( PDN_QUANTITY::CURRENT_DENSITY );
+    BOOST_TEST_MESSAGE( "raw max " << rawMax << ", scale " << lo << ".." << hi << ", headline " << result.m_MaxJ );
+    BOOST_CHECK_LT( result.m_MaxJ, rawMax );
+    BOOST_CHECK_CLOSE( hi, result.m_MaxJ, 1e-6 );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

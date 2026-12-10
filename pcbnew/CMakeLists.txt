@@ -557,6 +557,7 @@ set( PCBNEW_PDN_SRCS
     pdn/pdn_analysis.cpp
     pdn/pdn_board_model.cpp
     pdn/pdn_field.cpp
+    pdn/pdn_heatmap_item.cpp
     pdn/pdn_mesher.cpp
     pdn/pdn_panel_model.cpp
     pdn/pdn_solver.cpp

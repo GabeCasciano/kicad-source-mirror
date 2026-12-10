@@ -1907,6 +1907,9 @@ void PCB_EDIT_FRAME::SetActiveLayer( PCB_LAYER_ID aLayer, bool aForceRedraw )
 
     m_appearancePanel->OnLayerChanged();
 
+    if( m_pdnPanel )
+        m_pdnPanel->OnActiveLayerChanged();
+
     m_toolManager->PostAction( PCB_ACTIONS::layerChanged );  // notify other tools
     GetCanvas()->SetFocus();                                // allow capture of hotkeys
     GetCanvas()->SetHighContrastLayer( aLayer );
