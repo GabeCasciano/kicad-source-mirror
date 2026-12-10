@@ -205,5 +205,20 @@ def si_topology():
     b.write()
 
 
+# Feature 2's 50 ohm width for F.Cu over In1.Cu on JLC04161H-7628 (BOARD_IMPEDANCE::SolveWidth;
+# SiGolden/LineGoldenNetlists checks it)
+WIDTH_50 = 0.349699
+
+
+def si_line_50ohm():
+    """SIG50 (netclass SE50, feature 2's profile): R1.1 (0,0) -> 100 mm on F.Cu -> R2.1 (100,0)"""
+    b = Board( "si_line_50ohm" )
+    b.r0402( "R1", "10k", ( 0, 0 ), "SIG50" )
+    b.r0402( "R2", "10k", ( 100, 0 ), "SIG50", ( 1, 0 ) )
+    b.segment( ( 0, 0 ), ( 100, 0 ), "SIG50", width=WIDTH_50 )
+    b.write()
+
+
 if __name__ == "__main__":
     si_topology()
+    si_line_50ohm()

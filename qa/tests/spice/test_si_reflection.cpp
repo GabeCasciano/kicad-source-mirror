@@ -29,6 +29,8 @@
 #include "si_test_sim.h"
 
 #include <cmath>
+#include <fstream>
+#include <sstream>
 
 #include <si/si_models.h>
 #include <si/si_netlist_writer.h>
@@ -290,6 +292,47 @@ BOOST_AUTO_TEST_CASE( CoupledPairEvenModeDelay )
 
     BOOST_CHECK_SMALL( w.At( "bp", 2 * NS ) - 0.50, 0.01 );
     BOOST_CHECK_SMALL( w.FirstCrossing( "bp", 0.25 ) - 0.6625 * NS, 15e-12 );
+}
+
+/// A golden netlist written by qa_pcbnew's SiGolden/LineGoldenNetlists
+static std::string boardGolden( const std::string& aFile )
+{
+    std::ifstream in( KI_TEST::GetEeschemaTestDataDir() + "/../pcbnew/si/" + aFile, std::ios::binary );
+    BOOST_REQUIRE_MESSAGE( in.is_open(), "no golden " << aFile );
+
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+
+BOOST_AUTO_TEST_CASE( BoardLineMatchedDoesNotRing )
+{
+    SI_TEST_WAVES w = SiTestSimulateText( boardGolden( "si_line_50ohm_matched.cir" ), { "R1_1", "R2_1" } );
+
+    const double t1 = w.FirstCrossing( "R2_1", 0.25 );
+    BOOST_REQUIRE( std::isfinite( t1 ) );
+    BOOST_CHECK_LE( w.Max( "R2_1", 0, w.t.back() ), 0.51 );
+
+    for( size_t i = 0; i < w.t.size(); ++i )
+    {
+        if( w.t[i] >= t1 + 0.2e-9 )
+            BOOST_CHECK_LE( std::abs( w.Wave( "R2_1" )[i] - 0.5 ), 0.01 );
+
+        if( w.t[i] >= 0.8e-9 )
+            BOOST_CHECK_LE( std::abs( w.Wave( "R1_1" )[i] - 0.5 ), 0.01 );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( BoardLineOpenDoubles )
+{
+    SI_TEST_WAVES w = SiTestSimulateText( boardGolden( "si_line_50ohm_open.cir" ), { "R1_1", "R2_1" } );
+
+    const double t50 = w.FirstCrossing( "R2_1", 0.5 );
+    BOOST_REQUIRE( std::isfinite( t50 ) );
+    BOOST_CHECK_CLOSE( w.At( "R2_1", t50 + 0.2e-9 ), 1.0, 2.0 );
+    BOOST_CHECK_LE( w.Max( "R2_1", 0, w.t.back() ), 1.02 );
 }
 
 

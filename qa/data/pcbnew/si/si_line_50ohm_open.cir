@@ -1,0 +1,10 @@
+* kicad-custom SI reflection: SIG50
+.model txl1 txl R=1.21026467 L=3.06476824e-07 G=0 C=1.22590708e-10 length=1
+* e0 F.Cu w=0.3497 len=100 z0=50 td=0.613
+Y1 R1_1 0 R2_1 0 txl1 LEN=0.1
+* driver R1_1
+V1 R1_1__v 0 PWL(0 0 1e-10 0 2.25e-10 1)
+RS1 R1_1__v R1_1 50.0000043
+.tran 5e-12 5.20362875e-09
+.save v(R1_1) v(R2_1)
+.end
