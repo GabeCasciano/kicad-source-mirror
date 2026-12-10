@@ -81,6 +81,7 @@ set( QA_PCBNEW_SRCS
     test_pns_basics.cpp
     test_pns_frame.cpp
     test_pns_rotated_routing.cpp
+    impedance/test_board_impedance.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp

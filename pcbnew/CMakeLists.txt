@@ -510,8 +510,14 @@ set( PCBNEW_GIT_SRCS
     git/kigit_pcb_merge.cpp
     )
 
+# kicad-custom impedance profiles (board adapter, recompute, panel logic)
+set( PCBNEW_IMPEDANCE_SRCS
+    impedance/board_impedance.cpp
+    )
+
 set( PCBNEW_SRCS
     ${PCBNEW_MICROWAVE_SRCS}
+    ${PCBNEW_IMPEDANCE_SRCS}
     ${PCBNEW_CLASS_SRCS}
     ${PCBNEW_DIALOGS}
     ${PCBNEW_GIT_SRCS}
