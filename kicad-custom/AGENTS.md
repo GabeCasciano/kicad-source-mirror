@@ -72,6 +72,15 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `feature/xsignals` (worktree `worktrees/xsignals`), pushed, not merged,
   not installed. Plan `docs/plans/2026-12-09-xsignals.md`; see
   "Feature 4: xSignals" below.
+- **`integration/next`** (worktree `worktrees/next`, 2026-12-09): `custom/10.0` +
+  `feature/polish`, `feature/return-path-drc`, `feature/impedance-profiles`,
+  `feature/xsignals`, merged in that order (`--no-ff`), not merged into
+  `custom/10.0`. Conflicts kept both sides (the `.kicad_pro` params
+  `rotated_grid` (as `PARAM_GRID_ROTATION`), `kicad_custom_impedance`,
+  `kicad_custom_xsignals`; the DRC constraints `return_path` and the net-chain
+  ones; all project-file tests). Verified: full qa_pcbnew (1406), qa_common
+  (1148), qa_eeschema (811) and the `scripts/tests` all pass. Feature 5 branches
+  from here.
 
 ## What the rename changed (every place)
 
