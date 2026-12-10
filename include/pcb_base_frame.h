@@ -261,6 +261,10 @@ public:
      */
     void OnModify() override;
 
+    /// kicad-custom Grid Angle panel: the grid angle or origin changed, or the board, project or
+    /// units did.  Frames with a Grid Angle panel bring it up to date.
+    virtual void OnGridFrameChanged() {}
+
     /**
      * Create a new footprint at position 0,0.
      *

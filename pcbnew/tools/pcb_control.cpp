@@ -58,6 +58,7 @@
 #include <layer_pairs.h>
 #include <pcb_group.h>
 #include <pcb_layer_presentation.h>
+#include <project/grid_angle_presets.h>
 #include <pcb_reference_image.h>
 #include <pcb_textbox.h>
 #include <pcb_table.h>
@@ -767,6 +768,7 @@ void PCB_CONTROL::DoSetGridOrigin( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame, E
     originViewItem->SetPosition( aPoint );
     aView->MarkDirty();
     aFrame->OnModify();
+    aFrame->OnGridFrameChanged();   // kicad-custom Grid Angle panel (also reached by undo/redo)
 }
 
 
@@ -838,6 +840,15 @@ void PCB_CONTROL::DoSetGridRotation( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
     aView->MarkDirty();
     aFrame->DisplayGridMsg();
     aFrame->GetCanvas()->Refresh();
+    aFrame->OnGridFrameChanged();   // kicad-custom Grid Angle panel
+}
+
+
+void PCB_CONTROL::ApplyGridFrame( const EDA_ANGLE& aAngle, const VECTOR2I& aOrigin )
+{
+    m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
+    DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( aOrigin ) );
+    DoSetGridRotation( getView(), m_frame, aAngle );
 }
 
 
@@ -852,21 +863,17 @@ int PCB_CONTROL::GridSetAngle( const TOOL_EVENT& aEvent )
     if( dlg.ShowModal() != wxID_OK )
         return 0;
 
-    wxString text = dlg.GetValue();
-    text.Replace( wxS( "°" ), wxEmptyString );
-    text.Trim( true ).Trim( false );
+    wxString              text = dlg.GetValue();
+    std::optional<double> degrees = ParseGridAngle( text );
 
-    double degrees = 0.0;
-
-    // Reject inf/nan/huge values: EDA_ANGLE::Normalize() loops on them.
-    if( ( !text.ToCDouble( &degrees ) && !text.ToDouble( &degrees ) ) || !std::isfinite( degrees )
-        || std::abs( degrees ) > 3600.0 )
+    if( !degrees )
     {
-        DisplayErrorMessage( m_frame, wxString::Format( _( "'%s' is not an angle." ), text ) );
+        DisplayErrorMessage( m_frame, wxString::Format( _( "'%s' is not an angle." ),
+                                                        text.Trim( true ).Trim( false ) ) );
         return 0;
     }
 
-    DoSetGridRotation( getView(), m_frame, EDA_ANGLE( degrees, DEGREES_T ) );
+    DoSetGridRotation( getView(), m_frame, EDA_ANGLE( *degrees, DEGREES_T ) );
     return 0;
 }
 
@@ -892,9 +899,7 @@ int PCB_CONTROL::GridAlignToFootprint( const TOOL_EVENT& aEvent )
         return 0;
     }
 
-    m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
-    DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( footprint->GetPosition() ) );
-    DoSetGridRotation( getView(), m_frame, footprint->GetOrientation() );
+    ApplyGridFrame( footprint->GetOrientation(), footprint->GetPosition() );
     return 0;
 }
 

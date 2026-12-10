@@ -105,6 +105,10 @@ public:
     static void DoSetGridRotation( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
                                    const EDA_ANGLE& aAngle );
 
+    /// kicad-custom Grid Angle panel: set the grid origin (undoable, as Align Grid to Footprint
+    /// does) and the grid angle together.
+    void ApplyGridFrame( const EDA_ANGLE& aAngle, const VECTOR2I& aOrigin );
+
     int Undo( const TOOL_EVENT& aEvent );
     int Redo( const TOOL_EVENT& aEvent );
 

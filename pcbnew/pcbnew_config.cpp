@@ -110,6 +110,7 @@ bool PCB_EDIT_FRAME::LoadProjectSettings()
 
     // Per-board grid rotation (rotated grid)
     GetCanvas()->GetGAL()->SetGridRotation( EDA_ANGLE( project.m_GridRotationDeg, DEGREES_T ) );
+    OnGridFrameChanged();   // kicad-custom Grid Angle panel: this project's saved angles
 
     PCB_SELECTION_TOOL*       selTool = GetToolManager()->GetTool<PCB_SELECTION_TOOL>();
     PCB_SELECTION_FILTER_OPTIONS& filterOpts = selTool->GetFilter();

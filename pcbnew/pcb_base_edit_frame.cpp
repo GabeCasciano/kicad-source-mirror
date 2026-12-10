@@ -221,6 +221,7 @@ void PCB_BASE_EDIT_FRAME::SetBoard( BOARD* aBoard, PROGRESS_REPORTER* aReporter 
     PCB_BASE_FRAME::SetBoard( aBoard, aReporter );
 
     GetCanvas()->GetGAL()->SetGridOrigin( VECTOR2D( aBoard->GetDesignSettings().GetGridOrigin() ) );
+    OnGridFrameChanged();   // kicad-custom Grid Angle panel
 
     if( is_new_board )
     {
@@ -246,6 +247,7 @@ void PCB_BASE_EDIT_FRAME::SetBoard( BOARD* aBoard, PROGRESS_REPORTER* aReporter 
 void PCB_BASE_EDIT_FRAME::unitsChangeRefresh()
 {
     PCB_BASE_FRAME::unitsChangeRefresh();
+    OnGridFrameChanged();   // kicad-custom Grid Angle panel: origins in the new units
 
     if( BOARD* board = GetBoard() )
     {
