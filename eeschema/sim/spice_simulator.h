@@ -109,6 +109,10 @@ public:
         m_stateListener = aListener;
     }
 
+    ///< kicad-custom SI service: the current reporter and listener, so they can be restored.
+    REPORTER* GetReporter() const { return m_reporter; }
+    SIM_STATE_LISTENER* GetSimStateListener() const { return m_stateListener; }
+
     /**
      * @return the current simulation plot name (tran1, tran2, etc.)
      */

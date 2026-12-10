@@ -275,6 +275,7 @@ set( EESCHEMA_SIM_SRCS
 
     sim/spice_circuit_model.cpp
     sim/ngspice.cpp
+    sim/si_spice_service.cpp
     sim/simulator_frame.cpp
     sim/simulator_frame_ui.cpp
     sim/simulator_frame_ui_base.cpp

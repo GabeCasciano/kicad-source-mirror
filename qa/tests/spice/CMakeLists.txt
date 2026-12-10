@@ -70,6 +70,7 @@ set( QA_SPICE_SRCS
     # kicad-custom SI reflection analysis
     si_test_sim.cpp
     test_si_reflection.cpp
+    test_si_spice_service.cpp
 )
 
 if( WIN32 )
