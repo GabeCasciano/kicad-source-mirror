@@ -540,6 +540,7 @@ set( PCBNEW_IMPEDANCE_SRCS
 set( PCBNEW_SI_SRCS
     si/si_spice_client.cpp
     si/si_topology.cpp
+    si/si_line_params.cpp
     )
 
 set( PCBNEW_SRCS
