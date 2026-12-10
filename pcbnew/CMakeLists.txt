@@ -550,8 +550,14 @@ set( PCBNEW_SI_SRCS
     tools/si_tool.cpp
     )
 
+# kicad-custom PDN DC IR drop (mesher, solver, board model, panel)
+set( PCBNEW_PDN_SRCS
+    pdn/pdn_mesher.cpp
+    )
+
 set( PCBNEW_SRCS
     ${PCBNEW_MICROWAVE_SRCS}
+    ${PCBNEW_PDN_SRCS}
     ${PCBNEW_IMPEDANCE_SRCS}
     ${PCBNEW_SI_SRCS}
     ${PCBNEW_CLASS_SRCS}
@@ -885,6 +891,8 @@ target_link_libraries( pcbnew_kiface_objects
     PRIVATE
         common
         core
+        cdt
+        eigen
         nlohmann_json
         rectpack2d
         gzip-hpp
