@@ -85,6 +85,10 @@ using namespace std::placeholders;
 #include "pns_kicad_iface.h"
 
 #include <ratsnest/ratsnest_data.h>
+#include <pcbnew_settings.h>
+#include <impedance/impedance_cache.h>
+#include <impedance/impedance_routing_meter.h>
+#include <impedance/impedance_status_view_item.h>
 
 #include <pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.h>
 
@@ -680,6 +684,8 @@ bool ROUTER_TOOL::Init()
 
 void ROUTER_TOOL::Reset( RESET_REASON aReason )
 {
+    hideImpedanceMeter();
+
     if( aReason == RUN )
         TOOL_BASE::Reset( aReason );
 }
@@ -1455,6 +1461,27 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
     UpdateMessagePanel();
     frame()->UndoRedoBlock( true );
 
+    // kicad-custom impedance profiles: queue the profile's rows, then show the meter
+    if( PCB_EDIT_FRAME* impedanceFrame = dynamic_cast<PCB_EDIT_FRAME*>( frame() ) )
+    {
+        updateImpedanceMeter();
+
+        if( m_impedanceMeter )
+        {
+            if( std::shared_ptr<const BOARD_IMPEDANCE> impedance = impedanceFrame->GetBoardImpedance() )
+            {
+                IMPEDANCE_ROUTING_STATE state;
+                state.DiffPair = m_router->Mode() == PNS::PNS_MODE_ROUTE_DIFF_PAIR;
+                state.Layer = m_iface->GetBoardLayerFromPNSLayer( m_router->GetCurrentLayer() );
+
+                for( PNS::NET_HANDLE net : m_router->GetCurrentNets() )
+                    state.Nets.push_back( static_cast<const NETINFO_ITEM*>( net ) );
+
+                m_impedanceMeter->Prewarm( *impedance, state );
+            }
+        }
+    }
+
     return true;
 }
 
@@ -1462,6 +1489,7 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
 bool ROUTER_TOOL::finishInteractive()
 {
     m_router->StopRouting();
+    hideImpedanceMeter();
 
     m_startItem = nullptr;
     m_endItem   = nullptr;
@@ -1696,6 +1724,9 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         {
             evt->SetPassEvent();
         }
+
+        // kicad-custom impedance profiles: after every move, layer switch and size change
+        updateImpedanceMeter();
     }
 
     m_router->CommitRouting();
@@ -1778,6 +1809,79 @@ PNS::PNS_MODE ROUTER_TOOL::GetRouterMode()
 bool ROUTER_TOOL::RoutingInProgress()
 {
     return m_router->RoutingInProgress();
+}
+
+
+void ROUTER_TOOL::updateImpedanceMeter()
+{
+    PCB_EDIT_FRAME* editFrame = dynamic_cast<PCB_EDIT_FRAME*>( frame() );
+
+    if( !editFrame || !m_router || !m_router->RoutingInProgress() )
+    {
+        hideImpedanceMeter();
+        return;
+    }
+
+    std::shared_ptr<const BOARD_IMPEDANCE> impedance = editFrame->GetBoardImpedance();
+
+    if( !impedance )
+    {
+        hideImpedanceMeter();
+        return;
+    }
+
+    if( !m_impedanceMeter )
+        m_impedanceMeter = std::make_unique<IMPEDANCE_ROUTING_METER>( editFrame->GetImpedanceCache() );
+
+    const PNS::SIZES_SETTINGS& sizes = m_router->Sizes();
+    IMPEDANCE_ROUTING_STATE    state;
+
+    state.DiffPair = m_router->Mode() == PNS::PNS_MODE_ROUTE_DIFF_PAIR;
+    state.Layer = m_iface->GetBoardLayerFromPNSLayer( m_router->GetCurrentLayer() );
+    state.Width = state.DiffPair ? sizes.DiffPairWidth() : sizes.TrackWidth();
+    state.Gap = state.DiffPair ? sizes.DiffPairGap() : 0;
+
+    for( PNS::NET_HANDLE net : m_router->GetCurrentNets() )
+        state.Nets.push_back( static_cast<const NETINFO_ITEM*>( net ) );
+
+    PCBNEW_SETTINGS* settings = editFrame->GetPcbNewSettings();
+    const bool       enabled = settings && settings->m_Impedance.show_routing_meter;
+
+    IMPEDANCE_ROUTING_DISPLAY display = m_impedanceMeter->Update( *impedance, state, enabled );
+
+    if( !display.Visible )
+    {
+        hideImpedanceMeter();
+        return;
+    }
+
+    if( !m_impedanceItem )
+        m_impedanceItem = std::make_unique<IMPEDANCE_STATUS_VIEW_ITEM>();
+
+    m_impedanceItem->SetDisplay( display );
+    m_impedanceItem->SetPosition( frame()->GetToolManager()->GetMousePosition() );
+
+    if( view()->HasItem( m_impedanceItem.get() ) )
+        view()->Update( m_impedanceItem.get() );
+    else
+        view()->Add( m_impedanceItem.get() );
+}
+
+
+void ROUTER_TOOL::hideImpedanceMeter()
+{
+    if( m_impedanceItem && view() && view()->HasItem( m_impedanceItem.get() ) )
+        view()->Remove( m_impedanceItem.get() );
+}
+
+
+void ROUTER_TOOL::RefreshImpedanceMeter()
+{
+    if( !m_router || !m_router->RoutingInProgress() )
+        return;
+
+    updateImpedanceMeter();
+    frame()->GetCanvas()->Refresh();
 }
 
 

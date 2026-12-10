@@ -365,6 +365,9 @@ bool DIALOG_BOARD_SETUP::TransferDataFromWindow()
 
             netSettings->ClearAllCaches();
         }
+
+        // kicad-custom: the impedance panel's data follows its profiles' renames
+        m_frame->Prj().GetProjectFile().m_ImpedanceData.RenameProfiles( tuningProfiles->GetAllProfileRenames() );
     }
 
     return true;

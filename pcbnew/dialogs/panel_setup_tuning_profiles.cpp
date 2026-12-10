@@ -30,6 +30,7 @@
 #include <layer_ids.h>
 #include <magic_enum.hpp>
 #include <pgm_base.h>
+#include <project/impedance_settings.h>
 #include <widgets/paged_dialog.h>
 
 PANEL_SETUP_TUNING_PROFILES::PANEL_SETUP_TUNING_PROFILES( wxWindow* aParentWindow, PCB_EDIT_FRAME* aFrame,
@@ -214,6 +215,8 @@ std::map<wxString, wxString> PANEL_SETUP_TUNING_PROFILES::TakeProfileRenames()
 
         panel->SetLastSyncedName( currentName );
     }
+
+    MergeProfileRenames( m_allRenames, renames );
 
     return renames;
 }

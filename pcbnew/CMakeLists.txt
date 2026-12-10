@@ -424,6 +424,7 @@ set( PCBNEW_CLASS_SRCS
     pcb_design_block_utils.cpp
     pcb_layer_box_selector.cpp
     pcb_edit_frame.cpp
+    pcb_edit_frame_impedance.cpp
     pcb_plotter.cpp
     pcbnew_config.cpp
     pcbnew_jobs_handler.cpp
@@ -450,6 +451,7 @@ set( PCBNEW_CLASS_SRCS
 
     tools/array_tool.cpp
     tools/board_editor_control.cpp
+    tools/impedance_tool.cpp
     tools/board_inspection_tool.cpp
     tools/board_reannotate_tool.cpp
     tools/convert_tool.cpp
@@ -499,6 +501,8 @@ set( PCBNEW_CLASS_SRCS
     widgets/search_handlers.cpp
     widgets/net_inspector_panel.cpp
     widgets/pcb_net_inspector_panel.cpp
+    widgets/impedance_bar_ctrl.cpp
+    widgets/pcb_impedance_panel.cpp
     widgets/vertex_editor_pane.cpp
 
     component_classes/component_class.cpp
@@ -512,8 +516,21 @@ set( PCBNEW_GIT_SRCS
     git/kigit_pcb_merge.cpp
     )
 
+# kicad-custom impedance profiles (board adapter, recompute, panel logic)
+set( PCBNEW_IMPEDANCE_SRCS
+    impedance/board_impedance.cpp
+    impedance/impedance_recompute.cpp
+    impedance/impedance_meter.cpp
+    impedance/impedance_cache.cpp
+    impedance/impedance_selection.cpp
+    impedance/impedance_panel_model.cpp
+    impedance/impedance_routing_meter.cpp
+    impedance/impedance_status_view_item.cpp
+    )
+
 set( PCBNEW_SRCS
     ${PCBNEW_MICROWAVE_SRCS}
+    ${PCBNEW_IMPEDANCE_SRCS}
     ${PCBNEW_CLASS_SRCS}
     ${PCBNEW_DIALOGS}
     ${PCBNEW_GIT_SRCS}

@@ -1691,6 +1691,15 @@ TOOL_ACTION PCB_ACTIONS::showNetInspector( TOOL_ACTION_ARGS()
         .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Icon( BITMAPS::tools ) );
 
+// kicad-custom impedance profiles (reuses the length-tuning icon: no new bitmap)
+TOOL_ACTION PCB_ACTIONS::showImpedancePanel( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.showImpedancePanel" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Impedance" ) )
+        .Tooltip( _( "Show/hide the impedance panel" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::ps_tune_length ) );
+
 TOOL_ACTION PCB_ACTIONS::zonesManager( TOOL_ACTION_ARGS()
         .Name( "pcbnew.Control.zonesManager" )
         .Scope( AS_GLOBAL )

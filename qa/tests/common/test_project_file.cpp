@@ -28,6 +28,7 @@
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
 #include <project/project_file.h>
+#include <project/impedance_settings.h>
 #include <settings/settings_manager.h>
 #include <wildcards_and_files_ext.h>
 #include <wx/filename.h>
@@ -554,6 +555,187 @@ BOOST_AUTO_TEST_CASE( RotatedGridAngleZeroAddsNoKey )
         BOOST_REQUIRE( saved.contains( "rotated_grid" ) );
         BOOST_CHECK_EQUAL( saved["rotated_grid"]["angle_deg"].get<double>(), 0.0 );
     }
+}
+
+
+/**
+ * Impedance profiles (kicad-custom): the panel's extra data lives under its own top-level key,
+ * "kicad_custom_impedance", which is written only when it holds something (or was in the file).
+ */
+namespace
+{
+
+const char* IMPEDANCE_JSON = R"({ "meta": { "filename": "imp.kicad_pro", "version": 3 },
+  "kicad_custom_impedance": { "version": 1,
+    "fabrication": { "etch_mm": 0.0127, "mask_over_trace_mm": 0.01524, "mask_between_traces_mm": 0.0254 },
+    "profiles": [ { "name": "SE50", "auto": true, "tolerance_pct": 10.0,
+                    "stackup_fingerprint": "fnv1a64:0123456789abcdef",
+                    "rows": [ { "layer": "F.Cu", "width_locked": false, "gap_locked": false,
+                                "last_computed": { "width": 150876, "gap": 0 } } ] } ] } })";
+
+
+nlohmann::json readJson( const fs::path& aPath )
+{
+    std::ifstream in( aPath );
+    return nlohmann::json::parse( in );
+}
+
+
+fs::path writeProject( const fs::path& aDir, const std::string& aName, const std::string& aContents )
+{
+    fs::create_directories( aDir );
+    fs::path proPath = aDir / ( aName + ".kicad_pro" );
+    std::ofstream out( proPath );
+    out << aContents;
+    return proPath;
+}
+
+} // namespace
+
+
+BOOST_AUTO_TEST_CASE( ImpedanceDataRoundTrip )
+{
+    fs::path proPath = writeProject( m_tempDir / "imp", "imp", IMPEDANCE_JSON );
+
+    {
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+        IMPEDANCE_PROJECT_DATA& data = mgr.Prj().GetProjectFile().m_ImpedanceData;
+
+        BOOST_REQUIRE_EQUAL( data.Profiles.size(), 1u );
+        BOOST_CHECK_EQUAL( data.Profiles[0].Name, wxS( "SE50" ) );
+        BOOST_CHECK( data.Profiles[0].Auto );
+        BOOST_CHECK_EQUAL( data.Profiles[0].StackupFingerprint, wxS( "fnv1a64:0123456789abcdef" ) );
+        BOOST_REQUIRE_EQUAL( data.Profiles[0].Rows.size(), 1u );
+        BOOST_CHECK_EQUAL( data.Profiles[0].Rows[0].Layer, wxS( "F.Cu" ) );
+        BOOST_REQUIRE( data.Profiles[0].Rows[0].LastWidth.has_value() );
+        BOOST_CHECK_EQUAL( *data.Profiles[0].Rows[0].LastWidth, 150876 );
+        BOOST_CHECK_EQUAL( data.Fab.EtchReduction, 12700 );
+        BOOST_CHECK_EQUAL( data.Fab.MaskOverTrace, 15240 );
+        BOOST_CHECK_EQUAL( data.Fab.MaskBetweenTraces, 25400 );
+
+        data.Profiles[0].TolerancePct = 5.0;
+        BOOST_REQUIRE( mgr.SaveProject() );
+    }
+
+    nlohmann::json saved = readJson( proPath );
+    BOOST_CHECK_EQUAL( saved["kicad_custom_impedance"]["version"].get<int>(), 1 );
+    BOOST_CHECK_CLOSE( saved["kicad_custom_impedance"]["profiles"][0]["tolerance_pct"].get<double>(), 5.0,
+                       1e-9 );
+    BOOST_CHECK_EQUAL(
+            saved["kicad_custom_impedance"]["profiles"][0]["rows"][0]["last_computed"]["width"].get<int>(),
+            150876 );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+    BOOST_CHECK_CLOSE( mgr.Prj().GetProjectFile().m_ImpedanceData.Profiles[0].TolerancePct, 5.0, 1e-9 );
+}
+
+
+BOOST_AUTO_TEST_CASE( ImpedanceDataAbsentWhenUnused )
+{
+    fs::path proPath = writeProject( m_tempDir / "plain_imp", "plain_imp",
+                                     R"({ "meta": { "filename": "plain_imp.kicad_pro", "version": 3 } })" );
+
+    {
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+        BOOST_CHECK( mgr.Prj().GetProjectFile().m_ImpedanceData.IsEmpty() );
+        BOOST_REQUIRE( mgr.SaveProject() );
+    }
+
+    BOOST_CHECK( !readJson( proPath ).contains( "kicad_custom_impedance" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ImpedanceDataDeletedProfileStaysDeleted )
+{
+    nlohmann::json js = nlohmann::json::parse( IMPEDANCE_JSON );
+    nlohmann::json second = js["kicad_custom_impedance"]["profiles"][0];
+    second["name"] = "B";
+    js["kicad_custom_impedance"]["profiles"][0]["name"] = "A";
+    js["kicad_custom_impedance"]["profiles"].push_back( second );
+
+    fs::path proPath = writeProject( m_tempDir / "imp_del", "imp_del", js.dump() );
+
+    {
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+        IMPEDANCE_PROJECT_DATA& data = mgr.Prj().GetProjectFile().m_ImpedanceData;
+        BOOST_REQUIRE_EQUAL( data.Profiles.size(), 2u );
+
+        data.PruneProfiles( { wxS( "A" ) } );
+        BOOST_REQUIRE( mgr.SaveProject() );
+    }
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+    const IMPEDANCE_PROJECT_DATA& data = mgr.Prj().GetProjectFile().m_ImpedanceData;
+    BOOST_REQUIRE_EQUAL( data.Profiles.size(), 1u );
+    BOOST_CHECK_EQUAL( data.Profiles[0].Name, wxS( "A" ) );
+    BOOST_CHECK( data.Find( wxS( "B" ) ) == nullptr );
+}
+
+
+BOOST_AUTO_TEST_CASE( ImpedanceDataEmptiedKeepsSection )
+{
+    fs::path proPath = writeProject( m_tempDir / "imp_empty", "imp_empty", IMPEDANCE_JSON );
+
+    {
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+        IMPEDANCE_PROJECT_DATA& data = mgr.Prj().GetProjectFile().m_ImpedanceData;
+        data.Profiles.clear();
+        data.Fab = IMPEDANCE_FAB_ALLOWANCES();
+        BOOST_CHECK( data.IsEmpty() );
+        BOOST_REQUIRE( mgr.SaveProject() );
+    }
+
+    nlohmann::json saved = readJson( proPath );
+    BOOST_REQUIRE( saved.contains( "kicad_custom_impedance" ) );
+    BOOST_CHECK( saved["kicad_custom_impedance"]["profiles"].is_array() );
+    BOOST_CHECK( saved["kicad_custom_impedance"]["profiles"].empty() );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ) ) );
+    BOOST_CHECK( mgr.Prj().GetProjectFile().m_ImpedanceData.Profiles.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( ImpedanceDataClampsGarbage )
+{
+    nlohmann::json js = nlohmann::json::parse( IMPEDANCE_JSON );
+    js["kicad_custom_impedance"]["profiles"][0]["tolerance_pct"] = -3;
+    js["kicad_custom_impedance"]["fabrication"]["etch_mm"] = "x";
+    js["kicad_custom_impedance"]["profiles"][0]["rows"][0]["layer"] = "Foo";
+
+    IMPEDANCE_PROJECT_DATA data = IMPEDANCE_PROJECT_DATA::FromJson( js["kicad_custom_impedance"] );
+
+    BOOST_REQUIRE_EQUAL( data.Profiles.size(), 1u );
+    BOOST_CHECK_CLOSE( data.Profiles[0].TolerancePct, 0.1, 1e-9 );
+    BOOST_CHECK_EQUAL( data.Fab.EtchReduction, 12700 );
+    BOOST_CHECK( data.Profiles[0].Rows.empty() );
+
+    // Not an object at all: defaults, and nothing to write back
+    IMPEDANCE_PROJECT_DATA none = IMPEDANCE_PROJECT_DATA::FromJson( nlohmann::json( 42 ) );
+    BOOST_CHECK( none.IsEmpty() );
+    BOOST_CHECK( none.ToJson().is_null() );
+}
+
+
+BOOST_AUTO_TEST_CASE( MergeProfileRenamesCollapsesChains )
+{
+    std::map<wxString, wxString> all;
+    MergeProfileRenames( all, { { wxS( "a" ), wxS( "b" ) } } );
+    MergeProfileRenames( all, { { wxS( "b" ), wxS( "c" ) } } );
+
+    BOOST_REQUIRE_EQUAL( all.size(), 1u );
+    BOOST_CHECK_EQUAL( all[wxS( "a" )], wxS( "c" ) );
+
+    std::map<wxString, wxString> back;
+    MergeProfileRenames( back, { { wxS( "x" ), wxS( "y" ) } } );
+    MergeProfileRenames( back, { { wxS( "y" ), wxS( "x" ) } } );
+    BOOST_CHECK( back.empty() );
 }
 
 

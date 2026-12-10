@@ -130,6 +130,8 @@
 #include <widgets/panel_selection_filter.h>
 #include <widgets/pcb_properties_panel.h>
 #include <widgets/pcb_net_inspector_panel.h>
+#include <widgets/pcb_impedance_panel.h>
+#include <tools/impedance_tool.h>
 #include <widgets/wx_aui_utils.h>
 #include <kiplatform/app.h>
 #include <kiplatform/ui.h>
@@ -303,6 +305,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_appearancePanel = new APPEARANCE_CONTROLS( this, GetCanvas() );
     m_searchPane = new PCB_SEARCH_PANE( this );
     m_netInspectorPanel = new PCB_NET_INSPECTOR_PANEL( this, this );
+    m_impedancePanel = new PCB_IMPEDANCE_PANEL( this, this );
     m_designBlocksPane = new PCB_DESIGN_BLOCK_PANE( this, nullptr, m_designBlockHistoryList );
 
     m_auimgr.SetManagedWindow( this );
@@ -402,6 +405,18 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
                       .FloatingSize( wxSize( 300, 200 ) )
                       .CloseButton( true ) );
 
+    // kicad-custom impedance profiles
+    // Its own column: sharing the Appearance column leaves the rows grid no height
+    m_auimgr.AddPane( m_impedancePanel, EDA_PANE().Name( ImpedancePanelName() )
+                      .Right().Layer( 4 ).Row( 1 )
+                      .Caption( _( "Impedance" ) )
+                      .PaneBorder( false )
+                      .MinSize( FromDIP( wxSize( 300, 200 ) ) )
+                      .BestSize( FromDIP( wxSize( 600, 600 ) ) )
+                      .FloatingSize( FromDIP( wxSize( 600, 600 ) ) )
+                      .CloseButton( true )
+                      .Show( false ) );
+
     m_auimgr.AddPane( m_searchPane, EDA_PANE().Name( SearchPaneName() )
                       .Bottom()
                       .Caption( _( "Search" ) ).PaneBorder( false )
@@ -417,6 +432,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_auimgr.GetPane( "SelectionFilter" ).Show( m_ShowLayerManagerTools );
     m_auimgr.GetPane( PropertiesPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_properties );
     m_auimgr.GetPane( NetInspectorPanelName() ).Show( m_ShowNetInspector );
+    m_auimgr.GetPane( ImpedancePanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_impedance_panel );
     m_auimgr.GetPane( SearchPaneName() ).Show( m_ShowSearch );
     m_auimgr.GetPane( DesignBlocksPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.design_blocks_show );
 
@@ -447,6 +463,9 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
         wxAuiPaneInfo& designBlocksPane = m_auimgr.GetPane( DesignBlocksPaneName() );
         SetAuiPaneSize( m_auimgr, designBlocksPane, aui_cfg.design_blocks_panel_docked_width, -1 );
     }
+
+    if( aui_cfg.impedance_panel_width > 0 && m_impedancePanel )
+        SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( ImpedancePanelName() ), aui_cfg.impedance_panel_width, -1 );
 
     if( aui_cfg.properties_panel_width > 0 && m_propertiesPanel )
     {
@@ -783,6 +802,10 @@ PCB_EDIT_FRAME::~PCB_EDIT_FRAME()
 
     ScriptingOnDestructPcbEditFrame( this );
 
+    // kicad-custom: no impedance result may call back into a frame being destroyed
+    m_impedanceCache.SetReadyCallback( nullptr );
+    m_impedanceCache.WaitIdle();
+
     if( ADVANCED_CFG::GetCfg().m_ShowEventCounters )
     {
         // Stop the timer during destruction early to avoid potential event race conditions (that
@@ -981,6 +1004,7 @@ void PCB_EDIT_FRAME::setupTools()
     m_toolManager->RegisterTool( new GENERATOR_TOOL );
     m_toolManager->RegisterTool( new SCRIPTING_TOOL );
     m_toolManager->RegisterTool( new PROPERTIES_TOOL );
+    m_toolManager->RegisterTool( new IMPEDANCE_TOOL );
     m_toolManager->RegisterTool( new MULTICHANNEL_TOOL );
     m_toolManager->RegisterTool( new EMBED_TOOL );
     m_toolManager->RegisterTool( new DRC_RULE_EDITOR_TOOL );
@@ -1195,6 +1219,8 @@ void PCB_EDIT_FRAME::setupUIConditions()
                                                            .Enable( enableNetHighlightCond ) );
     mgr->SetConditions( ACTIONS::showProperties,           CHECK( propertiesCond ) );
     mgr->SetConditions( PCB_ACTIONS::showNetInspector,     CHECK( netInspectorCond ) );
+    mgr->SetConditions( PCB_ACTIONS::showImpedancePanel,
+                        CHECK( [this]( const SELECTION& ) { return ImpedancePanelShown(); } ) );
     mgr->SetConditions( PCB_ACTIONS::showSearch,           CHECK( searchPaneCond ) );
     mgr->SetConditions( PCB_ACTIONS::showDesignBlockPanel, CHECK( designBlockCond ) );
 
@@ -1638,6 +1664,9 @@ void PCB_EDIT_FRAME::ShowBoardSetupDialog( const wxString& aInitialPage, wxWindo
     // QuasiModal required for Scintilla auto-complete
     if( dlg.ShowQuasiModal() == wxID_OK )
     {
+        // kicad-custom: impedance profiles follow the stackup (no-op unless the project uses them)
+        UpdateImpedanceProfiles( true );
+
         // Note: We must synchronise time domain properties before nets and classes, otherwise the updates
         // called by the board listener events are using stale data
         GetBoard()->SynchronizeTuningProfileProperties();
@@ -1773,6 +1802,12 @@ void PCB_EDIT_FRAME::SaveSettings( APP_SETTINGS_BASE* aCfg )
         cfg->m_AuiPanels.search_panel_height = m_searchPane->GetSize().y;
         cfg->m_AuiPanels.search_panel_width = m_searchPane->GetSize().x;
         cfg->m_AuiPanels.search_panel_dock_direction = searchPaneInfo.dock_direction;
+
+        if( m_impedancePanel )
+        {
+            cfg->m_AuiPanels.show_impedance_panel = m_auimgr.GetPane( ImpedancePanelName() ).IsShown();
+            cfg->m_AuiPanels.impedance_panel_width = m_impedancePanel->GetSize().x;
+        }
 
         if( m_netInspectorPanel )
         {
@@ -1911,6 +1946,10 @@ void PCB_EDIT_FRAME::OnBoardLoaded()
         // we'll stay quiet for now.  Feel free to revisit this decision....
     }
 
+    // kicad-custom: impedance profiles follow the stackup (no-op unless the project uses them)
+    m_impedanceChanges.clear();
+    UpdateImpedanceProfiles( false );
+
     GetBoard()->InitializeClearanceCache();
 
     // Migrate obsolete WRL 3D model references to current STEP models.  Only
@@ -2047,6 +2086,7 @@ void PCB_EDIT_FRAME::ShowChangedLanguage()
     m_auimgr.GetPane( m_selectionFilterPanel ).Caption( _( "Selection Filter" ) );
     m_auimgr.GetPane( m_propertiesPanel ).Caption( _( "Properties" ) );
     m_auimgr.GetPane( m_netInspectorPanel ).Caption( _( "Net Inspector" ) );
+    m_auimgr.GetPane( m_impedancePanel ).Caption( _( "Impedance" ) );
     m_auimgr.Update();
 
     UpdateTitle();

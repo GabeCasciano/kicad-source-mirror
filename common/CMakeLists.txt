@@ -197,6 +197,7 @@ set( KICOMMON_SRCS
     project/project_file.cpp
     project/project_local_settings.cpp
     project/tuning_profiles.cpp
+    project/impedance_settings.cpp
 
     text_eval/text_eval_wrapper.cpp
     text_eval/text_eval_parser.cpp
@@ -730,6 +731,8 @@ set ( COMMON_TRANSLINE_CALCULATION_SRCS
     transline_calculations/coupled_microstrip.cpp
     transline_calculations/stripline.cpp
     transline_calculations/coupled_stripline.cpp
+    transline_calculations/cross_section_solver.cpp
+    transline_calculations/stackup_impedance.cpp
     )
 
 set( COMMON_IMPORT_GFX_SRCS
