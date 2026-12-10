@@ -46,7 +46,17 @@ enum KIFACE_ADDR_ID : int
     KIFACE_TEST_FOOTPRINT_LINK,
     KIFACE_TEST_FOOTPRINT_LINK_NO_LIBRARY,
     KIFACE_TEST_FOOTPRINT_LINK_LIBRARY_NOT_ENABLED,
-    KIFACE_TEST_FOOTPRINT_LINK_NO_FOOTPRINT
+    KIFACE_TEST_FOOTPRINT_LINK_NO_FOOTPRINT,
+
+    /// kicad-custom SI reflection analysis (eeschema kiface, which owns libngspice).
+    /// Function pointer type:
+    ///     bool (*)( const std::string& aRequestJson, std::string& aResponseJson, PROGRESS_REPORTER* )
+    /// See eeschema/sim/si_spice_service.h for the JSON.
+    KIFACE_SI_SPICE_RUN,
+
+    /// kicad-custom SI: an IBIS pin as a SPICE subcircuit.  Function pointer type:
+    ///     bool (*)( const std::string& aRequestJson, std::string& aResponseJson )
+    KIFACE_SI_IBIS_SUBCKT
 };
 
 #endif // KIFACE_IDS

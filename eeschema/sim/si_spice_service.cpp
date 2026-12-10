@@ -26,6 +26,7 @@
 #include <wx/utils.h>
 
 #include <json_common.h>
+#include <kiface_ids.h>
 #include <progress_reporter.h>
 #include <reporter.h>
 #include <sim/spice_simulator.h>
@@ -277,4 +278,14 @@ bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PR
     }
 
     return respond( out, aResponseJson, error, message );
+}
+
+
+void* SiKifaceAddress( int aDataId )
+{
+    switch( aDataId )
+    {
+    case KIFACE_SI_SPICE_RUN: return reinterpret_cast<void*>( &SiSpiceRun );
+    default: return nullptr;
+    }
 }

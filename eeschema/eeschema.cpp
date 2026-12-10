@@ -77,6 +77,7 @@
 #include <dialogs/panel_toolbar_customization.h>
 #include <toolbars_sch_editor.h>
 #include <toolbars_symbol_editor.h>
+#include <sim/si_spice_service.h>
 
 #include <wx/crt.h>
 
@@ -402,7 +403,8 @@ static struct IFACE : public KIFACE_BASE, public UNITS_PROVIDER
                 return (void*) generateSchematicNetlist;
         }
 
-        return nullptr;
+        // kicad-custom SI reflection analysis: pcbnew's way to ngspice
+        return SiKifaceAddress( aDataId );
     }
 
     /**

@@ -535,9 +535,15 @@ set( PCBNEW_IMPEDANCE_SRCS
     impedance/impedance_status_view_item.cpp
     )
 
+# kicad-custom SI reflection analysis (board extraction, circuit builder, ngspice client)
+set( PCBNEW_SI_SRCS
+    si/si_spice_client.cpp
+    )
+
 set( PCBNEW_SRCS
     ${PCBNEW_MICROWAVE_SRCS}
     ${PCBNEW_IMPEDANCE_SRCS}
+    ${PCBNEW_SI_SRCS}
     ${PCBNEW_CLASS_SRCS}
     ${PCBNEW_DIALOGS}
     ${PCBNEW_GIT_SRCS}

@@ -47,4 +47,10 @@ class PROGRESS_REPORTER;
  */
 bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PROGRESS_REPORTER* aProgress );
 
+/**
+ * The address of the SI entry point for a KIFACE_ADDR_ID (KIFACE_SI_SPICE_RUN, …), or nullptr
+ * for any other id.  eeschema's KIFACE::IfaceOrAddress() asks this first.
+ */
+void* SiKifaceAddress( int aDataId );
+
 #endif // EESCHEMA_SIM_SI_SPICE_SERVICE_H

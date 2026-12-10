@@ -31,6 +31,7 @@
 #include <thread>
 
 #include <json_common.h>
+#include <kiface_ids.h>
 #include <reporter.h>
 #include <sim/ngspice.h>
 #include <sim/si_spice_service.h>
@@ -186,6 +187,15 @@ BOOST_AUTO_TEST_CASE( TimeoutStops )
     // the simulator is usable again
     nlohmann::json again = run( request( SiTestLineCircuit( 50, 50 ) ) );
     BOOST_CHECK( again["ok"].get<bool>() );
+}
+
+
+BOOST_AUTO_TEST_CASE( KifaceExportsEntryPoints )
+{
+    // eeschema's IfaceOrAddress() hands these ids to SiKifaceAddress() (qa_spice has a mock
+    // Kiface(), so the dispatch is tested here)
+    BOOST_CHECK( SiKifaceAddress( KIFACE_SI_SPICE_RUN ) == reinterpret_cast<void*>( &SiSpiceRun ) );
+    BOOST_CHECK( SiKifaceAddress( KIFACE_NETLIST_SCHEMATIC ) == nullptr );
 }
 
 
