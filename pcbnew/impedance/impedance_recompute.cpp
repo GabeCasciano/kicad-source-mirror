@@ -21,12 +21,27 @@
 #include <impedance/impedance_recompute.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <future>
 #include <limits>
+#include <set>
 
 #include <wx/intl.h>
 
+#include <board.h>
+#include <board_design_settings.h>
+#include <drc/drc_engine.h>
+#include <drc/drc_rule.h>
+#include <lset.h>
 #include <math/util.h>
+#include <netclass.h>
+#include <netinfo.h>
+#include <pcb_track.h>
+#include <project.h>
+#include <project/net_settings.h>
+#include <project/project_file.h>
+#include <thread_pool.h>
 
 
 namespace
@@ -68,6 +83,9 @@ IMPEDANCE_ROW_SOLUTION SolveImpedanceRow( const BOARD_IMPEDANCE& aImpedance, con
     s.Gap = aJob.Gap;
 
     const bool   pair = aJob.Differential;
+
+    s.WidthSolved = aJob.Mode == IMPEDANCE_JOB_MODE::SOLVE && !aJob.WidthLocked;
+    s.GapSolved = aJob.Mode == IMPEDANCE_JOB_MODE::SOLVE && pair && !aJob.GapLocked;
     const double target = aJob.Target;
     const double tol = std::clamp( std::isfinite( aJob.TolerancePct ) ? aJob.TolerancePct : 10.0,
                                    IMPEDANCE_PROJECT_DATA::MIN_TOLERANCE_PCT,
@@ -226,4 +244,429 @@ IMPEDANCE_ROW_SOLUTION SolveImpedanceRow( const BOARD_IMPEDANCE& aImpedance, con
     }
 
     return finish( aJob.MinWidth, gap0, STATUS::AT_MINIMUM, STATUS::CANT_MEET, clampWhy( w ) );
+}
+
+
+IMPEDANCE_ROW_LIMITS GetImpedanceRowLimits( const BOARD& aBoard, const wxString& aProfile, PCB_LAYER_ID aLayer )
+{
+    const BOARD_DESIGN_SETTINGS& bds = aBoard.GetDesignSettings();
+
+    IMPEDANCE_ROW_LIMITS limits;
+    limits.MinWidth = bds.m_TrackMinWidth;
+    limits.MinWidthSource = _( "board minimum" );
+    limits.MinGap = bds.m_MinClearance;
+    limits.DefaultGap = bds.m_MinClearance;
+
+    // The first linked netclass (by name) with a diff-pair gap
+    std::map<wxString, NETCLASS*> linked;
+
+    if( bds.m_NetSettings )
+    {
+        if( const std::shared_ptr<NETCLASS>& nc = bds.m_NetSettings->GetDefaultNetclass() )
+            linked[nc->GetName()] = nc.get();
+
+        for( const auto& [name, nc] : bds.m_NetSettings->GetNetclasses() )
+            linked[name] = nc.get();
+    }
+
+    for( const auto& [name, nc] : linked )
+    {
+        if( nc && nc->HasTuningProfile() && nc->GetTuningProfile() == aProfile && nc->HasDiffPairGap() )
+        {
+            limits.DefaultGap = std::max( nc->GetDiffPairGap(), bds.m_MinClearance );
+            break;
+        }
+    }
+
+    if( !bds.m_DRCEngine )
+        return limits;
+
+    // A custom rule's minimum, as the router would see it for a net of this profile
+    NETINFO_ITEM* net = nullptr;
+
+    for( NETINFO_ITEM* candidate : aBoard.GetNetInfo() )
+    {
+        NETCLASS* nc = candidate && candidate->GetNetCode() > 0 ? candidate->GetNetClass() : nullptr;
+
+        if( nc && nc->HasTuningProfile() && nc->GetTuningProfile() == aProfile )
+        {
+            net = candidate;
+            break;
+        }
+    }
+
+    PCB_TRACK dummy( const_cast<BOARD*>( &aBoard ) );   // rule conditions read the board
+    dummy.SetLayer( aLayer );
+
+    if( net )
+        dummy.SetNet( net );
+
+    const DRC_CONSTRAINT constraint = bds.m_DRCEngine->EvalRules( TRACK_WIDTH_CONSTRAINT, &dummy, nullptr, aLayer );
+    const DRC_RULE*      rule = constraint.GetParentRule();
+
+    if( !rule || rule->GetImplicitSource() == DRC_IMPLICIT_SOURCE::TUNING_PROFILE )
+        return limits;
+
+    for( const DRC_CONSTRAINT& c : rule->m_Constraints )
+    {
+        if( c.m_Type == TRACK_WIDTH_CONSTRAINT && c.GetValue().HasMin() && c.GetValue().Min() > limits.MinWidth )
+        {
+            limits.MinWidth = c.GetValue().Min();
+
+            if( !rule->IsImplicit() )
+                limits.MinWidthSource = rule->m_Name;
+        }
+    }
+
+    return limits;
+}
+
+
+void SetProfileRow( TUNING_PROFILE& aProfile, const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& aEntry )
+{
+    bool found = false;
+
+    for( DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& entry : aProfile.m_TrackPropagationEntries )
+    {
+        if( entry.GetSignalLayer() == aEntry.GetSignalLayer() )
+        {
+            entry = aEntry;
+            found = true;
+        }
+    }
+
+    if( !found )
+        aProfile.m_TrackPropagationEntries.push_back( aEntry );
+
+    aProfile.m_TrackPropagationEntriesMap[aEntry.GetSignalLayer()] = aEntry;
+}
+
+
+IMPEDANCE_RECOMPUTE::IMPEDANCE_RECOMPUTE( const BOARD& aBoard ) :
+        m_impedance( std::make_shared<BOARD_IMPEDANCE>( aBoard ) )
+{
+    PROJECT* project = aBoard.GetProject();
+
+    if( !project )
+        return;
+
+    PROJECT_FILE& file = project->GetProjectFile();
+
+    if( file.TuningProfileParameters() )
+        m_profiles = file.TuningProfileParameters()->GetTuningProfiles();
+
+    m_data = file.m_ImpedanceData;
+
+    for( const TUNING_PROFILE& profile : m_profiles )
+    {
+        for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& entry : profile.m_TrackPropagationEntries )
+        {
+            m_limits[{ profile.m_ProfileName, entry.GetSignalLayer() }] =
+                    GetImpedanceRowLimits( aBoard, profile.m_ProfileName, entry.GetSignalLayer() );
+        }
+    }
+}
+
+
+IMPEDANCE_ROW_JOB IMPEDANCE_RECOMPUTE::makeJob( const TUNING_PROFILE&                        aProfile,
+                                                const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& aEntry,
+                                                const IMPEDANCE_PROFILE_DATA*                aData ) const
+{
+    const PCB_LAYER_ID layer = aEntry.GetSignalLayer();
+
+    IMPEDANCE_ROW_JOB job;
+    job.Profile = aProfile.m_ProfileName;
+    job.Layer = layer;
+    job.Differential = aProfile.m_Type == TUNING_PROFILE::PROFILE_TYPE::DIFFERENTIAL;
+    job.Target = aProfile.m_TargetImpedance;
+    job.Width = aEntry.GetWidth();
+    job.Gap = aEntry.GetDiffPairGap();
+    job.Refs = { aEntry.GetTopReferenceLayer(), aEntry.GetBottomReferenceLayer() };
+
+    if( job.Refs.first == UNDEFINED_LAYER && job.Refs.second == UNDEFINED_LAYER )
+        job.Refs = m_impedance->GetReferenceLayers( layer );
+
+    if( aData )
+    {
+        job.TolerancePct = aData->TolerancePct;
+
+        const IMPEDANCE_ROW_DATA* row = aData->FindRow( LSET::Name( layer ) );
+        const bool                widthLocked = row && row->WidthLocked;
+        const bool                gapLocked = row && row->GapLocked;
+
+        // A value the recompute didn't write was typed elsewhere (Board Setup, stock KiCad): keep it
+        const bool widthEdited = !widthLocked && job.Width > 0 && ( !row || row->LastWidth != job.Width );
+        const bool gapEdited = job.Differential && !gapLocked && job.Gap > 0
+                               && ( !row || row->LastGap != job.Gap );
+
+        job.WidthLocked = widthLocked || widthEdited;
+        job.GapLocked = gapLocked || gapEdited;
+        job.EditedOutside = widthEdited || gapEdited;
+    }
+
+    auto it = m_limits.find( { aProfile.m_ProfileName, layer } );
+
+    if( it != m_limits.end() )
+    {
+        job.MinWidth = it->second.MinWidth;
+        job.MinWidthSource = it->second.MinWidthSource;
+        job.MinGap = it->second.MinGap;
+        job.DefaultGap = it->second.DefaultGap;
+    }
+
+    // Rows on layers the board no longer has are only evaluated (and come out INVALID)
+    job.Mode = m_impedance->CopperIndex( layer ) >= 0 ? IMPEDANCE_JOB_MODE::SOLVE : IMPEDANCE_JOB_MODE::EVALUATE;
+
+    return job;
+}
+
+
+std::vector<IMPEDANCE_ROW_JOB> IMPEDANCE_RECOMPUTE::PlanJobs( bool aForce, const wxString& aProfile ) const
+{
+    std::vector<IMPEDANCE_ROW_JOB> jobs;
+
+    for( const TUNING_PROFILE& profile : m_profiles )
+    {
+        if( !aProfile.IsEmpty() && profile.m_ProfileName != aProfile )
+            continue;
+
+        const IMPEDANCE_PROFILE_DATA* data = m_data.Find( profile.m_ProfileName );
+
+        if( !data || !data->Auto )
+            continue;
+
+        std::vector<IMPEDANCE_ROW_JOB> profileJobs;
+        bool                           needed = aForce || data->StackupFingerprint != m_impedance->GetFingerprint();
+
+        for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& entry : profile.m_TrackPropagationEntries )
+        {
+            IMPEDANCE_ROW_JOB job = makeJob( profile, entry, data );
+
+            if( !needed )
+            {
+                const IMPEDANCE_ROW_DATA* row = data->FindRow( LSET::Name( entry.GetSignalLayer() ) );
+
+                if( !job.WidthLocked && ( !row || !row->LastWidth ) )
+                    needed = true;
+
+                if( job.Differential && !job.GapLocked && ( !row || !row->LastGap ) )
+                    needed = true;
+            }
+
+            profileJobs.push_back( std::move( job ) );
+        }
+
+        if( needed )
+            jobs.insert( jobs.end(), profileJobs.begin(), profileJobs.end() );
+    }
+
+    return jobs;
+}
+
+
+std::vector<IMPEDANCE_ROW_JOB> IMPEDANCE_RECOMPUTE::PlanEvaluation( const wxString& aProfile ) const
+{
+    std::vector<IMPEDANCE_ROW_JOB> jobs;
+
+    for( const TUNING_PROFILE& profile : m_profiles )
+    {
+        if( profile.m_ProfileName != aProfile )
+            continue;
+
+        const IMPEDANCE_PROFILE_DATA* data = m_data.Find( profile.m_ProfileName );
+
+        for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& entry : profile.m_TrackPropagationEntries )
+        {
+            IMPEDANCE_ROW_JOB job = makeJob( profile, entry, data );
+            job.Mode = IMPEDANCE_JOB_MODE::EVALUATE;
+            job.AutoOff = !data || !data->Auto;
+            jobs.push_back( std::move( job ) );
+        }
+    }
+
+    return jobs;
+}
+
+
+void IMPEDANCE_RECOMPUTE::SolveAllAsync( std::vector<IMPEDANCE_ROW_JOB>                           aJobs,
+                                         std::function<void( std::vector<IMPEDANCE_ROW_SOLUTION> )> aDone ) const
+{
+    if( aJobs.empty() )
+    {
+        if( aDone )
+            aDone( {} );
+
+        return;
+    }
+
+    struct STATE
+    {
+        std::shared_ptr<const BOARD_IMPEDANCE>                     Impedance;
+        std::vector<IMPEDANCE_ROW_JOB>                             Jobs;
+        std::vector<IMPEDANCE_ROW_SOLUTION>                        Solutions;
+        std::atomic<size_t>                                        Remaining;
+        std::function<void( std::vector<IMPEDANCE_ROW_SOLUTION> )> Done;
+    };
+
+    auto state = std::make_shared<STATE>();
+    state->Impedance = m_impedance;
+    state->Jobs = std::move( aJobs );
+    state->Solutions.resize( state->Jobs.size() );
+    state->Remaining = state->Jobs.size();
+    state->Done = std::move( aDone );
+
+    thread_pool& tp = GetKiCadThreadPool();
+
+    for( size_t i = 0; i < state->Jobs.size(); ++i )
+    {
+        (void) tp.submit_task(
+                [state, i]()
+                {
+                    state->Solutions[i] = SolveImpedanceRow( *state->Impedance, state->Jobs[i] );
+
+                    if( --state->Remaining == 0 && state->Done )
+                        state->Done( std::move( state->Solutions ) );
+                } );
+    }
+}
+
+
+std::vector<IMPEDANCE_ROW_SOLUTION> IMPEDANCE_RECOMPUTE::SolveAll( const std::vector<IMPEDANCE_ROW_JOB>& aJobs ) const
+{
+    auto promise = std::make_shared<std::promise<std::vector<IMPEDANCE_ROW_SOLUTION>>>();
+    std::future<std::vector<IMPEDANCE_ROW_SOLUTION>> result = promise->get_future();
+
+    SolveAllAsync( aJobs,
+                   [promise]( std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions )
+                   {
+                       promise->set_value( std::move( aSolutions ) );
+                   } );
+
+    return result.get();
+}
+
+
+std::vector<IMPEDANCE_CHANGE> IMPEDANCE_RECOMPUTE::Apply( const std::vector<IMPEDANCE_ROW_SOLUTION>& aSolutions,
+                                                          const wxString& aFingerprint, TUNING_PROFILES& aProfiles,
+                                                          IMPEDANCE_PROJECT_DATA& aData )
+{
+    std::vector<IMPEDANCE_CHANGE> changes;
+
+    for( const IMPEDANCE_ROW_SOLUTION& s : aSolutions )
+    {
+        if( s.Mode != IMPEDANCE_JOB_MODE::SOLVE )
+            continue;
+
+        IMPEDANCE_PROFILE_DATA* data = aData.Find( s.Profile );
+
+        if( data )
+            data->StackupFingerprint = aFingerprint;
+
+        if( s.Status == IMPEDANCE_ROW_STATUS::INVALID )
+            continue;
+
+        TUNING_PROFILE& profile = aProfiles.GetTuningProfile( s.Profile );
+
+        if( profile.m_ProfileName != s.Profile )
+            continue;
+
+        auto it = profile.m_TrackPropagationEntriesMap.find( s.Layer );
+        DELAY_PROFILE_TRACK_PROPAGATION_ENTRY entry;
+        bool                                  found = false;
+
+        for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& e : profile.m_TrackPropagationEntries )
+        {
+            if( e.GetSignalLayer() == s.Layer )
+            {
+                entry = e;
+                found = true;
+                break;
+            }
+        }
+
+        if( !found && it != profile.m_TrackPropagationEntriesMap.end() )
+        {
+            entry = it->second;
+            found = true;
+        }
+
+        if( !found )
+            continue;
+
+        IMPEDANCE_CHANGE change;
+        change.Profile = s.Profile;
+        change.Layer = s.Layer;
+        change.OldWidth = entry.GetWidth();
+        change.OldGap = entry.GetDiffPairGap();
+        change.NewWidth = s.Width;
+        change.NewGap = s.Gap;
+
+        entry.SetWidth( s.Width );
+        entry.SetDiffPairGap( s.Gap );
+        entry.SetDelay( s.Delay );
+        SetProfileRow( profile, entry );
+
+        if( data )
+        {
+            IMPEDANCE_ROW_DATA& row = data->EnsureRow( LSET::Name( s.Layer ) );
+
+            if( s.WidthSolved )
+            {
+                row.LastWidth = s.Width;
+
+                if( profile.m_Type != TUNING_PROFILE::PROFILE_TYPE::DIFFERENTIAL )
+                    row.LastGap = s.Gap;
+            }
+
+            if( s.GapSolved )
+                row.LastGap = s.Gap;
+        }
+
+        if( change.NewWidth != change.OldWidth || change.NewGap != change.OldGap )
+            changes.push_back( change );
+    }
+
+    return changes;
+}
+
+
+std::vector<IMPEDANCE_CHANGE> RecomputeImpedanceProfiles( BOARD& aBoard, bool aForce )
+{
+    PROJECT* project = aBoard.GetProject();
+
+    if( !project )
+        return {};
+
+    PROJECT_FILE&           file = project->GetProjectFile();
+    IMPEDANCE_PROJECT_DATA& data = file.m_ImpedanceData;
+
+    if( !file.TuningProfileParameters()
+        || std::none_of( data.Profiles.begin(), data.Profiles.end(),
+                         []( const IMPEDANCE_PROFILE_DATA& aProfile ) { return aProfile.Auto; } ) )
+    {
+        return {};
+    }
+
+    TUNING_PROFILES&   profiles = *file.TuningProfileParameters();
+    std::set<wxString> existing;
+
+    for( const TUNING_PROFILE& profile : profiles.GetTuningProfiles() )
+        existing.insert( profile.m_ProfileName );
+
+    data.PruneProfiles( existing );
+
+    IMPEDANCE_RECOMPUTE                  recompute( aBoard );
+    const std::vector<IMPEDANCE_ROW_JOB> jobs = recompute.PlanJobs( aForce );
+
+    if( jobs.empty() )
+        return {};
+
+    std::vector<IMPEDANCE_CHANGE> changes =
+            IMPEDANCE_RECOMPUTE::Apply( recompute.SolveAll( jobs ), recompute.Impedance()->GetFingerprint(), profiles,
+                                        data );
+
+    if( !changes.empty() )
+        aBoard.SynchronizeTuningProfileProperties();
+
+    return changes;
 }
