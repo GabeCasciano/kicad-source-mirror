@@ -460,31 +460,43 @@ std::unique_ptr<BOARD> MakePlaneBoard()
 }
 
 
+PDN_PART_SETTINGS Part( const BOARD& aBoard, const wxString& aRef, double aValue, std::vector<wxString> aPads )
+{
+    PDN_PART_SETTINGS entry;
+    entry.m_Ref = aRef;
+    entry.m_Pads = std::move( aPads );
+    entry.m_Value = aValue;
+
+    for( const FOOTPRINT* fp : aBoard.Footprints() )
+    {
+        if( fp->GetReference() == aRef )
+            entry.m_Uuid = fp->m_Uuid.AsString();
+    }
+
+    return entry;
+}
+
+
+PDN_ANALYSIS_SETTINGS StripSettings( const BOARD& aBoard, double aAmps )
+{
+    PDN_ANALYSIS_SETTINGS settings;
+    settings.m_Name = wxS( "+3V3" );
+    settings.m_Net = wxS( "+3V3" );
+    settings.m_Sources.push_back( Part( aBoard, wxS( "U1" ), 3.3 ) );
+    settings.m_Sinks.push_back( Part( aBoard, wxS( "U2" ), aAmps ) );
+    return settings;
+}
+
+
 PDN_ANALYSIS_SETTINGS PlaneSettings( const BOARD& aBoard )
 {
     PDN_ANALYSIS_SETTINGS settings;
     settings.m_Name = wxS( "3V3" );
     settings.m_Net = wxS( "+3V3" );
-
-    auto part = [&]( const wxString& aRef, double aValue )
-    {
-        PDN_PART_SETTINGS entry;
-        entry.m_Ref = aRef;
-        entry.m_Value = aValue;
-
-        for( const FOOTPRINT* fp : aBoard.Footprints() )
-        {
-            if( fp->GetReference() == aRef )
-                entry.m_Uuid = fp->m_Uuid.AsString();
-        }
-
-        return entry;
-    };
-
-    settings.m_Sources.push_back( part( wxS( "U1" ), 3.3 ) );
-    settings.m_Sinks.push_back( part( wxS( "U2" ), 0.5 ) );
-    settings.m_Sinks.push_back( part( wxS( "U3" ), 1.0 ) );
-    settings.m_Sinks.push_back( part( wxS( "U4" ), 1.5 ) );
+    settings.m_Sources.push_back( Part( aBoard, wxS( "U1" ), 3.3 ) );
+    settings.m_Sinks.push_back( Part( aBoard, wxS( "U2" ), 0.5 ) );
+    settings.m_Sinks.push_back( Part( aBoard, wxS( "U3" ), 1.0 ) );
+    settings.m_Sinks.push_back( Part( aBoard, wxS( "U4" ), 1.5 ) );
     return settings;
 }
 

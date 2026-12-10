@@ -554,6 +554,7 @@ set( PCBNEW_SI_SRCS
 set( PCBNEW_PDN_SRCS
     pdn/pdn_analysis.cpp
     pdn/pdn_board_model.cpp
+    pdn/pdn_field.cpp
     pdn/pdn_mesher.cpp
     pdn/pdn_solver.cpp
     )

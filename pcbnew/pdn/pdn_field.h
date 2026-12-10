@@ -26,11 +26,42 @@
 #ifndef PDN_FIELD_H
 #define PDN_FIELD_H
 
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include <layer_ids.h>
+#include <math/vector2d.h>
 
 #include <pdn/pdn_mesher.h>
+
+
+enum class PDN_QUANTITY
+{
+    DROP,              ///< |nominal - V|, V
+    CURRENT_DENSITY    ///< |J|, A/mm^2
+};
+
+
+/// An RGB + alpha image in wxImage layout (rows top to bottom, board y down)
+struct PDN_RASTER
+{
+    int                  m_W = 0;
+    int                  m_H = 0;
+    VECTOR2D             m_OriginMm;      ///< board position of the top-left pixel's corner
+    double               m_MmPerPx = 0.0;
+    std::vector<uint8_t> m_Rgb;
+    std::vector<uint8_t> m_Alpha;         ///< 0 off copper and on unpowered copper
+};
+
+
+/// Viridis, aT clamped to 0..1
+std::array<uint8_t, 3> PdnColormap( double aT );
 
 
 struct PDN_FIELD
@@ -45,6 +76,27 @@ struct PDN_FIELD
 
     std::vector<LAYER> m_Layers;
     double             m_NominalVolts = 0.0;   ///< the highest source voltage (0 for a return net)
+
+    /// Barycentric V at aMm on aLayer; nullopt off copper or on unpowered copper
+    std::optional<double> VoltsAt( PCB_LAYER_ID aLayer, const VECTOR2D& aMm ) const;
+
+    /// |J| (A/mm^2) of the triangle under aMm; nullopt off copper or on unpowered copper
+    std::optional<double> CurrentDensityAt( PCB_LAYER_ID aLayer, const VECTOR2D& aMm ) const;
+
+    /// Lowest and highest value over all layers (0, 0 when nothing is powered)
+    std::pair<double, double> Range( PDN_QUANTITY aQuantity ) const;
+
+    /// The layer mapped through Range() and PdnColormap(), its longer side aMaxPixels wide
+    PDN_RASTER Rasterise( PCB_LAYER_ID aLayer, PDN_QUANTITY aQuantity, int aMaxPixels ) const;
+
+private:
+    struct GRID;
+
+    const LAYER* layer( PCB_LAYER_ID aLayer, const GRID** aGrid ) const;
+    int          triangleAt( const LAYER& aLayer, const GRID& aGrid, const VECTOR2D& aMm, double aBary[3] ) const;
+
+    mutable std::mutex                                     m_gridMutex;
+    mutable std::map<PCB_LAYER_ID, std::shared_ptr<GRID>>  m_grids;   ///< built on first probe
 };
 
 #endif // PDN_FIELD_H

@@ -44,36 +44,6 @@ constexpr double STRIP_DROP = 2.4571428571e-3;   // 5 squares of 35 um copper at
 constexpr double PCT = 0.5;                       // BOOST_CHECK_CLOSE tolerance, percent
 
 
-PDN_PART_SETTINGS part( const BOARD& aBoard, const wxString& aRef, double aValue,
-                        std::vector<wxString> aPads = {} )
-{
-    PDN_PART_SETTINGS settings;
-    settings.m_Ref = aRef;
-    settings.m_Pads = std::move( aPads );
-    settings.m_Value = aValue;
-
-    for( const FOOTPRINT* fp : aBoard.Footprints() )
-    {
-        if( fp->GetReference() == aRef )
-            settings.m_Uuid = fp->m_Uuid.AsString();
-    }
-
-    return settings;
-}
-
-
-/// +3V3, source U1 at 3.3 V, sink U2 at aAmps
-PDN_ANALYSIS_SETTINGS stripSettings( const BOARD& aBoard, double aAmps = 1.0 )
-{
-    PDN_ANALYSIS_SETTINGS settings;
-    settings.m_Name = wxS( "+3V3" );
-    settings.m_Net = wxS( "+3V3" );
-    settings.m_Sources.push_back( part( aBoard, wxS( "U1" ), 3.3 ) );
-    settings.m_Sinks.push_back( part( aBoard, wxS( "U2" ), aAmps ) );
-    return settings;
-}
-
-
 bool mentions( const std::vector<wxString>& aMessages, const wxString& aText )
 {
     return std::any_of( aMessages.begin(), aMessages.end(),
@@ -115,7 +85,7 @@ BOOST_AUTO_TEST_SUITE( PdnAnalysis )
 BOOST_AUTO_TEST_CASE( StripBoardSinkVoltage )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_RESULT             result = PdnRun( *board, stripSettings( *board ) );
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board ) );
 
     BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) << " warnings: " << dump( result.m_Warnings ) );
     BOOST_CHECK( result.m_Errors.empty() );
@@ -145,8 +115,8 @@ BOOST_AUTO_TEST_CASE( ThermalReliefRaisesDrop )
     std::unique_ptr<BOARD> full = PDN_TEST::MakeStripBoard( ZONE_CONNECTION::FULL );
     std::unique_ptr<BOARD> thermal = PDN_TEST::MakeStripBoard( ZONE_CONNECTION::THERMAL );
 
-    PDN_RESULT fullResult = PdnRun( *full, stripSettings( *full ) );
-    PDN_RESULT thermalResult = PdnRun( *thermal, stripSettings( *thermal ) );
+    PDN_RESULT fullResult = PdnRun( *full, PDN_TEST::StripSettings( *full ) );
+    PDN_RESULT thermalResult = PdnRun( *thermal, PDN_TEST::StripSettings( *thermal ) );
 
     BOOST_REQUIRE_EQUAL( fullResult.m_Sinks.size(), 1u );
     BOOST_REQUIRE_EQUAL( thermalResult.m_Sinks.size(), 1u );
@@ -158,14 +128,14 @@ BOOST_AUTO_TEST_CASE( ThermalReliefRaisesDrop )
 BOOST_AUTO_TEST_CASE( ViaBoardOneAndFour )
 {
     std::unique_ptr<BOARD> one = PDN_TEST::MakeViaBoard( 1 );
-    PDN_RESULT             oneResult = PdnRun( *one, stripSettings( *one ) );
+    PDN_RESULT             oneResult = PdnRun( *one, PDN_TEST::StripSettings( *one ) );
 
     BOOST_TEST_MESSAGE( "errors: " << dump( oneResult.m_Errors ) );
     BOOST_REQUIRE_EQUAL( oneResult.m_Sinks.size(), 1u );
     BOOST_CHECK_CLOSE( oneResult.m_Sinks[0].m_DropVolts, 1.33879e-3, PCT );
 
     std::unique_ptr<BOARD> four = PDN_TEST::MakeViaBoard( 4 );
-    PDN_RESULT             fourResult = PdnRun( *four, stripSettings( *four ) );
+    PDN_RESULT             fourResult = PdnRun( *four, PDN_TEST::StripSettings( *four ) );
 
     BOOST_REQUIRE_EQUAL( fourResult.m_Sinks.size(), 1u );
     BOOST_CHECK_CLOSE( fourResult.m_Sinks[0].m_DropVolts, 0.334698e-3, PCT );
@@ -179,7 +149,7 @@ BOOST_AUTO_TEST_CASE( ViaBoardOneAndFour )
 BOOST_AUTO_TEST_CASE( ReturnNetAddsGroundDrop )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeReturnStripBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
 
     PDN_RESULT ideal = PdnRun( *board, settings );
     BOOST_REQUIRE_EQUAL( ideal.m_Sinks.size(), 1u );
@@ -202,7 +172,7 @@ BOOST_AUTO_TEST_CASE( ReturnNetAddsGroundDrop )
 BOOST_AUTO_TEST_CASE( MultiPadSinkEqualSplit )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeTwoPadSinkBoard();
-    PDN_RESULT             result = PdnRun( *board, stripSettings( *board ) );
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board ) );
 
     BOOST_REQUIRE_EQUAL( result.m_Sinks.size(), 1u );
     BOOST_CHECK_EQUAL( result.m_Sinks[0].m_PadVolts.size(), 2u );
@@ -215,7 +185,7 @@ BOOST_AUTO_TEST_CASE( MultiPadSinkEqualSplit )
 BOOST_AUTO_TEST_CASE( PadsListLimitsTerminals )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeTwoPadSinkBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
     settings.m_Sinks[0].m_Pads = { wxS( "1" ) };
 
     PDN_RESULT result = PdnRun( *board, settings );
@@ -229,7 +199,7 @@ BOOST_AUTO_TEST_CASE( PadsListLimitsTerminals )
 BOOST_AUTO_TEST_CASE( TemperatureScalesResistivity )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
     settings.m_TemperatureC = 70.0;
 
     PDN_RESULT result = PdnRun( *board, settings );
@@ -242,7 +212,7 @@ BOOST_AUTO_TEST_CASE( TemperatureScalesResistivity )
 BOOST_AUTO_TEST_CASE( MinVoltsPassFail )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
 
     settings.m_Sinks[0].m_MinVolts = 3.298;
     PDN_RESULT failing = PdnRun( *board, settings );
@@ -266,8 +236,8 @@ BOOST_AUTO_TEST_CASE( MinVoltsPassFail )
 BOOST_AUTO_TEST_CASE( MissingPartReported )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
-    settings.m_Sinks[0] = part( *board, wxS( "U9" ), 1.0 );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
+    settings.m_Sinks[0] = PDN_TEST::Part( *board, wxS( "U9" ), 1.0 );
 
     PDN_RESULT result;
     BOOST_CHECK_NO_THROW( result = PdnRun( *board, settings ) );
@@ -281,7 +251,7 @@ BOOST_AUTO_TEST_CASE( MissingPartReported )
 BOOST_AUTO_TEST_CASE( UuidBeatsReference )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_ANALYSIS_SETTINGS  settings = stripSettings( *board );
+    PDN_ANALYSIS_SETTINGS  settings = PDN_TEST::StripSettings( *board );
 
     for( FOOTPRINT* fp : board->Footprints() )
     {
@@ -306,8 +276,8 @@ BOOST_AUTO_TEST_CASE( PartWithoutNetPadsReported )
     board->Add( gnd );
     PDN_TEST::AddSmdPad( *board, wxS( "U5" ), VECTOR2D( 26, 5 ), VECTOR2D( 1, 1 ), B_Cu, gnd->GetNetCode() );
 
-    PDN_ANALYSIS_SETTINGS settings = stripSettings( *board );
-    settings.m_Sinks.push_back( part( *board, wxS( "U5" ), 1.0 ) );
+    PDN_ANALYSIS_SETTINGS settings = PDN_TEST::StripSettings( *board );
+    settings.m_Sinks.push_back( PDN_TEST::Part( *board, wxS( "U5" ), 1.0 ) );
 
     PDN_RESULT result = PdnRun( *board, settings );
 
@@ -319,7 +289,7 @@ BOOST_AUTO_TEST_CASE( PartWithoutNetPadsReported )
 BOOST_AUTO_TEST_CASE( ZeroCurrentSinkRefused )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_RESULT             result = PdnRun( *board, stripSettings( *board, 0.0 ) );
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board, 0.0 ) );
 
     BOOST_TEST_MESSAGE( "errors: " << dump( result.m_Errors ) );
     BOOST_CHECK( mentions( result.m_Errors, wxS( "set a current" ) ) );
@@ -331,7 +301,7 @@ BOOST_AUTO_TEST_CASE( StaleZonesWarn )
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
     board->Zones().front()->SetNeedRefill( true );
 
-    PDN_RESULT result = PdnRun( *board, stripSettings( *board ) );
+    PDN_RESULT result = PdnRun( *board, PDN_TEST::StripSettings( *board ) );
 
     BOOST_TEST_MESSAGE( "warnings: " << dump( result.m_Warnings ) );
     BOOST_CHECK( mentions( result.m_Warnings, wxS( "Zones not refilled" ) ) );
@@ -341,7 +311,7 @@ BOOST_AUTO_TEST_CASE( StaleZonesWarn )
 BOOST_AUTO_TEST_CASE( CancelStopsRun )
 {
     std::unique_ptr<BOARD> board = PDN_TEST::MakeStripBoard();
-    PDN_RESULT             result = PdnRun( *board, stripSettings( *board ),
+    PDN_RESULT             result = PdnRun( *board, PDN_TEST::StripSettings( *board ),
                                             []( double ) { return false; } );
 
     BOOST_CHECK( result.m_Cancelled );

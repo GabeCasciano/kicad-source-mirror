@@ -127,6 +127,13 @@ std::unique_ptr<BOARD> MakeTwoPadSinkBoard();
  */
 std::unique_ptr<BOARD> MakePlaneBoard();
 
+/// A setup entry for footprint aRef (its UUID filled in from the board)
+PDN_PART_SETTINGS Part( const BOARD& aBoard, const wxString& aRef, double aValue,
+                        std::vector<wxString> aPads = {} );
+
+/// The strip boards' analysis: +3V3, source U1 at 3.3 V, sink U2 at aAmps, no return
+PDN_ANALYSIS_SETTINGS StripSettings( const BOARD& aBoard, double aAmps = 1.0 );
+
 /// The plane board's analysis "3V3": U1 at 3.3 V, U2 / U3 / U4 at 0.5 / 1.0 / 1.5 A, no return
 PDN_ANALYSIS_SETTINGS PlaneSettings( const BOARD& aBoard );
 
