@@ -81,7 +81,8 @@ enum DRC_CONSTRAINT_T
     TRACK_ANGLE_CONSTRAINT,
     VIA_DANGLING_CONSTRAINT,
     BRIDGED_MASK_CONSTRAINT,
-    SOLDER_MASK_SLIVER_CONSTRAINT
+    SOLDER_MASK_SLIVER_CONSTRAINT,
+    RETURN_PATH_CONSTRAINT          // kicad-custom: reference-plane (return path) check
 };
 
 
@@ -232,6 +233,14 @@ public:
     ZONE_CONNECTION     m_ZoneConnection;
     DRC_RULE_CONDITION* m_Test;
     bool                m_ImplicitMin;
+
+    // kicad-custom: RETURN_PATH_CONSTRAINT options.  EvalRules() doesn't copy these; read them
+    // from GetParentRule()->FindConstraint( RETURN_PATH_CONSTRAINT ).
+    LSET                m_ReferenceLayers;              ///< (layer ...), OR'd; empty = automatic
+    wxString            m_ReferenceNet;                 ///< (net ...), wildcard; empty = any net
+    int                 m_ReturnMargin = -1;            ///< (margin ...) in IU; -1 = use the factor
+    double              m_ReturnMarginFactor = 3.0;     ///< (margin_factor ...), x dielectric height
+    int                 m_StitchDistance = 0;           ///< (stitch_distance ...) in IU; 0 = off
 
 private:
     wxString            m_name;          // For just-in-time constraints

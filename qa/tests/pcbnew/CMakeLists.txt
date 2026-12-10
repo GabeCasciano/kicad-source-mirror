@@ -184,6 +184,8 @@ set( QA_PCBNEW_SRCS
     drc/test_drc_rule_editor.cpp
     drc/test_drc_bitmap_overlay_panel.cpp
     drc/test_drc_violation_layers_issue24941.cpp
+    drc/test_drc_return_path_rules.cpp
+    drc/test_drc_return_path.cpp
 
     pcb_io/altium/test_altium_rule_transformer.cpp
     pcb_io/altium/test_altium_pcblib_import.cpp

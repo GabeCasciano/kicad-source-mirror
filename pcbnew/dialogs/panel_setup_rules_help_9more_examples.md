@@ -153,3 +153,12 @@
         (constraint bridged_mask)
         (condition "A.intersectsArea('guard_ring')")
         (severity ignore))
+
+
+    # Tracks in netclass HS must run over a GND plane fill (3 × the dielectric
+    # height on each side), and every layer change that changes the plane needs
+    # a GND stitching via (or, between GND and another plane, a capacitor)
+    # within 1 mm.
+    (rule "HS return path"
+        (condition "A.NetClass == 'HS'")
+        (constraint return_path (net "GND") (stitch_distance 1mm)))

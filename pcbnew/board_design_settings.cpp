@@ -212,6 +212,10 @@ BOARD_DESIGN_SETTINGS::BOARD_DESIGN_SETTINGS( JSON_SETTINGS* aParent, const std:
 
     m_DRCSeverities[DRCE_TRACK_NOT_CENTERED_ON_VIA] = RPT_SEVERITY_IGNORE;
 
+    // kicad-custom: return_path checks only run where a custom rule asks for them
+    m_DRCSeverities[DRCE_RETURN_PATH_GAP] = RPT_SEVERITY_WARNING;
+    m_DRCSeverities[DRCE_RETURN_PATH_STITCHING] = RPT_SEVERITY_WARNING;
+
     m_MaxError = ARC_HIGH_DEF;
     m_ZoneKeepExternalFillets = false;
     m_UseHeightForLengthCalcs = true;

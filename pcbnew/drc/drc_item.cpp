@@ -318,6 +318,15 @@ DRC_ITEM DRC_ITEM::trackNotCenteredOnVia( DRCE_TRACK_NOT_CENTERED_ON_VIA,
         _HKI( "Track endpoint not centered on via" ),
         wxT( "track_not_centered_on_via" ) );
 
+// kicad-custom: return_path custom-rule constraint
+DRC_ITEM DRC_ITEM::returnPathGap( DRCE_RETURN_PATH_GAP,
+        _HKI( "Return path gap" ),
+        wxT( "return_path_gap" ) );
+
+DRC_ITEM DRC_ITEM::returnPathStitching( DRCE_RETURN_PATH_STITCHING,
+        _HKI( "Missing return-path stitching" ),
+        wxT( "return_path_stitching" ) );
+
 std::vector<std::reference_wrapper<RC_ITEM>> DRC_ITEM::allItemTypes( {
         DRC_ITEM::heading_electrical,
         DRC_ITEM::shortingItems,
@@ -366,6 +375,8 @@ std::vector<std::reference_wrapper<RC_ITEM>> DRC_ITEM::allItemTypes( {
         DRC_ITEM::viaCountOutOfRange,
         DRC_ITEM::diffPairGapOutOfRange,
         DRC_ITEM::diffPairUncoupledLengthTooLong,
+        DRC_ITEM::returnPathGap,
+        DRC_ITEM::returnPathStitching,
 
         DRC_ITEM::heading_readability,
         DRC_ITEM::silkClearance,
@@ -472,6 +483,8 @@ std::shared_ptr<DRC_ITEM> DRC_ITEM::Create( int aErrorCode )
     case DRCE_MISSING_TUNING_PROFILE:   return std::make_shared<DRC_ITEM>( missingTuningProfile );
     case DRCE_TRACK_ON_POST_MACHINED_LAYER: return std::make_shared<DRC_ITEM>( trackOnPostMachinedLayer );
     case DRCE_TRACK_NOT_CENTERED_ON_VIA:    return std::make_shared<DRC_ITEM>( trackNotCenteredOnVia );
+    case DRCE_RETURN_PATH_GAP:              return std::make_shared<DRC_ITEM>( returnPathGap );
+    case DRCE_RETURN_PATH_STITCHING:        return std::make_shared<DRC_ITEM>( returnPathStitching );
     default:
         wxFAIL_MSG( wxT( "Unknown DRC error code" ) );
         return nullptr;

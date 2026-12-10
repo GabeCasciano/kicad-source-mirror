@@ -287,6 +287,7 @@ void DRC_RE_CUSTOM_RULE_PANEL::onScintillaCharAdded( wxStyledTextEvent& aEvent )
                           "min_resolved_spokes|"
                           "physical_clearance|"
                           "physical_hole_clearance|"
+                          "return_path|"
                           "silk_clearance|"
                           "skew|"
                           "text_height|"

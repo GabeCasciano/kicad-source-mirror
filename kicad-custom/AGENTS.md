@@ -45,6 +45,17 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   kept. A fresh machine gets the libraries from GitLab via `install-libraries.sh`.
 - Next: feature 2 (impedance profiles) — brainstorming with Gabriel; research
   in `docs/research/2026-12-09-feature-2-impedance.md`.
+- **Feature 3, return-path DRC: built, awaiting review** (branch
+  `feature/return-path-drc`, worktree `worktrees/return-path`, not merged).
+  New rule constraint `(constraint return_path [(layer ..)] [(net ..)]
+  [(margin ..) | (margin_factor ..)] [(stitch_distance ..)])`, provider
+  `pcbnew/drc/drc_test_provider_return_path.cpp`, geometry in
+  `drc_return_path.{h,cpp}`, tests `qa_pcbnew -t 'DRCReturnPath*'` (also run
+  by `build.sh --tests`). Plan `docs/plans/2026-12-09-return-path-drc.md`.
+  Phase 4 (reference layers from feature 2's adapter) waits for feature 2.
+  Limits: stock KiCad 10 rejects rule files that use `return_path`; without
+  `(layer ..)` or a tuning-profile row the reference is the nearest layer
+  with a zone; stitching looks at each side's primary plane only.
 
 ## What the rename changed (every place)
 
