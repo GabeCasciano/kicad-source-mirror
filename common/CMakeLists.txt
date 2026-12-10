@@ -739,6 +739,7 @@ set ( COMMON_TRANSLINE_CALCULATION_SRCS
     si/si_models.cpp
     si/si_circuit.cpp
     si/si_netlist_writer.cpp
+    si/si_waveform_metrics.cpp
     )
 
 set( COMMON_IMPORT_GFX_SRCS
