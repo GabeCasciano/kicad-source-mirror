@@ -39,6 +39,32 @@
 const int projectFileSchemaVersion = 3;
 
 
+namespace
+{
+/**
+ * The rotated-grid angle.  While the grid has never been rotated it adds no key, so a project
+ * saved for any other reason is the file stock KiCad 10 writes.  Once the key is in the file it is
+ * kept and updated, so a return to 0° is saved too.
+ */
+class PARAM_GRID_ROTATION : public PARAM<double>
+{
+public:
+    explicit PARAM_GRID_ROTATION( double* aPtr ) :
+            PARAM<double>( "rotated_grid.angle_deg", aPtr, 0.0, -3600.0, 3600.0 )
+    {
+    }
+
+    void Store( JSON_SETTINGS* aSettings ) const override
+    {
+        if( *m_ptr == m_default && !aSettings->Contains( GetJsonPath() ) )
+            return;
+
+        PARAM<double>::Store( aSettings );
+    }
+};
+} // namespace
+
+
 PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
         JSON_SETTINGS( aFullPath, SETTINGS_LOC::PROJECT, projectFileSchemaVersion ),
         m_ErcSettings( nullptr ),
@@ -208,8 +234,7 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
 
     // Per-board grid rotation.  A top-level key of its own (and no schema-version bump), so a
     // stock KiCad keeps it untouched when it re-saves the project.
-    m_params.emplace_back( new PARAM<double>( "rotated_grid.angle_deg", &m_GridRotationDeg, 0.0,
-                                              -3600.0, 3600.0 ) );
+    m_params.emplace_back( new PARAM_GRID_ROTATION( &m_GridRotationDeg ) );
 
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );

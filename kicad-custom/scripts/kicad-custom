@@ -47,14 +47,17 @@ lib TEMPLATE Templates template
 # are pointed at ~/opt/kicad-libraries instead. The import happens once (marker file); a
 # settings folder the GUI has already used (it has library tables) is never imported over. A
 # kicad-custom program run before the launcher (kicad-cli) only leaves defaults, so it doesn't
-# count.
+# count. The import goes where kicad-custom reads its settings: KICAD_CONFIG_HOME, when set and
+# not empty, replaces the whole ~/.config/kicad-custom level ($KICAD_CONFIG_HOME/10.0), and
+# KICAD_DOCUMENTS_HOME the data folder's base ($KICAD_DOCUMENTS_HOME/kicad-custom/10.0), as in
+# KiCad's PATHS::CalculateUserSettingsPath and PATHS::getUserDocumentPath.
 cfg_root="${XDG_CONFIG_HOME:-$HOME/.config}"
-cfg="$cfg_root/kicad-custom/10.0"
+if [[ -n "${KICAD_CONFIG_HOME:-}" ]]; then cfg="$KICAD_CONFIG_HOME/10.0"; else cfg="$cfg_root/kicad-custom/10.0"; fi
 marker="$cfg/.kicad-custom-imported"
 native_cfg="$cfg_root/kicad/10.0"
 flat_cfg="$HOME/.var/app/org.kicad.KiCad/config/kicad/10.0"
 flat_data="$HOME/.var/app/org.kicad.KiCad/data/kicad/10.0"
-data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/kicad-custom/10.0"
+data_dir="${KICAD_DOCUMENTS_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/kicad-custom/10.0"
 merge_table() {  # merge_table <from> <into>: append <from>'s libraries that <into> lacks by name
   local line name extra=()
   while IFS= read -r line; do
@@ -64,7 +67,8 @@ merge_table() {  # merge_table <from> <into>: append <from>'s libraries that <in
   [[ ${#extra[@]} -eq 0 ]] && return 0
   { sed '$d' "$2"; printf '%s\n' "${extra[@]}"; tail -n1 "$2"; } > "$2.tmp" && mv "$2.tmp" "$2"
 }
-if [[ ! -e "$marker" ]] && ! compgen -G "$cfg/*-lib-table" >/dev/null; then
+# (Settings pointed at the native folder itself are used as they are: nothing to import.)
+if [[ ! -e "$marker" ]] && ! compgen -G "$cfg/*-lib-table" >/dev/null && ! [[ "$cfg" -ef "$native_cfg" ]]; then
   mkdir -p "$cfg"
   if [[ -d "$native_cfg" ]]; then cp -a "$native_cfg/." "$cfg/"; fi
   for t in sym-lib-table fp-lib-table design-block-lib-table; do

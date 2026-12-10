@@ -26,6 +26,7 @@
 
 #include <build_version.h>
 #include <paths.h>
+#include <tool/actions.h>
 
 #include <wx/utils.h>
 
@@ -100,10 +101,34 @@ BOOST_AUTO_TEST_CASE( EnvOverrideStillWins )
 }
 
 
+// KICAD_DOCUMENTS_HOME and KICAD_CACHE_HOME name a base folder; kicad-custom keeps its own
+// "kicad-custom/<version>" folder inside it (upstream: "kicad/<version>"), so both builds can be
+// pointed at the same base side by side.  (KICAD_CONFIG_HOME, above, is used as is, as upstream.)
+BOOST_AUTO_TEST_CASE( DocumentsHomeOverrideKeepsKicadCustomFolder )
+{
+    wxSetEnv( wxS( "KICAD_DOCUMENTS_HOME" ), wxS( "/tmp/kc-docs" ) );
+
+    BOOST_CHECK_EQUAL( PATHS::GetUserPluginsPath(),
+                       wxS( "/tmp/kc-docs/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/plugins" ) );
+    BOOST_CHECK_EQUAL( PATHS::GetDefault3rdPartyPath(),
+                       wxS( "/tmp/kc-docs/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/3rdparty/" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( CacheHomeOverrideKeepsKicadCustomFolder )
+{
+    wxSetEnv( wxS( "KICAD_CACHE_HOME" ), wxS( "/tmp/kc-cache" ) );
+
+    BOOST_CHECK_EQUAL( PATHS::GetUserCachePath(),
+                       wxS( "/tmp/kc-cache/kicad-custom/" ) + GetMajorMinorVersion() + wxS( "/" ) );
+}
+
+
 BOOST_AUTO_TEST_CASE( VersionKeepsUpstreamNumberWithCustomSuffix )
 {
     BOOST_TEST_INFO( "build version: " << GetBuildVersion() );
-    BOOST_CHECK( GetBuildVersion().StartsWith( wxS( "10.0.8" ) ) );
+    BOOST_TEST_INFO( "upstream version: " << GetMajorMinorPatchVersion() );
+    BOOST_CHECK( GetBuildVersion().StartsWith( GetMajorMinorPatchVersion() + wxS( "-" ) ) );
     BOOST_CHECK( GetBuildVersion().EndsWith( wxS( "-custom" ) ) );
 }
 
@@ -132,6 +157,29 @@ BOOST_AUTO_TEST_CASE( AboutTitles )
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCadette" ) ), wxS( "KiCadette" ) );
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "\u00c9diteur de PCB" ) ), wxS( "\u00c9diteur de PCB" ) );
     BOOST_CHECK_EQUAL( BrandAboutTitle( wxEmptyString ), wxEmptyString );
+
+    // The word "KiCad" anywhere in the title, so translated titles and "About KiCad" (and its
+    // translations) name the product too
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "About KiCad" ) ), wxS( "About KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "About KiCad Custom" ) ), wxS( "About KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "\u00dcber KiCad" ) ), wxS( "\u00dcber KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "KiCad \u306b\u3064\u3044\u3066" ) ),
+                       wxS( "KiCad Custom \u306b\u3064\u3044\u3066" ) );
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "Tietoja KiCad:ist\u00e4" ) ),
+                       wxS( "Tietoja KiCad Custom:ist\u00e4" ) );
+    // ... but not inside a longer word (an inflected form): that stays as translated
+    BOOST_CHECK_EQUAL( BrandAboutTitle( wxS( "O KiCadu" ) ), wxS( "O KiCadu" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AboutMenuItemNamesTheProduct )
+{
+    BOOST_CHECK_EQUAL( ACTIONS::about.GetFriendlyName(), wxS( "About KiCad Custom" ) );
+    BOOST_TEST_INFO( "menu item: " << ACTIONS::about.GetMenuItem() );
+    BOOST_CHECK( ACTIONS::about.GetMenuItem().StartsWith( wxS( "About KiCad Custom" ) ) );
+
+    // other strings that mention KiCad (here: the upstream documentation) are left alone
+    BOOST_CHECK_EQUAL( ACTIONS::gettingStarted.GetFriendlyName(), wxS( "Getting Started with KiCad" ) );
 }
 
 
@@ -139,10 +187,25 @@ BOOST_AUTO_TEST_CASE( WindowTitles )
 {
     BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "board \u2014 PCB Editor" ) ),
                        wxS( "board \u2014 PCB Editor \u2014 KiCad Custom" ) );
-    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom 10.0" ) ),
-                       wxS( "proj \u2014 KiCad Custom 10.0" ) );
-    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
     BOOST_CHECK_EQUAL( BrandWindowTitle( wxEmptyString ), wxEmptyString );
+
+    // The project manager's own titles already end with the product name (and maybe the version)
+    const wxString version = GetMajorMinorVersion();
+
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom " ) + version ),
+                       wxS( "proj \u2014 KiCad Custom " ) + version );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "proj \u2014 KiCad Custom" ) ),
+                       wxS( "proj \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom " ) + version ), wxS( "KiCad Custom " ) + version );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom" ) ), wxS( "KiCad Custom" ) );
+
+    // A board or project whose name merely contains the product name still gets the suffix
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom demo \u2014 PCB Editor" ) ),
+                       wxS( "KiCad Custom demo \u2014 PCB Editor \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "KiCad Custom demo" ) ),
+                       wxS( "KiCad Custom demo \u2014 KiCad Custom" ) );
+    BOOST_CHECK_EQUAL( BrandWindowTitle( wxS( "my KiCad Custom \u2014 Schematic Editor" ) ),
+                       wxS( "my KiCad Custom \u2014 Schematic Editor \u2014 KiCad Custom" ) );
 }
 
 

@@ -46,15 +46,19 @@ KICOMMON_API wxString GetBuildVersion();
 KICOMMON_API wxString GetProductName();
 
 /**
- * Put the product name on an About-dialog title: a title that starts with the word "KiCad"
- * ("KiCad PCB Editor") gets that word replaced by the product name ("KiCad Custom PCB Editor").
- * Any other title, or one that already starts with the product name, is returned unchanged.
+ * Put the product name on an About-dialog title or other (possibly translated) text that names
+ * the application: every standalone word "KiCad" becomes the product name ("KiCad PCB Editor" ->
+ * "KiCad Custom PCB Editor", "About KiCad" -> "About KiCad Custom", the same in translations).
+ * "KiCad" inside a longer word ("KiCadette", an inflected "KiCadu") and text that already says
+ * the product name are left as they are.
  */
 KICOMMON_API wxString BrandAboutTitle( const wxString& aTitle );
 
 /**
  * Put the product name on a window title: appends an em dash and the product name unless the
- * title is empty or already contains the product name.
+ * title is empty or already branded: it is the product name or ends with an em dash and the
+ * product name, maybe followed by the major.minor version.  A title that merely contains the
+ * product name (a board called "KiCad Custom demo") still gets the suffix.
  */
 KICOMMON_API wxString BrandWindowTitle( const wxString& aTitle );
 

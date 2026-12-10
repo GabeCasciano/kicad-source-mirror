@@ -61,13 +61,28 @@ scenario() {
 </mime-info>
 XML
   echo '<svg/>' > "$prefix/share/icons/hicolor/scalable/mimetypes/org.kicad.kicad-custom.application-x-kicad-pcb.svg"
+  # An entry with PNG icons only, in several sizes (as text "64x64" sorts after "256x256": the
+  # biggest must win), and one with no icon file at all (its Icon= is left as it is).
+  local png_id=org.kicad.kicad-custom.pcbcalculator no_icon_id=org.kicad.kicad-custom.bitmap2component s
+  printf '[Desktop Entry]\nType=Application\nName=KiCad Custom Calculator\nExec=pcb_calculator\nIcon=%s\n' \
+    "$png_id" > "$prefix/share/applications/$png_id.desktop"
+  for s in 48x48 256x256 64x64; do
+    mkdir -p "$prefix/share/icons/hicolor/$s/apps"
+    echo png > "$prefix/share/icons/hicolor/$s/apps/$png_id.png"
+  done
+  printf '[Desktop Entry]\nType=Application\nName=KiCad Custom Image Converter\nExec=bitmap2component\nIcon=%s\n' \
+    "$no_icon_id" > "$prefix/share/applications/$no_icon_id.desktop"
 
   # Today's state: .kicad_pro opens in kicad-rotgrid through a user-level entry (implicit default).
   printf '[Desktop Entry]\nType=Application\nName=KiCad (rotated grid)\nExec=true %%f\nMimeType=application/x-kicad-project;\n' \
     > "$apps/kicad-rotgrid.desktop"
   update-desktop-database "$apps" 2>/dev/null
 
-  XDG_DATA_DIRS="$session" KICAD_PREFIX="$prefix" "$BUILD_SH" --desktop-only >"$h/out.log" 2>&1
+  # (run from a folder with a file in it: an icon lookup must not pick up the working folder's
+  # files; --force: this test runs on feature branches too)
+  mkdir -p "$h/cwd" && touch "$h/cwd/decoy.png"
+  (cd "$h/cwd" && XDG_DATA_DIRS="$session" KICAD_PREFIX="$prefix" "$BUILD_SH" --desktop-only --force) \
+    >"$h/out.log" 2>&1
   rc=$?
   check "build.sh --desktop-only succeeds (exit $rc)" test "$rc" -eq 0
   grep -q . "$h/out.log" && sed 's/^/    | /' "$h/out.log" | tail -5
@@ -79,6 +94,10 @@ XML
     icon=$(sed -n 's/^Icon=//p' "$f" 2>/dev/null)
     check "$id has an absolute, existing icon ($icon)" test -f "$icon"
   done
+  check "PNG-only icons: the largest size is used ($(sed -n 's/^Icon=//p' "$apps/$png_id.desktop" 2>/dev/null))" \
+        grep -qxF "Icon=$prefix/share/icons/hicolor/256x256/apps/$png_id.png" "$apps/$png_id.desktop"
+  check "no icon file: Icon= is left as it was ($(sed -n 's/^Icon=//p' "$apps/$no_icon_id.desktop" 2>/dev/null))" \
+        grep -qxF "Icon=$no_icon_id" "$apps/$no_icon_id.desktop"
   check "main entry runs 'kicad-custom kicad %f'" \
         grep -qxF "Exec=$HOME/.local/bin/kicad-custom kicad %f" "$apps/org.kicad.kicad-custom.desktop"
   check "kicad-custom is on PATH via ~/.local/bin" \
