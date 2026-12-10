@@ -264,6 +264,14 @@ static const TOOL_ACTION ACT_SwitchCornerModeArc90( TOOL_ACTION_ARGS()
         .FriendlyName( _( "Track Corner Mode Arc 90" ) )
         .Tooltip( _( "Switch to arc 90° corner when routing tracks." ) ) );
 
+// kicad-custom: any-angle routing (a taut string round the obstacles, walk around only)
+static const TOOL_ACTION ACT_SwitchCornerModeAnyAngle( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.SwitchRoundingAnyAngle" )
+        .Scope( AS_CONTEXT )
+        .DefaultHotkey( MD_CTRL + MD_SHIFT + MD_ALT + 'W' )
+        .FriendlyName( _( "Track Corner Mode Any Angle" ) )
+        .Tooltip( _( "Route at any angle, hugging obstacles at their clearance (walk around)" ) ) );
+
 #undef _
 #define _(s) wxGetTranslation((s))
 
@@ -627,6 +635,7 @@ bool ROUTER_TOOL::Init()
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeArc45, SELECTION_CONDITIONS::ShowAlways );
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerMode90, SELECTION_CONDITIONS::ShowAlways );
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeArc90, SELECTION_CONDITIONS::ShowAlways );
+    submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeAnyAngle, SELECTION_CONDITIONS::ShowAlways );
 
     menu.AddMenu( submenuCornerMode );
 
@@ -634,25 +643,35 @@ bool ROUTER_TOOL::Init()
     auto cornerMode45Cond =
         [this]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_45;
+            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_45
+                   && !m_router->Settings().AnyAngleActive();
         };
 
     auto cornerMode90Cond =
         [this]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_90;
+            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_90
+                   && !m_router->Settings().AnyAngleActive();
         };
 
     auto cornerModeArc45Cond =
         [this]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_45;
+            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_45
+                   && !m_router->Settings().AnyAngleActive();
         };
 
     auto cornerModeArc90Cond =
         [this]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_90;
+            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_90
+                   && !m_router->Settings().AnyAngleActive();
+        };
+
+    auto cornerModeAnyAngleCond =
+        [this]( const SELECTION& )
+        {
+            return m_router->Settings().AnyAngleActive();
         };
 
 #define CHECK( x )  ACTION_CONDITIONS().Check( x )
@@ -660,6 +679,7 @@ bool ROUTER_TOOL::Init()
     mgr->SetConditions( ACT_SwitchCornerMode90,       CHECK( cornerMode90Cond ) );
     mgr->SetConditions( ACT_SwitchCornerModeArc45,    CHECK( cornerModeArc45Cond ) );
     mgr->SetConditions( ACT_SwitchCornerModeArc90,    CHECK( cornerModeArc90Cond ) );
+    mgr->SetConditions( ACT_SwitchCornerModeAnyAngle, CHECK( cornerModeAnyAngleCond ) );
 
     auto diffPairCond =
         [this]( const SELECTION& )
@@ -807,8 +827,28 @@ int ROUTER_TOOL::handlePnSCornerModeChange( const TOOL_EVENT& aEvent )
 {
     bool asChanged = false;
 
-    if( aEvent.IsAction( &ACT_SwitchCornerModeToNext ) )
+    // kicad-custom any angle: Ctrl+/ from any angle only leaves it (back to the 45/90 style);
+    // choosing a 45/90 style leaves it too.
+    const bool wasAnyAngle = m_router->Settings().AnyAngleActive();
+
+    if( aEvent.IsAction( &ACT_SwitchCornerModeAnyAngle ) )
     {
+        m_router->Settings().SetAnyAngle( true );
+
+        if( m_router->Settings().Mode() != PNS::RM_Walkaround )
+            m_router->Settings().SetMode( PNS::RM_Walkaround );
+
+        asChanged = true;
+    }
+    else if( aEvent.IsAction( &ACT_SwitchCornerModeToNext ) && wasAnyAngle )
+    {
+        m_router->Settings().SetAnyAngle( false );
+        asChanged = true;
+    }
+    else if( aEvent.IsAction( &ACT_SwitchCornerModeToNext ) )
+    {
+        m_router->Settings().SetAnyAngle( false );
+
         DIRECTION_45::CORNER_MODE curr_mode = m_router->Settings().GetCornerMode();
 
         if( curr_mode == DIRECTION_45::CORNER_MODE::MITERED_45 )
@@ -824,21 +864,25 @@ int ROUTER_TOOL::handlePnSCornerModeChange( const TOOL_EVENT& aEvent )
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerMode45 ) )
     {
+        m_router->Settings().SetAnyAngle( false );
         m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_45 );
         asChanged = true;
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerModeArc45 ) )
     {
+        m_router->Settings().SetAnyAngle( false );
         m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_45 );
         asChanged = true;
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerMode90 ) )
     {
+        m_router->Settings().SetAnyAngle( false );
         m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_90 );
         asChanged = true;
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerModeArc90 ) )
     {
+        m_router->Settings().SetAnyAngle( false );
         m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_90 );
         asChanged = true;
     }
@@ -3088,7 +3132,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
 
         wxString cornerMode;
 
-        if( m_router->Settings().GetFreeAngleMode() )
+        if( m_router->Settings().AnyAngleActive()
+            && m_router->Mode() == PNS::PNS_MODE_ROUTE_SINGLE )
+        {
+            cornerMode = _( "Any angle" );
+        }
+        else if( m_router->Settings().GetFreeAngleMode() )
         {
             cornerMode = _( "Free-angle" );
         }
@@ -3241,4 +3290,5 @@ void ROUTER_TOOL::setTransitions()
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerMode90.MakeEvent() );
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc45.MakeEvent() );
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc90.MakeEvent() );
+    Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeAnyAngle.MakeEvent() );
 }
