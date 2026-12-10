@@ -23,14 +23,21 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include <board.h>
 #include <board_connected_item.h>
 #include <board_design_settings.h>
 #include <board_stackup_manager/board_stackup.h>
 #include <board_stackup_manager/stackup_predefined_prms.h>
+#include <connectivity/connectivity_data.h>
+#include <drc/drc_engine.h>
+#include <geometry/eda_angle.h>
+#include <wx/intl.h>
 #include <lset.h>
 #include <netclass.h>
+#include <netinfo.h>
+#include <pcb_track.h>
 #include <project.h>
 #include <project/project_file.h>
 
@@ -460,4 +467,277 @@ wxString BOARD_IMPEDANCE::LayerName( PCB_LAYER_ID aLayer ) const
 {
     auto it = m_layerNames.find( aLayer );
     return it == m_layerNames.end() ? LSET::Name( aLayer ) : it->second;
+}
+
+
+namespace
+{
+
+/// s/m → ps/mm
+constexpr double PS_PER_MM_PER_S_PER_M = 1e9;
+
+} // namespace
+
+
+LINE_IMPEDANCE BOARD_IMPEDANCE::Analyse( PCB_LAYER_ID aLayer, int aWidth, std::optional<int> aGap,
+                                         const REFERENCE_LAYERS& aRefs ) const
+{
+    LINE_IMPEDANCE result;
+    result.refs = aRefs;
+
+    auto fail = [&]( const wxString& aReason )
+    {
+        result.error = wxString::Format( _( "Can't analyse a %g mm track on %s: %s" ), aWidth / 1e6,
+                                         LayerName( aLayer ), aReason );
+        return result;
+    };
+
+    const int index = CopperIndex( aLayer );
+    const int top = aRefs.first == UNDEFINED_LAYER ? -1 : CopperIndex( aRefs.first );
+    const int bottom = aRefs.second == UNDEFINED_LAYER ? -1 : CopperIndex( aRefs.second );
+
+    if( index < 0 )
+        return fail( _( "layer not on this board" ) );
+
+    if( aRefs.first == UNDEFINED_LAYER && aRefs.second == UNDEFINED_LAYER )
+        return fail( _( "no reference layer" ) );
+
+    if( ( aRefs.first != UNDEFINED_LAYER && top < 0 ) || ( aRefs.second != UNDEFINED_LAYER && bottom < 0 ) )
+        return fail( _( "reference layer not on this board" ) );
+
+    result.model = GetModel( aLayer, aRefs );
+
+    if( result.model == IMPEDANCE_MODEL::NONE )
+        return fail( _( "references on the wrong side" ) );
+
+    const bool pair = aGap && *aGap > 0;
+
+    if( aWidth <= m_fab.EtchReduction || aWidth <= 0 )
+        return fail( _( "width too small for the etch allowance" ) );
+
+    STACKUP_IMPEDANCE::IMPEDANCE_LINE line;
+    line.SignalLayer = index;
+    line.TopReference = top;
+    line.BottomReference = bottom;
+    line.Width = aWidth * 1e-9;
+    line.Gap = pair ? *aGap * 1e-9 : 0.0;
+
+    const STACKUP_IMPEDANCE::IMPEDANCE_RESULT r = STACKUP_IMPEDANCE::Analyse( m_stackup, line );
+
+    if( !r.Valid )
+        return fail( _( "the stackup can't be analysed" ) );
+
+    result.valid = true;
+    result.z0 = r.Z0;
+    result.eps_eff = r.EpsilonEff;
+    result.delay_ps_per_mm = r.PropagationDelay * PS_PER_MM_PER_S_PER_M;
+    result.z0_odd = r.Z0;
+    result.delay_odd_ps_per_mm = result.delay_ps_per_mm;
+
+    if( pair )
+    {
+        result.zdiff = r.Zdiff;
+        result.z0_even = r.Zeven;
+        result.delay_even_ps_per_mm = r.PropagationDelayEven * PS_PER_MM_PER_S_PER_M;
+        result.gap = *aGap;
+    }
+    else
+    {
+        result.z0_even = r.Z0;
+        result.delay_even_ps_per_mm = result.delay_ps_per_mm;
+    }
+
+    return result;
+}
+
+
+LINE_IMPEDANCE BOARD_IMPEDANCE::Analyse( const IMPEDANCE_KEY& aKey ) const
+{
+    return Analyse( aKey.Layer, aKey.Width, aKey.Gap > 0 ? std::optional<int>( aKey.Gap ) : std::nullopt,
+                    { aKey.TopRef, aKey.BottomRef } );
+}
+
+
+std::optional<STACKUP_IMPEDANCE::IMPEDANCE_LINE> BOARD_IMPEDANCE::makeLine( PCB_LAYER_ID            aLayer,
+                                                                           const REFERENCE_LAYERS& aRefs ) const
+{
+    if( GetModel( aLayer, aRefs ) == IMPEDANCE_MODEL::NONE )
+        return std::nullopt;
+
+    STACKUP_IMPEDANCE::IMPEDANCE_LINE line;
+    line.SignalLayer = CopperIndex( aLayer );
+    line.TopReference = aRefs.first == UNDEFINED_LAYER ? -1 : CopperIndex( aRefs.first );
+    line.BottomReference = aRefs.second == UNDEFINED_LAYER ? -1 : CopperIndex( aRefs.second );
+    return line;
+}
+
+
+std::optional<int> BOARD_IMPEDANCE::SolveWidth( PCB_LAYER_ID aLayer, std::optional<int> aGap,
+                                                const REFERENCE_LAYERS& aRefs, double aTarget ) const
+{
+    std::optional<STACKUP_IMPEDANCE::IMPEDANCE_LINE> line = makeLine( aLayer, aRefs );
+
+    if( !line )
+        return std::nullopt;
+
+    line->Gap = aGap && *aGap > 0 ? *aGap * 1e-9 : 0.0;
+
+    std::optional<double> w = STACKUP_IMPEDANCE::SolveWidth( m_stackup, *line, aTarget );
+
+    if( !w || !( *w * 1e9 < std::numeric_limits<int>::max() ) )
+        return std::nullopt;
+
+    return KiROUND( *w * 1e9 );
+}
+
+
+std::optional<int> BOARD_IMPEDANCE::SolveGap( PCB_LAYER_ID aLayer, int aWidth, const REFERENCE_LAYERS& aRefs,
+                                              double aTargetZdiff ) const
+{
+    std::optional<STACKUP_IMPEDANCE::IMPEDANCE_LINE> line = makeLine( aLayer, aRefs );
+
+    if( !line || aWidth <= 0 )
+        return std::nullopt;
+
+    line->Width = aWidth * 1e-9;
+
+    std::optional<double> g = STACKUP_IMPEDANCE::SolveGap( m_stackup, *line, aTargetZdiff );
+
+    if( !g || !( *g * 1e9 < std::numeric_limits<int>::max() ) )
+        return std::nullopt;
+
+    return KiROUND( *g * 1e9 );
+}
+
+
+std::optional<int> BOARD_IMPEDANCE::FindCoupledGap( const PCB_TRACK& aTrack ) const
+{
+    if( aTrack.Type() != PCB_TRACE_T && aTrack.Type() != PCB_ARC_T )
+        return std::nullopt;
+
+    const NETINFO_ITEM* net = aTrack.GetNet();
+
+    if( !net || net->GetNetCode() <= 0 )
+        return std::nullopt;
+
+    wxString partnerName, baseName;
+
+    if( DRC_ENGINE::MatchDpSuffix( net->GetNetname(), partnerName, baseName ) == 0 )
+        return std::nullopt;
+
+    const NETINFO_ITEM* partner = m_board->FindNet( partnerName );
+
+    if( !partner || partner->GetNetCode() <= 0 || !m_board->GetConnectivity() )
+        return std::nullopt;
+
+    const int    width = aTrack.GetWidth();
+    const double reach = std::max( 4.0 * width, (double) pcbIUScale.mmToIU( 0.5 ) );
+    const bool   isArc = aTrack.Type() == PCB_ARC_T;
+
+    std::optional<double> best;
+
+    for( BOARD_CONNECTED_ITEM* item :
+         m_board->GetConnectivity()->GetNetItems( partner->GetNetCode(), { PCB_TRACE_T, PCB_ARC_T } ) )
+    {
+        const PCB_TRACK* other = static_cast<const PCB_TRACK*>( item );
+
+        if( other->GetLayer() != aTrack.GetLayer() || ( other->Type() == PCB_ARC_T ) != isArc )
+            continue;
+
+        const double halfWidths = 0.5 * ( width + other->GetWidth() );
+        double       gap = 0.0;
+
+        if( isArc )
+        {
+            const PCB_ARC* a = static_cast<const PCB_ARC*>( &aTrack );
+            const PCB_ARC* b = static_cast<const PCB_ARC*>( other );
+
+            if( ( a->GetCenter() - b->GetCenter() ).EuclideanNorm() > pcbIUScale.mmToIU( 0.001 ) )
+                continue;
+
+            // The partner's middle must lie within the arc's sweep, or the arc's within the partner's
+            auto within = []( const PCB_ARC* aArc, const VECTOR2I& aPoint )
+            {
+                EDA_ANGLE start = aArc->GetArcAngleStart();
+                EDA_ANGLE sweep = aArc->GetAngle();
+                EDA_ANGLE at = EDA_ANGLE( aPoint - aArc->GetCenter() );
+
+                if( sweep < ANGLE_0 )
+                {
+                    start += sweep;
+                    sweep = -sweep;
+                }
+
+                EDA_ANGLE delta = ( at - start ).Normalize();
+                return delta <= sweep;
+            };
+
+            if( !within( a, b->GetMid() ) && !within( b, a->GetMid() ) )
+                continue;
+
+            gap = std::abs( a->GetRadius() - b->GetRadius() ) - halfWidths;
+        }
+        else
+        {
+            const VECTOR2D a0( aTrack.GetStart() ), a1( aTrack.GetEnd() );
+            const VECTOR2D b0( other->GetStart() ), b1( other->GetEnd() );
+            const VECTOR2D dirA = a1 - a0, dirB = b1 - b0;
+            const double   lenA = dirA.EuclideanNorm(), lenB = dirB.EuclideanNorm();
+
+            if( lenA <= 0.0 || lenB <= 0.0 )
+                continue;
+
+            const VECTOR2D unitA = dirA / lenA;
+
+            // Parallel within 1 degree (either direction)
+            if( std::abs( unitA.Cross( dirB / lenB ) ) > std::sin( M_PI / 180.0 ) )
+                continue;
+
+            // Overlapping in projection onto the track
+            const double t0 = ( b0 - a0 ).Dot( unitA );
+            const double t1 = ( b1 - a0 ).Dot( unitA );
+            const double lo = std::max( 0.0, std::min( t0, t1 ) );
+            const double hi = std::min( lenA, std::max( t0, t1 ) );
+
+            if( hi - lo <= 0.0 )
+                continue;
+
+            // Centre-line distance at the middle of the overlap
+            const VECTOR2D mid = a0 + unitA * ( 0.5 * ( lo + hi ) );
+            const double   distance = std::abs( unitA.Cross( b0 - mid ) );
+
+            gap = distance - halfWidths;
+        }
+
+        if( gap <= 0.0 || gap > reach )
+            continue;
+
+        if( !best || gap < *best )
+            best = gap;
+    }
+
+    if( !best )
+        return std::nullopt;
+
+    return KiROUND( *best / 1000.0 ) * 1000;
+}
+
+
+IMPEDANCE_KEY BOARD_IMPEDANCE::TrackKey( const PCB_TRACK& aTrack ) const
+{
+    IMPEDANCE_KEY key;
+    key.Layer = aTrack.GetLayer();
+    key.Width = aTrack.GetWidth();
+    key.Gap = FindCoupledGap( aTrack ).value_or( 0 );
+
+    const REFERENCE_LAYERS refs = GetReferenceLayers( aTrack, key.Layer );
+    key.TopRef = refs.first;
+    key.BottomRef = refs.second;
+    return key;
+}
+
+
+LINE_IMPEDANCE BOARD_IMPEDANCE::AnalyseTrack( const PCB_TRACK& aTrack ) const
+{
+    return Analyse( TrackKey( aTrack ) );
 }

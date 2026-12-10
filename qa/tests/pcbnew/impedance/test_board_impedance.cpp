@@ -27,6 +27,8 @@
 #include <qa_utils/wx_utils/unit_test_utils.h>
 #include <pcbnew_utils/board_test_utils.h>
 
+#include <cmath>
+#include <future>
 #include <regex>
 
 #include <board.h>
@@ -34,6 +36,7 @@
 #include <board_stackup_manager/board_stackup.h>
 #include <impedance/board_impedance.h>
 #include <netclass.h>
+#include <pcb_track.h>
 #include <project.h>
 #include <project/net_settings.h>
 #include <project/project_file.h>
@@ -149,6 +152,54 @@ struct BOARD_IMPEDANCE_FIXTURE
     SETTINGS_MANAGER       m_settingsManager;
     std::unique_ptr<BOARD> m_board;
 };
+
+
+namespace
+{
+
+/// The core test's jlc06161h3313()
+STACKUP_IMPEDANCE::IMPEDANCE_STACKUP coreJlc6()
+{
+    STACKUP_IMPEDANCE::IMPEDANCE_STACKUP s;
+
+    for( const EXPECTED_ITEM& e : JLC6 )
+    {
+        ITEM item;
+        item.Type = e.Type;
+        item.Thickness = e.Thickness;
+        item.EpsilonR = e.EpsilonR;
+        item.IsCore = e.IsCore;
+        s.Items.push_back( item );
+    }
+
+    s.EtchReduction = 0.5 * MIL;
+    s.SolderMaskOverTrace = 0.6 * MIL;
+    return s;
+}
+
+
+PCB_TRACK* findTrack( BOARD& aBoard, const wxString& aNet, PCB_LAYER_ID aLayer, const VECTOR2I& aStart,
+                      const VECTOR2I& aEnd )
+{
+    for( PCB_TRACK* track : aBoard.Tracks() )
+    {
+        if( track->GetNetname() == aNet && track->GetLayer() == aLayer && track->GetStart() == aStart
+            && track->GetEnd() == aEnd )
+        {
+            return track;
+        }
+    }
+
+    return nullptr;
+}
+
+
+VECTOR2I mm( double aX, double aY )
+{
+    return VECTOR2I( pcbIUScale.mmToIU( aX ), pcbIUScale.mmToIU( aY ) );
+}
+
+} // namespace
 
 
 BOOST_FIXTURE_TEST_SUITE( BoardImpedance, BOARD_IMPEDANCE_FIXTURE )
@@ -357,6 +408,244 @@ BOOST_AUTO_TEST_CASE( DefaultStackupAnalyses )
 
     BOOST_CHECK_EQUAL( copper, 2 );
     BOOST_CHECK( imp.GetReferenceLayers( F_Cu ) == REFERENCE_LAYERS( UNDEFINED_LAYER, B_Cu ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AnalyseMatchesCore )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    const LINE_IMPEDANCE  r = imp.Analyse( F_Cu, 150876, {}, { UNDEFINED_LAYER, In1_Cu } );
+
+    STACKUP_IMPEDANCE::IMPEDANCE_LINE line;
+    line.SignalLayer = 0;
+    line.BottomReference = 1;
+    line.Width = 5.94 * MIL;
+
+    const STACKUP_IMPEDANCE::IMPEDANCE_RESULT core = STACKUP_IMPEDANCE::Analyse( coreJlc6(), line );
+
+    BOOST_REQUIRE( r.valid );
+    BOOST_REQUIRE( core.Valid );
+    BOOST_CHECK_CLOSE( r.z0, core.Z0, 1e-9 );
+    BOOST_CHECK_CLOSE( r.z0, 50.0, 2.0 );
+    BOOST_CHECK( r.model == IMPEDANCE_MODEL::COATED_MICROSTRIP );
+    BOOST_CHECK( !r.zdiff.has_value() );
+    BOOST_CHECK( !r.gap.has_value() );
+    BOOST_CHECK( r.refs == REFERENCE_LAYERS( UNDEFINED_LAYER, In1_Cu ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( DelayConsistent )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    const LINE_IMPEDANCE  r = imp.Analyse( In2_Cu, 141986, {}, { In1_Cu, In3_Cu } );
+
+    BOOST_REQUIRE( r.valid );
+    BOOST_CHECK_CLOSE( r.delay_ps_per_mm, std::sqrt( r.eps_eff ) / 299792458.0 * 1e9, 1e-9 );
+    BOOST_CHECK_EQUAL( r.z0_even, r.z0 );
+    BOOST_CHECK_EQUAL( r.z0_odd, r.z0 );
+    BOOST_CHECK_EQUAL( r.delay_even_ps_per_mm, r.delay_ps_per_mm );
+    BOOST_CHECK_EQUAL( r.delay_odd_ps_per_mm, r.delay_ps_per_mm );
+}
+
+
+BOOST_AUTO_TEST_CASE( PairFields )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    const LINE_IMPEDANCE  r = imp.Analyse( F_Cu, 135636, 152400, { UNDEFINED_LAYER, In1_Cu } );
+
+    BOOST_REQUIRE( r.valid );
+    BOOST_REQUIRE( r.zdiff.has_value() );
+    BOOST_CHECK_CLOSE( *r.zdiff, 90.0, 2.0 );
+    BOOST_CHECK_CLOSE( *r.zdiff, 2.0 * r.z0_odd, 1e-9 );
+    BOOST_CHECK_EQUAL( r.z0, r.z0_odd );
+    BOOST_CHECK( r.z0_even > r.z0_odd );
+    BOOST_CHECK( r.delay_even_ps_per_mm > r.delay_odd_ps_per_mm );
+    BOOST_CHECK_EQUAL( r.delay_ps_per_mm, r.delay_odd_ps_per_mm );
+    BOOST_REQUIRE( r.gap.has_value() );
+    BOOST_CHECK_EQUAL( *r.gap, 152400 );
+}
+
+
+BOOST_AUTO_TEST_CASE( InvalidNamesLayerAndWidth )
+{
+    // A board whose stackup has one copper layer (SetCopperLayerCount( 1 ) still enables F.Cu
+    // and B.Cu, and files can't hold fewer than 2): F.Cu has nothing to reference
+    BOARD board;
+    BOARD_STACKUP& stackup = board.GetDesignSettings().GetStackupDescriptor();
+    stackup.RemoveAll();
+
+    BOARD_STACKUP_ITEM* copper = new BOARD_STACKUP_ITEM( BS_ITEM_TYPE_COPPER );
+    copper->SetBrdLayerId( F_Cu );
+    stackup.Add( copper );
+
+    BOARD_STACKUP_ITEM* core = new BOARD_STACKUP_ITEM( BS_ITEM_TYPE_DIELECTRIC );
+    core->SetThickness( 1500000 );
+    stackup.Add( core );
+    board.GetDesignSettings().m_HasStackup = true;
+
+    const BOARD_IMPEDANCE imp( board );
+    const LINE_IMPEDANCE  r = imp.Analyse( F_Cu, 200000, {}, imp.GetReferenceLayers( F_Cu ) );
+
+    BOOST_CHECK( !r.valid );
+    BOOST_CHECK_MESSAGE( r.error.Contains( wxS( "F.Cu" ) ), r.error );
+    BOOST_CHECK_MESSAGE( r.error.Contains( wxS( "0.2" ) ), r.error );
+
+    load( wxS( "jlc06161h_3313" ) );
+    const BOARD_IMPEDANCE six( *m_board );
+    BOOST_CHECK( !six.Analyse( F_Cu, 0, {}, { UNDEFINED_LAYER, In1_Cu } ).valid );
+    BOOST_CHECK( !six.Analyse( F_Cu, 10000, {}, { UNDEFINED_LAYER, In1_Cu } ).valid ); // etched away
+    BOOST_CHECK( !six.Analyse( In2_Cu, 100000, {}, { In3_Cu, In1_Cu } ).valid );        // wrong sides
+    BOOST_CHECK( !six.Analyse( In5_Cu, 100000, {}, { In4_Cu, B_Cu } ).valid );          // no such layer
+}
+
+
+BOOST_AUTO_TEST_CASE( SolveWidthJlc )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+
+    std::optional<int> w = imp.SolveWidth( F_Cu, {}, { UNDEFINED_LAYER, In1_Cu }, 50.0 );
+    BOOST_REQUIRE( w );
+    BOOST_CHECK_CLOSE( (double) *w, 150876.0, 4.0 );
+
+    w = imp.SolveWidth( In2_Cu, {}, { In1_Cu, In3_Cu }, 50.0 );
+    BOOST_REQUIRE( w );
+    BOOST_CHECK_CLOSE( (double) *w, 141986.0, 4.0 );
+
+    w = imp.SolveWidth( F_Cu, 152400, { UNDEFINED_LAYER, In1_Cu }, 90.0 );
+    BOOST_REQUIRE( w );
+    BOOST_CHECK_CLOSE( (double) *w, 135636.0, 4.0 );
+
+    std::optional<int> g = imp.SolveGap( F_Cu, 135636, { UNDEFINED_LAYER, In1_Cu }, 90.0 );
+    BOOST_REQUIRE( g );
+    BOOST_CHECK_CLOSE( (double) *g, 152400.0, 10.0 );
+
+    BOOST_CHECK( !imp.SolveWidth( In2_Cu, {}, { UNDEFINED_LAYER, UNDEFINED_LAYER }, 50.0 ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( AnalyseTrackCoupledPair )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    PCB_TRACK* dp = findTrack( *m_board, wxS( "USB_D+" ), F_Cu, mm( 10, 10 ), mm( 30, 10 ) );
+    BOOST_REQUIRE( dp );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    std::optional<int>    gap = imp.FindCoupledGap( *dp );
+
+    BOOST_REQUIRE( gap.has_value() );
+    BOOST_CHECK_SMALL( *gap - 152400, 1000 );
+
+    const LINE_IMPEDANCE r = imp.AnalyseTrack( *dp );
+    BOOST_REQUIRE( r.valid );
+    BOOST_REQUIRE( r.zdiff.has_value() );
+    BOOST_CHECK_CLOSE( *r.zdiff, 90.0, 2.0 );
+
+    const IMPEDANCE_KEY key = imp.TrackKey( *dp );
+    BOOST_CHECK_EQUAL( key.Layer, F_Cu );
+    BOOST_CHECK_EQUAL( key.Width, 135636 );
+    BOOST_CHECK_EQUAL( key.Gap, *gap );
+}
+
+
+BOOST_AUTO_TEST_CASE( UncoupledDiffTrack )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    PCB_TRACK* stub = findTrack( *m_board, wxS( "USB_D+" ), F_Cu, mm( 30, 10 ), mm( 35, 15 ) );
+    BOOST_REQUIRE( stub );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    BOOST_CHECK( !imp.FindCoupledGap( *stub ).has_value() );
+
+    const LINE_IMPEDANCE r = imp.AnalyseTrack( *stub );
+    BOOST_CHECK( r.valid );
+    BOOST_CHECK( !r.zdiff.has_value() );
+    BOOST_CHECK( !r.gap.has_value() );
+}
+
+
+BOOST_AUTO_TEST_CASE( AnalyseTrackSingle )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    PCB_TRACK* sig = findTrack( *m_board, wxS( "SIG50" ), F_Cu, mm( 20, 20 ), mm( 40, 20 ) );
+    BOOST_REQUIRE( sig );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    bool                  fromProfile = false;
+
+    BOOST_CHECK( imp.GetReferenceLayers( *sig, UNDEFINED_LAYER, &fromProfile ) == REFERENCE_LAYERS( UNDEFINED_LAYER, In1_Cu ) );
+    BOOST_CHECK( fromProfile );
+
+    const LINE_IMPEDANCE r = imp.AnalyseTrack( *sig );
+    BOOST_REQUIRE( r.valid );
+    BOOST_CHECK_CLOSE( r.z0, 50.0, 2.0 );
+    BOOST_CHECK( r.refs == REFERENCE_LAYERS( UNDEFINED_LAYER, In1_Cu ) );
+    BOOST_CHECK( !r.zdiff.has_value() );
+}
+
+
+BOOST_AUTO_TEST_CASE( ArcAnalysedAsSingle )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    PCB_TRACK* sig = findTrack( *m_board, wxS( "SIG50" ), F_Cu, mm( 20, 20 ), mm( 40, 20 ) );
+    BOOST_REQUIRE( sig );
+
+    PCB_ARC* arc = new PCB_ARC( m_board.get() );
+    arc->SetLayer( F_Cu );
+    arc->SetNet( sig->GetNet() );
+    arc->SetWidth( 150876 );
+    arc->SetStart( mm( 40, 20 ) );
+    arc->SetMid( mm( 45, 25 ) );
+    arc->SetEnd( mm( 50, 20 ) );
+    m_board->Add( arc );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    BOOST_CHECK( !imp.FindCoupledGap( *arc ).has_value() );
+
+    const LINE_IMPEDANCE a = imp.AnalyseTrack( *arc );
+    const LINE_IMPEDANCE s = imp.AnalyseTrack( *sig );
+    BOOST_REQUIRE( a.valid && s.valid );
+    BOOST_CHECK_CLOSE( a.z0, s.z0, 1e-9 );
+}
+
+
+BOOST_AUTO_TEST_CASE( AnalyseIsThreadSafe )
+{
+    load( wxS( "jlc06161h_3313" ) );
+
+    const BOARD_IMPEDANCE imp( *m_board );
+    IMPEDANCE_KEY         key;
+    key.Layer = F_Cu;
+    key.Width = 135636;
+    key.Gap = 152400;
+    key.BottomRef = In1_Cu;
+
+    std::vector<std::future<LINE_IMPEDANCE>> results;
+
+    for( int i = 0; i < 64; ++i )
+        results.push_back( std::async( std::launch::async, [&]() { return imp.Analyse( key ); } ) );
+
+    const LINE_IMPEDANCE first = results[0].get();
+    BOOST_REQUIRE( first.valid );
+
+    for( size_t i = 1; i < results.size(); ++i )
+    {
+        const LINE_IMPEDANCE r = results[i].get();
+        BOOST_CHECK( r.valid );
+        BOOST_CHECK_EQUAL( r.z0, first.z0 );
+        BOOST_CHECK( r.zdiff == first.zdiff );
+    }
 }
 
 

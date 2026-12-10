@@ -37,6 +37,7 @@ class BOARD;
 class BOARD_CONNECTED_ITEM;
 class BOARD_STACKUP;
 class NETCLASS;
+class PCB_TRACK;
 
 
 /// How a trace on a layer is modelled, given its reference layers
@@ -53,6 +54,35 @@ enum class IMPEDANCE_MODEL
 
 /// (top, bottom) reference layers of a trace; UNDEFINED_LAYER = none on that side
 using REFERENCE_LAYERS = std::pair<PCB_LAYER_ID, PCB_LAYER_ID>;
+
+
+/// Impedance of a trace or an edge-coupled pair on one layer
+struct LINE_IMPEDANCE
+{
+    bool     valid = false;
+    wxString error;                         ///< when !valid; names the layer and the width
+    double   z0 = 0.0;                      ///< single: Z0; pair: odd-mode Z of one trace (== z0_odd)
+    std::optional<double> zdiff;            ///< pair only (2 z0_odd)
+    double   eps_eff = 0.0;                 ///< single, or the pair's odd mode
+    double   delay_ps_per_mm = 0.0;         ///< single, or the pair's odd mode
+    double   z0_even = 0.0, z0_odd = 0.0;   ///< pair; single: both = z0
+    double   delay_even_ps_per_mm = 0.0, delay_odd_ps_per_mm = 0.0; ///< pair; single: both = delay_ps_per_mm
+    std::optional<int> gap;                 ///< nm, the gap analysed (pair only)
+    REFERENCE_LAYERS refs{ UNDEFINED_LAYER, UNDEFINED_LAYER };
+    IMPEDANCE_MODEL  model = IMPEDANCE_MODEL::NONE;
+};
+
+
+/// Everything Analyse needs; also the cache key
+struct IMPEDANCE_KEY
+{
+    PCB_LAYER_ID Layer = UNDEFINED_LAYER;
+    int          Width = 0;                 ///< nm
+    int          Gap = 0;                   ///< nm; 0 = single trace
+    PCB_LAYER_ID TopRef = UNDEFINED_LAYER, BottomRef = UNDEFINED_LAYER;
+
+    auto operator<=>( const IMPEDANCE_KEY& ) const = default;
+};
 
 
 /**
@@ -127,11 +157,44 @@ public:
     /// The board's name for a layer (snapshot)
     wxString LayerName( PCB_LAYER_ID aLayer ) const;
 
+    // Thread-safe (they read only the snapshot taken at construction):
+
+    LINE_IMPEDANCE     Analyse( PCB_LAYER_ID aLayer, int aWidth, std::optional<int> aGap,
+                                const REFERENCE_LAYERS& aRefs ) const;
+    LINE_IMPEDANCE     Analyse( const IMPEDANCE_KEY& aKey ) const;
+
+    /// nm: the width giving aTarget (Z0, or Zdiff at aGap for a pair)
+    std::optional<int> SolveWidth( PCB_LAYER_ID aLayer, std::optional<int> aGap, const REFERENCE_LAYERS& aRefs,
+                                   double aTarget ) const;
+
+    /// nm: the gap giving a pair of width aWidth the differential impedance aTargetZdiff
+    std::optional<int> SolveGap( PCB_LAYER_ID aLayer, int aWidth, const REFERENCE_LAYERS& aRefs,
+                                 double aTargetZdiff ) const;
+
+    // Caller's thread (they read the board and the project):
+
+    /**
+     * Edge-to-edge gap (nm, rounded to 1 µm) to the nearest coupled segment of the track's
+     * diff-pair partner net on the same layer: parallel within 1°, overlapping in projection,
+     * no further than max( 4 × width, 0.5 mm ).  Arcs couple only with concentric partner arcs.
+     * Nothing when the track's net isn't half of a pair, or no partner segment qualifies.
+     */
+    std::optional<int> FindCoupledGap( const PCB_TRACK& aTrack ) const;
+
+    /// Layer, width, coupled gap and the references from the track's netclass profile
+    IMPEDANCE_KEY      TrackKey( const PCB_TRACK& aTrack ) const;
+
+    LINE_IMPEDANCE     AnalyseTrack( const PCB_TRACK& aTrack ) const;
+
 private:
     void init( const BOARD_STACKUP& aStackup );
 
     /// Item index range [first, last] in m_stackup.Items strictly between two copper layers
     bool itemsBetween( PCB_LAYER_ID aA, PCB_LAYER_ID aB, size_t& aFirst, size_t& aLast ) const;
+
+    /// The core line for a trace on aLayer between aRefs (no width); nothing if not analysable
+    std::optional<STACKUP_IMPEDANCE::IMPEDANCE_LINE> makeLine( PCB_LAYER_ID aLayer,
+                                                               const REFERENCE_LAYERS& aRefs ) const;
 
     const BOARD*                         m_board;
     IMPEDANCE_FAB_ALLOWANCES             m_fab;
