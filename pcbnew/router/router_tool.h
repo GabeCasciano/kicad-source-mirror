@@ -23,9 +23,13 @@
 #ifndef __ROUTER_TOOL_H
 #define __ROUTER_TOOL_H
 
+#include <memory>
+
 #include "pns_tool_base.h"
 
 class PCB_SELECTION_TOOL;
+class IMPEDANCE_STATUS_VIEW_ITEM;
+class IMPEDANCE_ROUTING_METER;
 
 class ROUTER_TOOL : public PNS::TOOL_BASE
 {
@@ -69,6 +73,9 @@ public:
 
     void UpdateMessagePanel();
 
+    /// kicad-custom impedance profiles: redraw the meter with fresh results (no-op unless routing)
+    void RefreshImpedanceMeter();
+
 private:
     void performRouting( VECTOR2D aStartPosition );
     void performDragging( int aMode = PNS::DM_ANY );
@@ -93,6 +100,10 @@ private:
     bool finishInteractive();
     void saveRouterDebugLog();
 
+    // kicad-custom impedance profiles: the meter next to the cursor (PCB editor only)
+    void updateImpedanceMeter();
+    void hideImpedanceMeter();
+
 private:
     std::shared_ptr<ACTION_MENU> m_diffPairMenu;
     std::shared_ptr<ACTION_MENU> m_trackViaMenu;
@@ -106,6 +117,9 @@ private:
     bool                         m_inRouteSelected;
 
     bool                         m_startWithVia;         // User pressed V before routing started
+
+    std::unique_ptr<IMPEDANCE_STATUS_VIEW_ITEM> m_impedanceItem;
+    std::unique_ptr<IMPEDANCE_ROUTING_METER>    m_impedanceMeter;
 };
 
 #endif

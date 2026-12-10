@@ -35,6 +35,7 @@
 #include <project.h>
 #include <project/project_file.h>
 #include <tool/tool_manager.h>
+#include <router/router_tool.h>
 #include <tools/drc_tool.h>
 #include <widgets/pcb_impedance_panel.h>
 #include <widgets/wx_aui_utils.h>
@@ -95,6 +96,9 @@ void PCB_EDIT_FRAME::refreshBoardImpedance( bool aForceCacheReset )
 
                                 if( m_impedancePanel )
                                     m_impedancePanel->OnImpedanceResults();
+
+                                if( ROUTER_TOOL* router = m_toolManager->GetTool<ROUTER_TOOL>() )
+                                    router->RefreshImpedanceMeter();
                             } );
                 } );
     }

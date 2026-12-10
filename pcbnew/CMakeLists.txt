@@ -523,6 +523,7 @@ set( PCBNEW_IMPEDANCE_SRCS
     impedance/impedance_selection.cpp
     impedance/impedance_panel_model.cpp
     impedance/impedance_routing_meter.cpp
+    impedance/impedance_status_view_item.cpp
     )
 
 set( PCBNEW_SRCS
