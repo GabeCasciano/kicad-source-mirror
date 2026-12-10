@@ -544,6 +544,7 @@ set( PCBNEW_SI_SRCS
     si/si_setup.cpp
     si/si_circuit_builder.cpp
     si/si_chain.cpp
+    si/si_ibis_provider.cpp
     )
 
 set( PCBNEW_SRCS

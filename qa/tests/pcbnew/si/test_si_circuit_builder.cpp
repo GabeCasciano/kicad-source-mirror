@@ -36,9 +36,11 @@
 #include <board_stackup_manager/board_stackup.h>
 #include <netinfo.h>
 #include <pcb_track.h>
+#include <project.h>
 #include <settings/settings_manager.h>
 
 #include <si/si_circuit_builder.h>
+#include <si/si_ibis_provider.h>
 #include <si/si_line_params.h>
 #include <si/si_netlist_writer.h>
 #include <si/si_setup.h>
@@ -74,7 +76,7 @@ struct SI_CIRCUIT_BUILDER_FIXTURE
     }
 
     SI_BUILD_RESULT Build( const wxString& aNet, const std::function<void( SI_SETUP& )>& aEdit = {},
-                           bool aPair = false )
+                           bool aPair = false, const SI_IBIS_PROVIDER* aIbis = nullptr )
     {
         SI_CHAIN chain;
         chain.netCodes = { NetCode( aNet ) };
@@ -88,7 +90,7 @@ struct SI_CIRCUIT_BUILDER_FIXTURE
         if( aEdit )
             aEdit( setup );
 
-        return SiBuildCircuit( *m_board, m_topology, chain, setup, m_params );
+        return SiBuildCircuit( *m_board, m_topology, chain, setup, m_params, aIbis );
     }
 
     SETTINGS_MANAGER       m_settingsManager;
@@ -127,6 +129,24 @@ std::set<std::string> probeNames( const SI_CIRCUIT& aCircuit )
 
     return out;
 }
+
+/// Hands out a fixed subcircuit and records what it was asked for
+class FAKE_IBIS_PROVIDER : public SI_IBIS_PROVIDER
+{
+public:
+    std::optional<SI_SUBCKT> Subckt( const SI_IBIS_REF& aRef, const wxString& aPin, bool aDriver, bool aInverted,
+                                     double aDelay, double aDuration, wxString* aError ) const override
+    {
+        m_calls.push_back( aPin + ( aDriver ? wxS( " driver" ) : wxS( " receiver" ) ) );
+
+        SI_SUBCKT subckt;
+        subckt.name = "fake";
+        subckt.text = ".SUBCKT fake GND PIN\nR1 PIN GND 1k\n.ENDS fake\n";
+        return subckt;
+    }
+
+    mutable std::vector<wxString> m_calls;
+};
 
 } // namespace
 
@@ -324,6 +344,81 @@ BOOST_AUTO_TEST_CASE( GoldenStraight )
 
     BOOST_REQUIRE_MESSAGE( in.good() || in.eof(), "no golden " << path );
     BOOST_CHECK_EQUAL( netlist, golden.str() );
+}
+
+BOOST_AUTO_TEST_CASE( IbisEndpointUsesProvider )
+{
+    FAKE_IBIS_PROVIDER fake;
+    auto               ibisReceiver = []( SI_SETUP& s )
+    {
+        for( SI_ENDPOINT& ep : s.endpoints )
+        {
+            if( ep.pad == wxS( "R2-1" ) )
+            {
+                ep.kind = SI_MODEL_KIND::IBIS;
+                ep.ibis = { wxS( "part.ibs" ), wxS( "Virtual" ), wxS( "Input" ) };
+            }
+        }
+    };
+
+    SI_BUILD_RESULT r = Build( wxS( "STRAIGHT" ), ibisReceiver, false, &fake );
+    BOOST_REQUIRE_MESSAGE( r.error.IsEmpty(), r.error );
+
+    BOOST_REQUIRE_EQUAL( r.circuit.subckts.size(), 1u );
+    BOOST_CHECK_EQUAL( r.circuit.subckts[0].name, "fake" );
+    BOOST_REQUIRE_EQUAL( r.circuit.subckts[0].nodes.size(), 2u );
+    BOOST_CHECK_EQUAL( r.circuit.subckts[0].nodes[0], 0 );
+    BOOST_CHECK_EQUAL( r.circuit.NodeName( r.circuit.subckts[0].nodes[1] ), "R2_1" );
+
+    for( const SI_LUMPED& part : r.circuit.lumped )
+        BOOST_CHECK( part.kind != SI_LUMPED::KIND::C || r.circuit.NodeName( part.a ) != "R2_1" );
+
+    BOOST_REQUIRE_EQUAL( fake.m_calls.size(), 1u );
+    BOOST_CHECK( fake.m_calls[0] == wxS( "1 receiver" ) );   // the pad number is the IBIS pin
+    BOOST_CHECK( probeNames( r.circuit ).count( "R2_1" ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( IbisDriverReplacesSource )
+{
+    FAKE_IBIS_PROVIDER fake;
+    SI_BUILD_RESULT    r = Build( wxS( "STRAIGHT" ),
+                                  []( SI_SETUP& s )
+                                  {
+                                      s.endpoints[0].kind = SI_MODEL_KIND::IBIS;   // R1-1, the driver
+                                  },
+                                  false, &fake );
+    BOOST_REQUIRE_MESSAGE( r.error.IsEmpty(), r.error );
+
+    BOOST_CHECK( r.circuit.sources.empty() );
+    BOOST_REQUIRE_EQUAL( r.circuit.subckts.size(), 1u );
+    BOOST_CHECK_EQUAL( r.circuit.NodeName( r.circuit.subckts[0].nodes[1] ), "R1_1" );
+    BOOST_CHECK( fake.m_calls == std::vector<wxString>( { wxS( "1 driver" ) } ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( IbisWithoutProviderFails )
+{
+    SI_BUILD_RESULT r = Build( wxS( "STRAIGHT" ),
+                               []( SI_SETUP& s )
+                               {
+                                   s.endpoints[1].kind = SI_MODEL_KIND::IBIS;
+                               } );
+
+    BOOST_CHECK_MESSAGE( r.error.Contains( wxS( "IBIS" ) ), r.error );
+    BOOST_CHECK( r.circuit.lines.empty() );
+}
+
+BOOST_AUTO_TEST_CASE( IbisPathRelativeToProject )
+{
+    const PROJECT* project = m_board->GetProject();
+    BOOST_REQUIRE( project );
+
+    wxFileName expected( project->GetProjectPath(), wxS( "x.ibs" ) );
+    expected.AppendDir( wxS( "models" ) );
+
+    BOOST_CHECK_EQUAL( SiResolveIbisPath( wxS( "models/x.ibs" ), *project ), expected.GetFullPath() );
+    BOOST_CHECK_EQUAL( SiResolveIbisPath( wxS( "/abs/y.ibs" ), *project ), wxS( "/abs/y.ibs" ) );
 }
 
 

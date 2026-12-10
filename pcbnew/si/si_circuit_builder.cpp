@@ -33,6 +33,7 @@
 #include <pcb_track.h>
 #include <string_utils.h>
 
+#include <si/si_ibis_provider.h>
 #include <si/si_line_params.h>
 #include <si/si_models.h>
 #include <si/si_topology.h>
@@ -51,12 +52,13 @@ class CIRCUIT_BUILDER
 {
 public:
     CIRCUIT_BUILDER( const BOARD& aBoard, const SI_TOPOLOGY& aTopology, const SI_CHAIN& aChain,
-                     const SI_SETUP& aSetup, const SI_LINE_PARAMS_SOURCE& aParams ) :
+                     const SI_SETUP& aSetup, const SI_LINE_PARAMS_SOURCE& aParams, const SI_IBIS_PROVIDER* aIbis ) :
             m_board( aBoard ),
             m_topo( aTopology ),
             m_chain( aChain ),
             m_setup( aSetup ),
             m_params( aParams ),
+            m_ibis( aIbis ),
             m_stackup( aBoard.GetDesignSettings().GetStackupDescriptor() )
     {
     }
@@ -72,6 +74,7 @@ private:
     bool addEndpoints();
     bool addSeriesParts();
     void finish();
+    double tStop() const;
 
     double viaEpsR( const PCB_VIA& aVia ) const;
     void   addStubC( int aNode, const PCB_VIA& aVia, PCB_LAYER_ID aFrom, PCB_LAYER_ID aTo, double aPad,
@@ -85,6 +88,7 @@ private:
     const SI_CHAIN&              m_chain;
     const SI_SETUP&              m_setup;
     const SI_LINE_PARAMS_SOURCE& m_params;
+    const SI_IBIS_PROVIDER*      m_ibis;
     const BOARD_STACKUP&         m_stackup;
 
     SI_BUILD_RESULT                        m_result;
@@ -464,20 +468,22 @@ bool CIRCUIT_BUILDER::addEndpoints()
         if( it == m_pads.end() || ep.role == SI_ROLE::OFF )
             continue;
 
-        if( ep.kind == SI_MODEL_KIND::IBIS )
+        if( ep.kind == SI_MODEL_KIND::IBIS && !m_ibis )
         {
-            m_result.error = wxString::Format( _( "IBIS models aren't available for %s." ), ep.pad );
+            m_result.error = wxString::Format( _( "%s uses an IBIS model, which can't be loaded here." ), ep.pad );
             return false;
         }
 
-        const PAD*         partner = partnerPad( *it->second );
-        std::vector<int>   nodes = { m_result.padNodes.at( ep.pad ) };
-        std::vector<bool>  positive = { true };
+        const PAD*              partner = partnerPad( *it->second );
+        std::vector<int>        nodes = { m_result.padNodes.at( ep.pad ) };
+        std::vector<bool>       positive = { true };
+        std::vector<const PAD*> pads = { it->second };
 
         if( partner )
         {
             nodes.push_back( m_result.padNodes.at( SiPadName( *partner ) ) );
             positive.push_back( false );
+            pads.push_back( partner );
         }
         else if( m_setup.diffPair )
         {
@@ -489,24 +495,42 @@ bool CIRCUIT_BUILDER::addEndpoints()
         {
             std::string name = c.NodeName( nodes[k] );
 
-            if( ep.role == SI_ROLE::DRIVER )
+            bool        up = m_setup.rising == positive[k];
+            bool        driver = ep.role == SI_ROLE::DRIVER;
+
+            if( ep.kind == SI_MODEL_KIND::IBIS )
             {
-                bool   up = m_setup.rising == positive[k];
+                // The pad number is the IBIS pin; the driver switches once and stays switched
+                wxString                 error;
+                std::optional<SI_SUBCKT> sub = m_ibis->Subckt( ep.ibis, pads[k]->GetNumber(), driver, !up,
+                                                               m_setup.tr, 2 * tStop(), &error );
+
+                if( !sub )
+                {
+                    m_result.error = wxString::Format( _( "IBIS model for %s: %s" ), SiPadName( *pads[k] ), error );
+                    return false;
+                }
+
+                sub->nodes = { 0, nodes[k] };
+                sub->label = ( driver ? "driver " : "receiver " ) + name;
+                c.subckts.push_back( *sub );
+            }
+            else if( driver )
+            {
                 double low = 0.0, high = m_setup.vHigh;
 
                 c.sources.push_back( { nodes[k], up ? low : high, up ? high : low, m_setup.tr, m_setup.tr, ep.rs,
                                        "driver " + name } );
             }
-            else
+            else if( ep.cIn > 0 )
             {
-                if( ep.cIn > 0 )
-                    c.lumped.push_back( { SI_LUMPED::KIND::C, nodes[k], 0, ep.cIn, "C_in " + name } );
+                c.lumped.push_back( { SI_LUMPED::KIND::C, nodes[k], 0, ep.cIn, "C_in " + name } );
+            }
 
-                if( ep.rTerm )
-                {
-                    c.sources.push_back( { nodes[k], ep.vTerm, ep.vTerm, 0.0, m_setup.tr, *ep.rTerm,
-                                           "termination " + name } );
-                }
+            if( !driver && ep.rTerm )
+            {
+                c.sources.push_back( { nodes[k], ep.vTerm, ep.vTerm, 0.0, m_setup.tr, *ep.rTerm,
+                                       "termination " + name } );
             }
 
             probe( nodes[k] );
@@ -591,12 +615,19 @@ bool CIRCUIT_BUILDER::addSeriesParts()
 }
 
 
+double CIRCUIT_BUILDER::tStop() const
+{
+    // The edge (delay t_r, then t_r), then eight passes of the whole net
+    return std::max( 5e-9, m_setup.tr + 2 * m_setup.tr + 8 * m_sumTd );
+}
+
+
 void CIRCUIT_BUILDER::finish()
 {
     SI_CIRCUIT& c = m_result.circuit;
 
     c.title = "kicad-custom SI reflection: " + m_setup.net.ToStdString() + ( m_setup.diffPair ? " (pair)" : "" );
-    c.tStop = std::max( 5e-9, m_setup.tr + 2 * m_setup.tr + 8 * m_sumTd );
+    c.tStop = tStop();
     c.tStep = m_setup.tr / 20;
 
     SiLumpShortLines( c, m_setup.tr / 10 );
@@ -635,6 +666,6 @@ SI_BUILD_RESULT SiBuildCircuit( const BOARD& aBoard, const SI_TOPOLOGY& aTopolog
                                 const SI_SETUP& aSetup, const SI_LINE_PARAMS_SOURCE& aParams,
                                 const SI_IBIS_PROVIDER* aIbis )
 {
-    CIRCUIT_BUILDER builder( aBoard, aTopology, aChain, aSetup, aParams );
+    CIRCUIT_BUILDER builder( aBoard, aTopology, aChain, aSetup, aParams, aIbis );
     return builder.Build();
 }
