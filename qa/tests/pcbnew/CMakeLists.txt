@@ -86,6 +86,7 @@ set( QA_PCBNEW_SRCS
     impedance/test_impedance_meter.cpp
     impedance/test_impedance_cache.cpp
     impedance/test_impedance_selection.cpp
+    impedance/test_impedance_panel_model.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp
