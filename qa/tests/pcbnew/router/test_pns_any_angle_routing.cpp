@@ -614,3 +614,149 @@ BOOST_AUTO_TEST_CASE( TooWideForTheGapNeverViolates )
 
 
 BOOST_AUTO_TEST_SUITE_END()
+
+
+namespace
+{
+
+/// One committed board item as kind + its defining points (end points in a fixed order).
+struct ITEM_POINTS
+{
+    std::string           kind;
+    std::vector<VECTOR2I> pts;
+    std::vector<int>      sizes;   // width, or via diameter and drill
+
+    bool operator<( const ITEM_POINTS& aOther ) const
+    {
+        if( kind != aOther.kind )
+            return kind < aOther.kind;
+
+        for( size_t i = 0; i < pts.size() && i < aOther.pts.size(); i++ )
+        {
+            // 0.01 mm buckets, so a few nm of rounding never reorders
+            const long long ax = pts[i].x / 10000, bx = aOther.pts[i].x / 10000;
+            const long long ay = pts[i].y / 10000, by = aOther.pts[i].y / 10000;
+
+            if( ax != bx )
+                return ax < bx;
+
+            if( ay != by )
+                return ay < by;
+        }
+
+        return false;
+    }
+};
+
+
+std::vector<ITEM_POINTS> itemPoints( const ROUTE_RESULT& aResult )
+{
+    std::vector<ITEM_POINTS> items;
+
+    for( const std::unique_ptr<BOARD_ITEM>& item : aResult.added )
+    {
+        ITEM_POINTS ip;
+
+        switch( item->Type() )
+        {
+        case PCB_TRACE_T:
+        case PCB_ARC_T:
+        {
+            const PCB_TRACK* t = static_cast<const PCB_TRACK*>( item.get() );
+            VECTOR2I         a = t->GetStart(), b = t->GetEnd();
+
+            if( b.x < a.x || ( b.x == a.x && b.y < a.y ) )
+                std::swap( a, b );
+
+            ip.kind = item->Type() == PCB_ARC_T ? "ARC" : "SEG";
+            ip.pts = { a, b };
+
+            if( item->Type() == PCB_ARC_T )
+                ip.pts.push_back( static_cast<const PCB_ARC*>( t )->GetMid() );
+
+            ip.sizes = { t->GetWidth() };
+            break;
+        }
+
+        case PCB_VIA_T:
+        {
+            const PCB_VIA* v = static_cast<const PCB_VIA*>( item.get() );
+            ip.kind = "VIA";
+            ip.pts = { v->GetPosition() };
+            ip.sizes = { v->GetWidth( F_Cu ), v->GetDrillValue() };
+            break;
+        }
+
+        default:
+            ip.kind = "OTHER";
+            ip.pts = { item->GetPosition() };
+            break;
+        }
+
+        items.push_back( ip );
+    }
+
+    std::sort( items.begin(), items.end() );
+    return items;
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( PnsAnyAngleFrame, AA_ROUTING_FIXTURE )
+
+
+BOOST_AUTO_TEST_CASE( SameRouteInA21DegreeFrame )
+{
+    for( const ROUTE_SCRIPT* s : { &A, &B, &G } )
+    {
+        ROUTE_OPTIONS straight = anyAngle();
+        ROUTE_OPTIONS turned = anyAngle();
+        turned.frameDeg = 21.0;
+
+        ROUTE_RESULT r0 = RunRouteScript( *m_board, *s, straight );
+        ROUTE_RESULT r21 = RunRouteScript( *m_board, *s, turned );
+
+        BOOST_CHECK_MESSAGE( r0.fixed && r21.fixed, s->name << ": both runs must finish" );
+
+        const std::vector<ITEM_POINTS> i0 = itemPoints( r0 );
+        const std::vector<ITEM_POINTS> i21 = itemPoints( r21 );
+
+        BOOST_REQUIRE_MESSAGE( i0.size() == i21.size(),
+                               s->name << ": " << i0.size() << " vs " << i21.size() << " items" );
+
+        double worst = 0.0;
+
+        for( size_t k = 0; k < i0.size(); k++ )
+        {
+            BOOST_CHECK_EQUAL( i0[k].kind, i21[k].kind );
+            BOOST_CHECK( i0[k].sizes == i21[k].sizes );
+            BOOST_REQUIRE_EQUAL( i0[k].pts.size(), i21[k].pts.size() );
+
+            for( size_t p = 0; p < i0[k].pts.size(); p++ )
+            {
+                const double d = ( VECTOR2D( i0[k].pts[p] ) - VECTOR2D( i21[k].pts[p] ) ).EuclideanNorm();
+                worst = std::max( worst, d );
+                BOOST_CHECK_MESSAGE( d <= 5.0, s->name << " item " << k << " (" << i0[k].kind
+                                                       << ") point " << p << " off by " << d
+                                                       << " nm" );
+            }
+        }
+
+        BOOST_TEST_MESSAGE( s->name << ": " << i0.size() << " items, worst " << worst << " nm" );
+
+        // DRC of the turned run on a fresh copy of the board
+        SETTINGS_MANAGER       settingsManager;
+        std::unique_ptr<BOARD> board;
+        LoadBoard( settingsManager, BOARD_NAME, board );
+        BOOST_REQUIRE( board );
+
+        ApplyToBoard( *board, r21 );
+
+        for( const std::shared_ptr<DRC_ITEM>& v : CopperDrc( *board ) )
+            BOOST_ERROR( s->name << " at 21 degrees: " << v->GetErrorMessage( false ).ToStdString() );
+    }
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
