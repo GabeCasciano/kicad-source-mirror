@@ -22,6 +22,7 @@ include_directories(
 set( PCBNEW_PNS_SRCS
     time_limit.cpp
     pns_frame.cpp
+    pns_any_angle_geom.cpp
     pns_kicad_iface.cpp
     pns_algo_base.cpp
     pns_arc.cpp
@@ -64,6 +65,7 @@ set( PCBNEW_PNS_SRCS
 set( PCBNEW_PNS_QA_SRCS
     time_limit.cpp
     pns_frame.cpp
+    pns_any_angle_geom.cpp
     pns_kicad_iface.cpp
     pns_algo_base.cpp
     pns_arc.cpp
