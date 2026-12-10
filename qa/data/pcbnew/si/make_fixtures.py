@@ -47,11 +47,13 @@ class Board:
         n = self.net( name )
         return f'(net {n} "{self.nets[n]}")'
 
-    def footprint( self, ref, value, at, pads, layer="F.Cu", lib="SI:R_0402" ):
+    def footprint( self, ref, value, at, pads, layer="F.Cu", lib="SI:R_0402", dnp=False ):
         """pads: list of (number, (dx, dy), (w, h), net)"""
         x, y = at
         out = [ f'\t(footprint "{lib}"', f'\t\t(layer "{layer}")', f'\t\t(uuid "{self.uid()}")',
                 f'\t\t(at {fmt( x )} {fmt( y )})' ]
+        if dnp:
+            out.append( '\t\t(attr smd dnp)' )
         side = "F" if layer == "F.Cu" else "B"
         for prop, text, dy in ( ( "Reference", ref, -1.2 ), ( "Value", value, 1.2 ) ):
             out += [ f'\t\t(property "{prop}" "{text}"', f'\t\t\t(at 0 {fmt( dy )} 0)',
@@ -65,10 +67,10 @@ class Board:
         out.append( '\t)' )
         self.items.append( "\n".join( out ) )
 
-    def r0402( self, ref, value, pad1, net1, pad2_dir=( -1, 0 ), net2=None ):
+    def r0402( self, ref, value, pad1, net1, pad2_dir=( -1, 0 ), net2=None, size=( 0.5, 0.5 ), dnp=False ):
         """A 2-pad part with pad 1 at pad1 and pad 2 1 mm away in pad2_dir"""
-        self.footprint( ref, value, pad1, [ ( "1", ( 0, 0 ), ( 0.5, 0.5 ), net1 ),
-                                            ( "2", pad2_dir, ( 0.5, 0.5 ), net2 ) ] )
+        self.footprint( ref, value, pad1, [ ( "1", ( 0, 0 ), size, net1 ),
+                                            ( "2", pad2_dir, size, net2 ) ], dnp=dnp )
 
     def segment( self, a, b, net, width=0.2, layer="F.Cu" ):
         self.items.append( f'\t(segment (start {fmt( a[0] )} {fmt( a[1] )}) (end {fmt( b[0] )} {fmt( b[1] )})'
@@ -219,6 +221,55 @@ def si_line_50ohm():
     b.write()
 
 
+def xsignals_auto( pro ):
+    """feature 4's xSignals on (Auto), so series parts join chains"""
+    pro["kicad_custom_xsignals"] = { "chain_names": {}, "mode": "auto", "terminals": {}, "version": 1 }
+
+
+def si_chain():
+    b = Board( "si_chain" )
+
+    # U1.1 (0,0) -> 20 mm NET_A -> R1 (33R) -> 30 mm NET_B -> U2.1 (51,0)
+    chip4( b, "U1", ( 0, 0 ), [ ( "1", ( 0, 0 ), "NET_A" ), ( "2", ( -1, 0 ), None ), ( "3", ( -1, 1 ), None ),
+                                ( "4", ( 0, 1 ), None ) ] )
+    b.r0402( "R1", "33R", ( 20, 0 ), "NET_A", ( 1, 0 ), "NET_B" )
+    b.segment( ( 0, 0 ), ( 20, 0 ), "NET_A" )
+    b.segment( ( 21, 0 ), ( 51, 0 ), "NET_B" )
+    chip4( b, "U2", ( 51, 0 ), [ ( "1", ( 0, 0 ), "NET_B" ), ( "2", ( 1, 0 ), None ), ( "3", ( 1, 1 ), None ),
+                                 ( "4", ( 0, 1 ), None ) ] )
+
+    # Third chain, R2 = 0R: U3.1 (0,10) -> NET_C -> R2 -> NET_D -> U4.1 (21,10)
+    # Fourth, R3 valued "DNP" (text only, so it still bridges): U5 -> NET_E -> R3 -> NET_F -> U6
+    # Fifth, R4 with the DNP attribute (never bridges): U7 -> NET_G -> R4 -> NET_H -> U8
+    for y, ( ua, ub ), ref, value, ( n1, n2 ), dnp in (
+            ( 10, ( "U3", "U4" ), "R2", "0R", ( "NET_C", "NET_D" ), False ),
+            ( 20, ( "U5", "U6" ), "R3", "DNP", ( "NET_E", "NET_F" ), False ),
+            ( 30, ( "U7", "U8" ), "R4", "10k", ( "NET_G", "NET_H" ), True ) ):
+        chip4( b, ua, ( 0, y ), [ ( "1", ( 0, 0 ), n1 ), ( "2", ( -1, 0 ), None ), ( "3", ( -1, 1 ), None ),
+                                  ( "4", ( 0, 1 ), None ) ] )
+        b.r0402( ref, value, ( 10, y ), n1, ( 1, 0 ), n2, dnp=dnp )
+        b.segment( ( 0, y ), ( 10, y ), n1 )
+        b.segment( ( 11, y ), ( 21, y ), n2 )
+        chip4( b, ub, ( 21, y ), [ ( "1", ( 0, 0 ), n2 ), ( "2", ( 1, 0 ), None ), ( "3", ( 1, 1 ), None ),
+                                   ( "4", ( 0, 1 ), None ) ] )
+
+    # DP_P/DP_N (0.2 mm, gap 0.15 mm) from U9 through C1/C2 (100n) to DPC_P/DPC_N and U10:
+    # 20 mm before the caps, 20 mm after
+    chip4( b, "U9", ( 0, 40 ), [ ( "1", ( 0, 0 ), "DP_P" ), ( "2", ( 0, 0.35 ), "DP_N" ),
+                                 ( "3", ( -1, 0 ), None ), ( "4", ( -1, 0.35 ), None ) ], size=( 0.25, 0.25 ) )
+    b.r0402( "C1", "100n", ( 20, 40 ), "DP_P", ( 1, 0 ), "DPC_P", size=( 0.25, 0.25 ) )
+    b.r0402( "C2", "100n", ( 20, 40.35 ), "DP_N", ( 1, 0 ), "DPC_N", size=( 0.25, 0.25 ) )
+    b.segment( ( 0, 40 ), ( 20, 40 ), "DP_P" )
+    b.segment( ( 0, 40.35 ), ( 20, 40.35 ), "DP_N" )
+    b.segment( ( 21, 40 ), ( 41, 40 ), "DPC_P" )
+    b.segment( ( 21, 40.35 ), ( 41, 40.35 ), "DPC_N" )
+    chip4( b, "U10", ( 41, 40 ), [ ( "1", ( 0, 0 ), "DPC_P" ), ( "2", ( 0, 0.35 ), "DPC_N" ),
+                                   ( "3", ( 1, 0 ), None ), ( "4", ( 1, 0.35 ), None ) ], size=( 0.25, 0.25 ) )
+
+    b.write( xsignals_auto )
+
+
 if __name__ == "__main__":
     si_topology()
     si_line_50ohm()
+    si_chain()

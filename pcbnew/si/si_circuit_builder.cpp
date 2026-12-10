@@ -70,6 +70,7 @@ private:
     void addVias();
     bool addEdges();
     bool addEndpoints();
+    bool addSeriesParts();
     void finish();
 
     double viaEpsR( const PCB_VIA& aVia ) const;
@@ -519,6 +520,77 @@ bool CIRCUIT_BUILDER::addEndpoints()
 }
 
 
+bool CIRCUIT_BUILDER::addSeriesParts()
+{
+    SI_CIRCUIT& c = m_result.circuit;
+
+    for( const SI_SERIES_PART& part : m_chain.parts )
+    {
+        if( !part.part || !part.a || !part.b )
+            continue;
+
+        wxString ref = part.part->GetReference();
+        auto     a = m_result.padNodes.find( SiPadName( *part.a ) );
+        auto     b = m_result.padNodes.find( SiPadName( *part.b ) );
+
+        if( a == m_result.padNodes.end() || b == m_result.padNodes.end() )
+            continue;   // a pad the topology didn't reach is already an error
+
+        // The kind by reference prefix: R, C, L; anything else (FB, JP, …) is a short
+        wxString prefix;
+
+        for( wxUniChar ch : ref )
+        {
+            if( !wxIsalpha( ch ) )
+                break;
+
+            prefix << ch;
+        }
+
+        prefix.MakeUpper();
+
+        SI_LUMPED::KIND kind = SI_LUMPED::KIND::R;
+        std::string     label = "series " + ref.ToStdString();
+
+        if( prefix == wxS( "C" ) )
+            kind = SI_LUMPED::KIND::C;
+        else if( prefix == wxS( "L" ) )
+            kind = SI_LUMPED::KIND::L;
+        else if( prefix != wxS( "R" ) )
+        {
+            m_result.warnings.push_back( wxString::Format( _( "%s treated as a short." ), ref ) );
+            c.lumped.push_back( { SI_LUMPED::KIND::R, a->second, b->second, 1e-3, label } );
+            continue;
+        }
+
+        std::optional<double> value;
+        auto                  over = m_setup.seriesValues.find( ref );
+
+        if( over != m_setup.seriesValues.end() )
+            value = over->second;
+        else
+            value = SiParseComponentValue( std::string( part.part->GetValue().ToUTF8() ) );
+
+        if( !value || *value < 0 || ( kind != SI_LUMPED::KIND::R && *value == 0 ) )
+        {
+            m_result.error = wxString::Format( _( "Set a value for %s." ), ref );
+            return false;
+        }
+
+        if( kind == SI_LUMPED::KIND::R )
+            value = std::max( *value, 1e-3 );   // 0 ohm: a short ngspice can solve
+
+        c.lumped.push_back( { kind, a->second, b->second, *value, label } );
+
+        // A series capacitor leaves the far side without a DC path, which ngspice can't solve
+        if( kind == SI_LUMPED::KIND::C )
+            c.lumped.push_back( { SI_LUMPED::KIND::R, a->second, b->second, 1e9, label + " DC path" } );
+    }
+
+    return true;
+}
+
+
 void CIRCUIT_BUILDER::finish()
 {
     SI_CIRCUIT& c = m_result.circuit;
@@ -546,7 +618,7 @@ SI_BUILD_RESULT CIRCUIT_BUILDER::Build()
 
     addVias();
 
-    if( !addEdges() || !addEndpoints() )
+    if( !addEdges() || !addSeriesParts() || !addEndpoints() )
     {
         m_result.circuit = SI_CIRCUIT();
         return std::move( m_result );

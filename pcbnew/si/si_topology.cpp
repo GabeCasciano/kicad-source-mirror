@@ -32,6 +32,7 @@
 #include <board.h>
 #include <connectivity/connectivity_data.h>
 #include <drc/diff_pair_coupling_geometry.h>
+#include <drc/drc_engine.h>
 #include <footprint.h>
 #include <geometry/seg.h>
 #include <geometry/shape_arc.h>
@@ -42,6 +43,7 @@
 #include <pad.h>
 #include <pcb_track.h>
 #include <string_utils.h>
+#include <xsignals/net_chains.h>
 #include <zone.h>
 
 
@@ -221,6 +223,7 @@ private:
     int  viaNodeAt( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode ) const;
     void splitAtJunctions();
     void splitCoupled();
+    void findPartners();
     void findCouplings( std::vector<COUPLING>& aOut );
     void clipAndMeasure( std::vector<SI_TOPO_EDGE>& aEdges );
     void simplify( std::vector<SI_TOPO_EDGE>& aEdges );
@@ -235,6 +238,7 @@ private:
     std::vector<PIECE>      m_pieces;
     std::map<const PAD*, int>     m_padNode;
     std::map<const PCB_VIA*, int> m_viaNode;
+    std::set<std::pair<int, int>> m_partners;   ///< (P-like, N-like) nets whose runs couple
     SI_TOPOLOGY             m_topo;
 };
 
@@ -537,6 +541,55 @@ void TOPOLOGY_BUILDER::splitAtJunctions()
 }
 
 
+void TOPOLOGY_BUILDER::findPartners()
+{
+    // Two nets: the pair asked for.  More (a pair's chains through series parts): nets at the
+    // same place in feature 4's coupled chains, or named as a pair (DP_P / DP_N)
+    if( m_nets.size() == 2 )
+    {
+        m_partners.insert( { m_nets[0], m_nets[1] } );
+        return;
+    }
+
+    const NET_CHAINS& chains = m_board.GetNetChains();
+
+    for( int a : m_nets )
+    {
+        for( int b : m_nets )
+        {
+            if( a == b || m_partners.count( { b, a } ) )
+                continue;
+
+            const NET_CHAIN* ca = chains.ForNet( a );
+            const NET_CHAIN* cb = chains.ForNet( b );
+
+            if( ca && cb && chains.Coupled( *ca ) == cb && ca->members.size() == cb->members.size() )
+            {
+                for( size_t i = 0; i < ca->members.size(); ++i )
+                {
+                    if( ca->members[i] && cb->members[i] && ca->members[i]->GetNetCode() == a
+                        && cb->members[i]->GetNetCode() == b )
+                    {
+                        m_partners.insert( { a, b } );
+                    }
+                }
+            }
+
+            const NETINFO_ITEM* na = m_board.FindNet( a );
+            wxString            complement, base;
+
+            if( na && DRC_ENGINE::MatchDpSuffix( na->GetNetname(), complement, base ) != 0 )
+            {
+                const NETINFO_ITEM* nb = m_board.FindNet( b );
+
+                if( nb && nb->GetNetname() == complement )
+                    m_partners.insert( { a, b } );
+            }
+        }
+    }
+}
+
+
 void TOPOLOGY_BUILDER::findCouplings( std::vector<COUPLING>& aOut )
 {
     struct COUPLING_CANDIDATE
@@ -551,14 +604,11 @@ void TOPOLOGY_BUILDER::findCouplings( std::vector<COUPLING>& aOut )
     {
         const PIECE& p = m_pieces[i];
 
-        if( p.netCode != m_nets[0] )
-            continue;
-
         for( size_t j = 0; j < m_pieces.size(); ++j )
         {
             const PIECE& n = m_pieces[j];
 
-            if( n.netCode != m_nets[1] || n.layer != p.layer )
+            if( n.layer != p.layer || !m_partners.count( { p.netCode, n.netCode } ) )
                 continue;
 
             bool pArc = p.chain.ArcCount() > 0;
@@ -1074,8 +1124,11 @@ SI_TOPOLOGY TOPOLOGY_BUILDER::Build( bool aDetectCoupling )
     addPadAndViaNodes();
     splitAtJunctions();
 
-    if( aDetectCoupling && m_nets.size() == 2 )
+    if( aDetectCoupling && m_nets.size() >= 2 )
+    {
+        findPartners();
         splitCoupled();
+    }
 
     std::vector<SI_TOPO_EDGE> edges;
     clipAndMeasure( edges );

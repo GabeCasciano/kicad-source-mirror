@@ -543,6 +543,7 @@ set( PCBNEW_SI_SRCS
     si/si_line_params.cpp
     si/si_setup.cpp
     si/si_circuit_builder.cpp
+    si/si_chain.cpp
     )
 
 set( PCBNEW_SRCS

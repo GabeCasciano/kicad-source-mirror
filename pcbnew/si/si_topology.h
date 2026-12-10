@@ -94,8 +94,9 @@ wxString SiPadName( const PAD& aPad );
 
 
 /**
- * The graph of the nets @a aNetCodes.  With @a aDetectCoupling (two nets: P then N), parallel
- * P and N runs on one layer become partner edges.
+ * The graph of the nets @a aNetCodes.  With @a aDetectCoupling, parallel
+ * runs of a pair's two nets on one layer become partner edges: two nets are the pair; with more
+ * (a pair's chains), nets at one place in feature 4's coupled chains or named as a pair.
  */
 SI_TOPOLOGY SiBuildTopology( const BOARD& aBoard, const std::vector<int>& aNetCodes, bool aDetectCoupling );
 
