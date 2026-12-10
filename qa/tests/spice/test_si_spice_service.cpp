@@ -195,6 +195,7 @@ BOOST_AUTO_TEST_CASE( KifaceExportsEntryPoints )
     // eeschema's IfaceOrAddress() hands these ids to SiKifaceAddress() (qa_spice has a mock
     // Kiface(), so the dispatch is tested here)
     BOOST_CHECK( SiKifaceAddress( KIFACE_SI_SPICE_RUN ) == reinterpret_cast<void*>( &SiSpiceRun ) );
+    BOOST_CHECK( SiKifaceAddress( KIFACE_SI_IBIS_SUBCKT ) == reinterpret_cast<void*>( &SiIbisSubckt ) );
     BOOST_CHECK( SiKifaceAddress( KIFACE_NETLIST_SCHEMATIC ) == nullptr );
 }
 

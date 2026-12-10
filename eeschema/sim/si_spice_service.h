@@ -48,6 +48,23 @@ class PROGRESS_REPORTER;
 bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PROGRESS_REPORTER* aProgress );
 
 /**
+ * An IBIS pin as a SPICE subcircuit (KIBIS), as eeschema's simulator builds it.
+ *
+ * Request  {"file": str, "component": str, "pin": str, "model": str ("" = the pin's model),
+ *           "role": "driver"|"receiver", "corner": "typ"|"min"|"max", "inverted": bool,
+ *           "delay": s, "duration": s, "cache_dir": str ("" = the user cache's ibis folder)}
+ * Response {"ok": bool, "error": ""|"request"|"no_simulator"|"busy"|"ibis", "message": str,
+ *           "subckt_name": str, "subckt": str, "pins": ["GND", "PIN"]}
+ *
+ * A driver switches once, after "delay", and stays switched for "duration" (KIBIS's
+ * rectangular waveform, one cycle).  KIBIS runs ngspice to fit the driver's waveforms, so this
+ * takes the simulator as SiSpiceRun does and refuses ("busy") while eeschema's runs.
+ *
+ * @return the response's "ok".
+ */
+bool SiIbisSubckt( const std::string& aRequestJson, std::string& aResponseJson );
+
+/**
  * The address of the SI entry point for a KIFACE_ADDR_ID (KIFACE_SI_SPICE_RUN, …), or nullptr
  * for any other id.  eeschema's KIFACE::IfaceOrAddress() asks this first.
  */

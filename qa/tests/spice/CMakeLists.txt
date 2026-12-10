@@ -71,6 +71,7 @@ set( QA_SPICE_SRCS
     si_test_sim.cpp
     test_si_reflection.cpp
     test_si_spice_service.cpp
+    test_si_ibis.cpp
 )
 
 if( WIN32 )

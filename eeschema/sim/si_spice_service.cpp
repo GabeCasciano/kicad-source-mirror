@@ -23,12 +23,15 @@
 #include <condition_variable>
 #include <mutex>
 
+#include <wx/filename.h>
 #include <wx/utils.h>
 
 #include <json_common.h>
 #include <kiface_ids.h>
+#include <paths.h>
 #include <progress_reporter.h>
 #include <reporter.h>
+#include <sim/kibis/kibis.h>
 #include <sim/spice_simulator.h>
 
 
@@ -129,6 +132,7 @@ public:
     void            SetRan() { m_ran = true; }
     const wxString& OldPlot() const { return m_oldPlot; }
     std::string     Log() const { return m_reporter.Text(); }
+    REPORTER&       Reporter() { return m_reporter; }
 
 private:
     SPICE_SIMULATOR&    m_sim;
@@ -281,11 +285,171 @@ bool SiSpiceRun( const std::string& aRequestJson, std::string& aResponseJson, PR
 }
 
 
+bool SiIbisSubckt( const std::string& aRequestJson, std::string& aResponseJson )
+{
+    nlohmann::json out = { { "ok", false },          { "error", "" },  { "message", "" },
+                           { "subckt_name", "" },    { "subckt", "" }, { "pins", nlohmann::json::array() } };
+
+    std::string file, component, pin, model, role, corner, cacheDir;
+    bool        inverted = false;
+    double      delay = 0, duration = 0;
+
+    try
+    {
+        nlohmann::json request = nlohmann::json::parse( aRequestJson );
+        file = request.at( "file" ).get<std::string>();
+        component = request.at( "component" ).get<std::string>();
+        pin = request.at( "pin" ).get<std::string>();
+        model = request.value( "model", std::string() );
+        role = request.value( "role", std::string( "driver" ) );
+        corner = request.value( "corner", std::string( "typ" ) );
+        inverted = request.value( "inverted", false );
+        delay = request.value( "delay", 0.0 );
+        duration = request.value( "duration", 100e-9 );
+        cacheDir = request.value( "cache_dir", std::string() );
+    }
+    catch( const std::exception& e )
+    {
+        return respond( out, aResponseJson, "request", std::string( "Bad request: " ) + e.what() );
+    }
+
+    if( cacheDir.empty() )
+    {
+        wxFileName dir;
+        dir.AssignDir( PATHS::GetUserCachePath() );
+        dir.AppendDir( wxT( "ibis" ) );
+        dir.Mkdir( wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL );
+        cacheDir = std::string( dir.GetFullPath().ToUTF8() );
+    }
+    else if( cacheDir.back() != '/' && cacheDir.back() != '\\' )
+    {
+        cacheDir += (char) wxFileName::GetPathSeparator();
+    }
+
+    std::shared_ptr<SPICE_SIMULATOR> sim = SIMULATOR::CreateInstance( "ngspice" );
+
+    if( !sim )
+        return respond( out, aResponseJson, "no_simulator", "ngspice could not be loaded." );
+
+    std::unique_lock<std::mutex> lock( sim->GetMutex(), std::try_to_lock );
+
+    if( !lock.owns_lock() || sim->IsRunning() )
+        return respond( out, aResponseJson, "busy", "The simulator is running." );
+
+    SI_SIM_GUARD guard( *sim );
+    std::string  error, message;
+    std::string  name, text;
+
+    auto fail = [&]( const wxString& aMessage )
+    {
+        error = "ibis";
+        message = std::string( aMessage.ToUTF8() );
+    };
+
+    try
+    {
+        KIBIS kibis( file, &guard.Reporter() );
+        kibis.m_cacheDir = cacheDir;
+
+        KIBIS_COMPONENT* kcomp = kibis.m_valid ? kibis.GetComponent( component ) : nullptr;
+        KIBIS_PIN*       kpin = kcomp ? kcomp->GetPin( pin ) : nullptr;
+
+        if( model.empty() && kpin && !kpin->m_models.empty() && kpin->m_models.front() )
+            model = kpin->m_models.front()->m_name;
+
+        KIBIS_MODEL* kmodel = kpin ? kibis.GetModel( model ) : nullptr;
+
+        if( !kibis.m_valid )
+            fail( wxString::Format( wxS( "Invalid IBIS file '%s'." ), wxString::FromUTF8( file ) ) );
+        else if( !kcomp || !kcomp->m_valid )
+            fail( wxString::Format( wxS( "No IBIS component '%s' in '%s'." ), wxString::FromUTF8( component ),
+                                    wxString::FromUTF8( file ) ) );
+        else if( !kpin || !kpin->m_valid )
+            fail( wxString::Format( wxS( "No IBIS pin '%s' in component '%s'." ), wxString::FromUTF8( pin ),
+                                    wxString::FromUTF8( component ) ) );
+        else if( !kmodel || !kmodel->m_valid )
+            fail( wxString::Format( wxS( "No IBIS model '%s' for pin '%s'." ), wxString::FromUTF8( model ),
+                                    wxString::FromUTF8( pin ) ) );
+
+        if( error.empty() )
+        {
+            KIBIS_PARAMETER params;
+
+            for( IBIS_CORNER* c : { &params.m_Rpin, &params.m_Lpin, &params.m_Cpin, &params.m_Ccomp,
+                                    &params.m_supply } )
+            {
+                params.SetCornerFromString( *c, corner );
+            }
+
+            // A SPICE name from the pin and the model: [A-Za-z0-9_]
+            name = "ibis_" + component + "_" + pin + "_" + model + ( role == "driver" ? "_drv" : "_rx" )
+                   + ( inverted ? "_inv" : "" );
+
+            for( char& ch : name )
+            {
+                if( !std::isalnum( (unsigned char) ch ) )
+                    ch = '_';
+            }
+
+            bool ok = false;
+
+            if( role == "driver" )
+            {
+                KIBIS_WAVEFORM_RECTANGULAR wave( kibis );
+                wave.m_ton = duration;
+                wave.m_toff = duration;
+                wave.m_delay = delay;
+                wave.m_cycles = 1;
+                wave.inverted = inverted;
+                params.m_waveform = &wave;
+
+                // KIBIS runs ngspice in the foreground (LoadNetlist), so there is no background
+                // run for the guard to wait for
+                ok = kpin->writeSpiceDriver( text, name, *kmodel, params );
+                params.m_waveform = nullptr;
+            }
+            else
+            {
+                ok = kpin->writeSpiceDevice( text, name, *kmodel, params );
+            }
+
+            if( !ok || text.find( ".SUBCKT" ) == std::string::npos )
+                fail( wxString::Format( wxS( "KIBIS could not model pin '%s' with '%s'.\n%s" ),
+                                        wxString::FromUTF8( pin ), wxString::FromUTF8( model ),
+                                        wxString::FromUTF8( guard.Log() ) ) );
+        }
+    }
+    catch( const std::exception& e )
+    {
+        fail( wxString::Format( wxS( "KIBIS failed: %s" ), wxString::FromUTF8( e.what() ) ) );
+    }
+
+    // KIBIS's own runs leave plots behind; put eeschema's current plot back
+    wxString newPlot = sim->CurrentPlotName();
+
+    if( !newPlot.IsEmpty() && newPlot != guard.OldPlot() && newPlot != wxS( "const" ) )
+        sim->Command( "destroy " + std::string( newPlot.ToUTF8() ) );
+
+    if( !guard.OldPlot().IsEmpty() && guard.OldPlot() != wxS( "const" ) )
+        sim->Command( "setplot " + std::string( guard.OldPlot().ToUTF8() ) );
+
+    if( error.empty() )
+    {
+        out["subckt_name"] = name;
+        out["subckt"] = text;
+        out["pins"] = { "GND", "PIN" };
+    }
+
+    return respond( out, aResponseJson, error, message );
+}
+
+
 void* SiKifaceAddress( int aDataId )
 {
     switch( aDataId )
     {
-    case KIFACE_SI_SPICE_RUN: return reinterpret_cast<void*>( &SiSpiceRun );
+    case KIFACE_SI_SPICE_RUN:    return reinterpret_cast<void*>( &SiSpiceRun );
+    case KIFACE_SI_IBIS_SUBCKT:  return reinterpret_cast<void*>( &SiIbisSubckt );
     default: return nullptr;
     }
 }
