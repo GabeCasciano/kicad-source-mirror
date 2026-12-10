@@ -268,5 +268,109 @@ BOOST_AUTO_TEST_CASE( ZonesIgnored )
     BOOST_CHECK_LE( std::abs( t.edges[0].length - 100 * (int64_t) MM ), UM );
 }
 
+BOOST_AUTO_TEST_CASE( DiffPairCoupledSpan )
+{
+    SI_TOPOLOGY t = BuildPair( true );
+    int         p = NetCode( wxS( "DP_P" ) );
+    int         n = NetCode( wxS( "DP_N" ) );
+    int         coupled = 0;
+
+    for( const SI_TOPO_EDGE& edge : t.edges )
+    {
+        if( edge.netCode != p || edge.partner < 0 )
+            continue;
+
+        ++coupled;
+        BOOST_REQUIRE_LT( edge.partner, (int) t.edges.size() );
+        const SI_TOPO_EDGE& other = t.edges[edge.partner];
+
+        BOOST_CHECK_EQUAL( other.netCode, n );
+        BOOST_CHECK_EQUAL( other.partner, &edge - t.edges.data() );
+        BOOST_CHECK_LE( std::abs( edge.length - 50 * (int64_t) MM ), UM );
+        BOOST_CHECK_LE( std::abs( other.length - 50 * (int64_t) MM ), UM );
+        BOOST_CHECK_LE( std::abs( edge.gap - 150 * UM ), UM );
+        BOOST_CHECK_LE( std::abs( other.gap - 150 * UM ), UM );
+    }
+
+    BOOST_CHECK_EQUAL( coupled, 1 );
+
+    std::vector<int64_t> pFree, nFree;
+
+    for( const SI_TOPO_EDGE& edge : t.edges )
+    {
+        if( edge.partner < 0 )
+            ( edge.netCode == p ? pFree : nFree ).push_back( edge.length );
+    }
+
+    BOOST_REQUIRE_EQUAL( pFree.size(), 1u );
+    BOOST_REQUIRE_EQUAL( nFree.size(), 1u );
+    BOOST_CHECK_LE( std::abs( pFree[0] - 5 * (int64_t) MM ), UM );
+    BOOST_CHECK_LE( std::abs( nFree[0] - 4650 * (int64_t) UM ), UM );
+    BOOST_CHECK( t.unreachedPads.empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( CouplingOffKeepsRuns )
+{
+    SI_TOPOLOGY t = BuildPair( false );
+    int         p = NetCode( wxS( "DP_P" ) );
+
+    std::vector<int64_t> lengths = sortedLengths( t, p );
+    BOOST_REQUIRE_EQUAL( lengths.size(), 1u );
+    BOOST_CHECK_LE( std::abs( lengths[0] - 55 * (int64_t) MM ), UM );
+
+    for( const SI_TOPO_EDGE& edge : t.edges )
+        BOOST_CHECK_EQUAL( edge.partner, -1 );
+}
+
+/// Two quarter arcs about (0,0) of radius 10 mm and 10 mm + aDr, the second about (aShift, 0)
+static std::unique_ptr<BOARD> arcPair( int aDr, int aShift )
+{
+    auto board = std::make_unique<BOARD>();
+    int  code = 1;
+
+    for( int r : { 10 * MM, 10 * MM + aDr } )
+    {
+        NETINFO_ITEM* net = new NETINFO_ITEM( board.get(), r == 10 * MM ? wxS( "AP" ) : wxS( "AN" ), code++ );
+        board->Add( net );
+
+        VECTOR2I c( r == 10 * MM ? 0 : aShift, 0 );
+        PCB_ARC* arc = new PCB_ARC( board.get() );
+        arc->SetStart( c + VECTOR2I( r, 0 ) );
+        arc->SetMid( c + VECTOR2I( KiROUND( r * M_SQRT1_2 ), KiROUND( r * M_SQRT1_2 ) ) );
+        arc->SetEnd( c + VECTOR2I( 0, r ) );
+        arc->SetWidth( 200 * UM );
+        arc->SetLayer( F_Cu );
+        arc->SetNet( net );
+        board->Add( arc );
+    }
+
+    board->BuildConnectivity();
+    return board;
+}
+
+
+BOOST_AUTO_TEST_CASE( ConcentricArcsCouple )
+{
+    std::unique_ptr<BOARD> board = arcPair( 350 * UM, 0 );
+    SI_TOPOLOGY            t = SiBuildTopology( *board, { 1, 2 }, true );
+
+    BOOST_REQUIRE_EQUAL( t.edges.size(), 2u );
+
+    for( const SI_TOPO_EDGE& edge : t.edges )
+    {
+        BOOST_CHECK_GE( edge.partner, 0 );
+        BOOST_CHECK_LE( std::abs( edge.gap - 150 * UM ), UM );
+    }
+
+    const SI_TOPO_EDGE& inner = t.edges[0].netCode == 1 ? t.edges[0] : t.edges[1];
+    BOOST_CHECK_LE( std::abs( (double) inner.length - M_PI / 2 * 10 * MM ), 2 * UM );
+
+    std::unique_ptr<BOARD> shifted = arcPair( 350 * UM, 20 * UM );
+
+    for( const SI_TOPO_EDGE& edge : SiBuildTopology( *shifted, { 1, 2 }, true ).edges )
+        BOOST_CHECK_EQUAL( edge.partner, -1 );
+}
+
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -20,6 +20,8 @@
 #include <si/si_topology.h>
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <map>
 #include <numeric>
 #include <set>
@@ -29,6 +31,7 @@
 
 #include <board.h>
 #include <connectivity/connectivity_data.h>
+#include <drc/diff_pair_coupling_geometry.h>
 #include <footprint.h>
 #include <geometry/seg.h>
 #include <geometry/shape_arc.h>
@@ -70,6 +73,11 @@ namespace
 const int SHORT_EDGE = 1000;    ///< nm: edges shorter than 1 µm are dropped
 const int END_MATCH = 1000;     ///< nm: track ends this close are one node
 
+const int    MIN_COUPLED = 100000;     ///< nm: shorter facing parts don't couple
+const double MAX_GAP_RATIO = 3.0;      ///< coupled when gap <= 3 x the wider width
+const double PARALLEL_SIN = std::sin( M_PI / 180.0 );   ///< segments within 1° are parallel
+const int    CONCENTRIC = 1000;        ///< nm: arcs couple only about one centre
+
 
 /// One track, or the part of one between split points
 struct PIECE
@@ -80,9 +88,117 @@ struct PIECE
     PCB_LAYER_ID     layer = UNDEFINED_LAYER;
     int              width = 0;
     int              nodeA = -1, nodeB = -1;
-    int              partner = -1;          ///< piece index (Task 9)
+    int              partner = -1;          ///< piece index of the coupled piece
     int              gap = 0;
 };
+
+
+/// The part [s0, s1] (distance along the piece from its start) of a piece coupled to another
+struct COUPLING
+{
+    int    piece = -1;
+    double s0 = 0, s1 = 0;
+    int    id = -1;
+    int    gap = 0;
+};
+
+
+/// A piece's arc as centre, radius, start angle, direction (+1 or -1, plain atan2 angles) and sweep
+struct ARC_FRAME
+{
+    VECTOR2D c;
+    double   r = 0, start = 0, dir = 1, sweep = 0;
+
+    explicit ARC_FRAME( const SHAPE_ARC& aArc ) :
+            c( aArc.GetCenter() ),
+            r( aArc.GetRadius() )
+    {
+        start = angleOf( aArc.GetP0() );
+        double mid = norm( angleOf( aArc.GetArcMid() ) - start );
+        double end = norm( angleOf( aArc.GetP1() ) - start );
+
+        dir = mid < end ? 1 : -1;
+        sweep = dir > 0 ? end : 2 * M_PI - end;
+    }
+
+    static double norm( double a )
+    {
+        a = std::fmod( a, 2 * M_PI );
+        return a < 0 ? a + 2 * M_PI : a;
+    }
+
+    double angleOf( const VECTOR2I& p ) const { return std::atan2( p.y - c.y, p.x - c.x ); }
+
+    /// Distance along the arc from its start to @a p's angle (the nearer end when outside)
+    double DistanceTo( const VECTOR2I& p ) const
+    {
+        double a = norm( dir * ( angleOf( p ) - start ) );
+
+        if( a > sweep )
+            a = ( a - sweep < 2 * M_PI - a ) ? sweep : 0;
+
+        return a * r;
+    }
+
+    VECTOR2I At( double s ) const
+    {
+        double t = start + dir * s / r;
+        return KiROUND( c + VECTOR2D( std::cos( t ), std::sin( t ) ) * r );
+    }
+};
+
+
+/// Distance along a piece's track (a segment or one arc) from its start to the point nearest @a aPt
+double distanceAlong( const PIECE& aPiece, const VECTOR2I& aPt )
+{
+    if( aPiece.chain.ArcCount() > 0 )
+        return ARC_FRAME( aPiece.chain.Arc( 0 ) ).DistanceTo( aPt );
+
+    VECTOR2D a = aPiece.chain.CPoint( 0 );
+    VECTOR2D d = VECTOR2D( aPiece.chain.CLastPoint() ) - a;
+    double   len = d.EuclideanNorm();
+
+    return len <= 0 ? 0 : std::clamp( ( VECTOR2D( aPt ) - a ).Dot( d ) / len, 0.0, len );
+}
+
+
+double pieceLength( const PIECE& aPiece )
+{
+    if( aPiece.chain.ArcCount() > 0 )
+    {
+        ARC_FRAME f( aPiece.chain.Arc( 0 ) );
+        return f.sweep * f.r;
+    }
+
+    return ( VECTOR2D( aPiece.chain.CLastPoint() ) - VECTOR2D( aPiece.chain.CPoint( 0 ) ) ).EuclideanNorm();
+}
+
+
+/// The part [s0, s1] of a piece's track
+SHAPE_LINE_CHAIN subChain( const PIECE& aPiece, double aS0, double aS1 )
+{
+    SHAPE_LINE_CHAIN out;
+
+    if( aPiece.chain.ArcCount() > 0 )
+    {
+        ARC_FRAME f( aPiece.chain.Arc( 0 ) );
+        out.Append( SHAPE_ARC( f.At( aS0 ), f.At( ( aS0 + aS1 ) / 2 ), f.At( aS1 ), 0 ) );
+        return out;
+    }
+
+    VECTOR2D a = aPiece.chain.CPoint( 0 );
+    VECTOR2D b = aPiece.chain.CLastPoint();
+    double   len = ( b - a ).EuclideanNorm();
+
+    auto at = [&]( double s )
+    {
+        return len <= 0 ? KiROUND( a ) : KiROUND( a + ( b - a ) * ( s / len ) );
+    };
+
+    out.Append( at( aS0 ) );
+    out.Append( at( aS1 ) );
+    return out;
+}
 
 
 class TOPOLOGY_BUILDER
@@ -100,9 +216,12 @@ private:
     void collect();
     void addPadAndViaNodes();
     int  attach( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode );
+    int  junctionAt( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode );
     int  padNodeAt( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode ) const;
     int  viaNodeAt( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode ) const;
     void splitAtJunctions();
+    void splitCoupled();
+    void findCouplings( std::vector<COUPLING>& aOut );
     void clipAndMeasure( std::vector<SI_TOPO_EDGE>& aEdges );
     void simplify( std::vector<SI_TOPO_EDGE>& aEdges );
     void finish( std::vector<SI_TOPO_EDGE>& aEdges );
@@ -164,11 +283,36 @@ void TOPOLOGY_BUILDER::collect()
         }
     }
 
-    // A stable order (connectivity's isn't): pads by name, tracks and vias by position
+    // A stable order (connectivity's isn't): pads by name, tracks and vias by net and position
     std::sort( m_pads.begin(), m_pads.end(),
                []( const PAD* a, const PAD* b )
                {
                    return StrNumCmp( SiPadName( *a ), SiPadName( *b ), true ) < 0;
+               } );
+
+    auto netIndex = [&]( int aNetCode )
+    {
+        return std::find( m_nets.begin(), m_nets.end(), aNetCode ) - m_nets.begin();
+    };
+
+    std::sort( m_vias.begin(), m_vias.end(),
+               [&]( const PCB_VIA* a, const PCB_VIA* b )
+               {
+                   return std::make_tuple( netIndex( a->GetNetCode() ), a->GetPosition().x, a->GetPosition().y )
+                          < std::make_tuple( netIndex( b->GetNetCode() ), b->GetPosition().x, b->GetPosition().y );
+               } );
+
+    std::sort( m_pieces.begin(), m_pieces.end(),
+               [&]( const PIECE& a, const PIECE& b )
+               {
+                   auto key = [&]( const PIECE& p )
+                   {
+                       return std::make_tuple( netIndex( p.netCode ), (int) p.layer, p.chain.CPoint( 0 ).x,
+                                               p.chain.CPoint( 0 ).y, p.chain.CLastPoint().x,
+                                               p.chain.CLastPoint().y );
+                   };
+
+                   return key( a ) < key( b );
                } );
 }
 
@@ -270,6 +414,12 @@ int TOPOLOGY_BUILDER::attach( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNe
     if( node >= 0 )
         return node;
 
+    return junctionAt( aPos, aLayer, aNetCode );
+}
+
+
+int TOPOLOGY_BUILDER::junctionAt( const VECTOR2I& aPos, PCB_LAYER_ID aLayer, int aNetCode )
+{
     // A track end: the junction node at that point (within END_MATCH), else a new one
     for( size_t i = 0; i < m_topo.nodes.size(); ++i )
     {
@@ -381,6 +531,217 @@ void TOPOLOGY_BUILDER::splitAtJunctions()
         last.nodeA = fromNode;
         last.nodeB = -1;
         out.push_back( last );
+    }
+
+    m_pieces = std::move( out );
+}
+
+
+void TOPOLOGY_BUILDER::findCouplings( std::vector<COUPLING>& aOut )
+{
+    struct COUPLING_CANDIDATE
+    {
+        COUPLING p, n;
+        double   length;
+    };
+
+    std::vector<COUPLING_CANDIDATE> candidates;
+
+    for( size_t i = 0; i < m_pieces.size(); ++i )
+    {
+        const PIECE& p = m_pieces[i];
+
+        if( p.netCode != m_nets[0] )
+            continue;
+
+        for( size_t j = 0; j < m_pieces.size(); ++j )
+        {
+            const PIECE& n = m_pieces[j];
+
+            if( n.netCode != m_nets[1] || n.layer != p.layer )
+                continue;
+
+            bool pArc = p.chain.ArcCount() > 0;
+            bool nArc = n.chain.ArcCount() > 0;
+
+            if( pArc != nArc )
+                continue;
+
+            COUPLING_CANDIDATE c;
+            int       maxGap = KiROUND( MAX_GAP_RATIO * std::max( p.width, n.width ) );
+            double    gap = 0;
+
+            if( !pArc )
+            {
+                SEG      ps( p.chain.CPoint( 0 ), p.chain.CLastPoint() );
+                SEG      ns( n.chain.CPoint( 0 ), n.chain.CLastPoint() );
+                VECTOR2D dp = VECTOR2D( ps.B - ps.A );
+                VECTOR2D dn = VECTOR2D( ns.B - ns.A );
+
+                if( dp.EuclideanNorm() <= 0 || dn.EuclideanNorm() <= 0 )
+                    continue;
+
+                if( std::abs( dp.Cross( dn ) ) > PARALLEL_SIN * dp.EuclideanNorm() * dn.EuclideanNorm() )
+                    continue;
+
+                SEG pClip, nClip;
+
+                if( !DiffPairCommonParallelProjection( ps, ns, pClip, nClip ) || pClip.Length() < MIN_COUPLED )
+                    continue;
+
+                VECTOR2I mid = ( pClip.A + pClip.B ) / 2;
+                gap = ns.LineDistance( mid ) - ( p.width + n.width ) / 2.0;
+
+                c.p = { (int) i, distanceAlong( p, pClip.A ), distanceAlong( p, pClip.B ) };
+                c.n = { (int) j, distanceAlong( n, nClip.A ), distanceAlong( n, nClip.B ) };
+            }
+            else
+            {
+                const PCB_ARC* pa = static_cast<const PCB_ARC*>( p.item );
+                const PCB_ARC* na = static_cast<const PCB_ARC*>( n.item );
+
+                if( ( pa->GetCenter() - na->GetCenter() ).EuclideanNorm() > CONCENTRIC )
+                    continue;
+
+                SHAPE_ARC pClip, nClip;
+
+                if( !DiffPairCommonParallelProjection( *pa, *na, pClip, nClip ) || pClip.GetLength() < MIN_COUPLED )
+                    continue;
+
+                gap = std::abs( pa->GetRadius() - na->GetRadius() ) - ( p.width + n.width ) / 2.0;
+
+                c.p = { (int) i, distanceAlong( p, pClip.GetP0() ), distanceAlong( p, pClip.GetP1() ) };
+                c.n = { (int) j, distanceAlong( n, nClip.GetP0() ), distanceAlong( n, nClip.GetP1() ) };
+            }
+
+            if( gap <= 0 || gap > maxGap )
+                continue;
+
+            for( COUPLING* side : { &c.p, &c.n } )
+            {
+                if( side->s1 < side->s0 )
+                    std::swap( side->s0, side->s1 );
+
+                side->gap = KiROUND( gap );
+            }
+
+            c.length = c.p.s1 - c.p.s0;
+
+            if( c.length >= MIN_COUPLED && c.n.s1 - c.n.s0 >= MIN_COUPLED )
+                candidates.push_back( c );
+        }
+    }
+
+    // The longest couplings win where two would claim the same stretch of track
+    std::stable_sort( candidates.begin(), candidates.end(),
+                      []( const COUPLING_CANDIDATE& a, const COUPLING_CANDIDATE& b )
+                      {
+                          return a.length > b.length;
+                      } );
+
+    auto overlaps = [&]( const COUPLING& c )
+    {
+        for( const COUPLING& o : aOut )
+        {
+            if( o.piece == c.piece && c.s0 < o.s1 - END_MATCH && c.s1 > o.s0 + END_MATCH )
+                return true;
+        }
+
+        return false;
+    };
+
+    int id = 0;
+
+    for( COUPLING_CANDIDATE& c : candidates )
+    {
+        if( overlaps( c.p ) || overlaps( c.n ) )
+            continue;
+
+        c.p.id = c.n.id = id++;
+        aOut.push_back( c.p );
+        aOut.push_back( c.n );
+    }
+}
+
+
+void TOPOLOGY_BUILDER::splitCoupled()
+{
+    std::vector<COUPLING> couplings;
+    findCouplings( couplings );
+
+    if( couplings.empty() )
+        return;
+
+    std::map<int, std::vector<COUPLING>> byPiece;
+
+    for( const COUPLING& c : couplings )
+        byPiece[c.piece].push_back( c );
+
+    std::vector<PIECE>   out;
+    std::map<int, int>   firstOfId;   // coupling id → the first of its two pieces in out
+
+    for( size_t i = 0; i < m_pieces.size(); ++i )
+    {
+        const PIECE& piece = m_pieces[i];
+        auto         it = byPiece.find( (int) i );
+
+        if( it == byPiece.end() )
+        {
+            out.push_back( piece );
+            continue;
+        }
+
+        std::vector<COUPLING>& list = it->second;
+        std::sort( list.begin(), list.end(),
+                   []( const COUPLING& a, const COUPLING& b )
+                   {
+                       return a.s0 < b.s0;
+                   } );
+
+        double length = pieceLength( piece );
+
+        double cursor = 0;
+        int    cursorNode = piece.nodeA;
+
+        auto emit = [&]( double s0, double s1, const COUPLING* c )
+        {
+            PIECE part = piece;
+            bool  last = s1 >= length - END_MATCH;
+
+            part.chain = subChain( piece, s0, s1 );
+            part.nodeA = cursorNode;
+            part.nodeB = last ? piece.nodeB : junctionAt( part.chain.CLastPoint(), piece.layer, piece.netCode );
+
+            if( c )
+            {
+                part.gap = c->gap;
+                auto [first, isNew] = firstOfId.emplace( c->id, (int) out.size() );
+
+                if( !isNew )
+                {
+                    part.partner = first->second;
+                    out[first->second].partner = (int) out.size();
+                }
+            }
+
+            out.push_back( part );
+            cursor = s1;
+            cursorNode = part.nodeB;
+        };
+
+        for( const COUPLING& c : list )
+        {
+            double s0 = c.s0 <= END_MATCH ? 0 : c.s0;
+            double s1 = c.s1 >= length - END_MATCH ? length : c.s1;
+
+            if( s0 > cursor + END_MATCH )
+                emit( cursor, s0, nullptr );
+
+            emit( std::max( s0, cursor ), s1, &c );
+        }
+
+        if( cursor < length - END_MATCH )
+            emit( cursor, length, nullptr );
     }
 
     m_pieces = std::move( out );
@@ -559,11 +920,24 @@ void TOPOLOGY_BUILDER::simplify( std::vector<SI_TOPO_EDGE>& aEdges )
     }
 
     std::vector<SI_TOPO_EDGE> kept;
+    std::vector<int>          newIndex( aEdges.size(), -1 );
 
     for( size_t i = 0; i < aEdges.size(); ++i )
     {
         if( edgeAlive[i] )
+        {
+            newIndex[i] = (int) kept.size();
             kept.push_back( aEdges[i] );
+        }
+    }
+
+    for( SI_TOPO_EDGE& edge : kept )
+    {
+        if( edge.partner >= 0 )
+            edge.partner = newIndex[edge.partner];
+
+        if( edge.partner < 0 )
+            edge.gap = 0;
     }
 
     aEdges = std::move( kept );
@@ -699,6 +1073,9 @@ SI_TOPOLOGY TOPOLOGY_BUILDER::Build( bool aDetectCoupling )
     collect();
     addPadAndViaNodes();
     splitAtJunctions();
+
+    if( aDetectCoupling && m_nets.size() == 2 )
+        splitCoupled();
 
     std::vector<SI_TOPO_EDGE> edges;
     clipAndMeasure( edges );
