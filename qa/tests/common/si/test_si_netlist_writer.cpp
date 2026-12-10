@@ -242,9 +242,25 @@ BOOST_AUTO_TEST_CASE( CoupledAndSubckt )
     std::string netlist = SiWriteNetlist( c );
     BOOST_TEST_MESSAGE( netlist );
 
-    BOOST_CHECK( hasLine( netlist, ".model cpl1 cpl R=1 0 1 L=3.06e-07 5.4e-08 3.06e-07 G=0 0 0 "
-                                   "C=1.12222e-10 -1.22222e-11 1.12222e-10 length=1" ) );
-    BOOST_CHECK( hasLine( netlist, "P1 a1 a2 0 b1 b2 0 cpl1 LEN=0.1" ) );
+    // ngspice 44's CPL corrupts its memory over repeated runs: a symmetric pair is written as its
+    // even and odd modes, two TXL lines behind ideal mode transformers at each end
+    BOOST_CHECK( netlist.find( "cpl" ) == std::string::npos );
+    BOOST_CHECK( hasLine( netlist, ".model txl1 txl R=1 L=3.6e-07 G=0 C=9.99998e-11 length=1" ) );
+    BOOST_CHECK( hasLine( netlist, ".model txl2 txl R=1 L=2.52e-07 G=0 C=1.244442e-10 length=1" ) );
+    BOOST_CHECK( hasLine( netlist, "Ycp1e cp1__ne 0 cp1__fe 0 txl1 LEN=0.1" ) );
+    BOOST_CHECK( hasLine( netlist, "Ycp1o cp1__no 0 cp1__fo 0 txl2 LEN=0.1" ) );
+
+    // Near end: modal voltages from a1, a2; a1 and a2 draw the sum and difference of the modal currents
+    BOOST_CHECK( hasLine( netlist, "Ecp1ne1 cp1__ne1 cp1__nex a1 0 0.5" ) );
+    BOOST_CHECK( hasLine( netlist, "Ecp1ne2 cp1__nex 0 a2 0 0.5" ) );
+    BOOST_CHECK( hasLine( netlist, "Ecp1no2 cp1__nox 0 a2 0 -0.5" ) );
+    BOOST_CHECK( hasLine( netlist, "Vcp1ne cp1__ne1 cp1__ne 0" ) );
+    BOOST_CHECK( hasLine( netlist, "Fcp1n1e a1 0 Vcp1ne 1" ) );
+    BOOST_CHECK( hasLine( netlist, "Fcp1n2o a2 0 Vcp1no -1" ) );
+
+    // Far end likewise, from b1 and b2
+    BOOST_CHECK( hasLine( netlist, "Ecp1fo1 cp1__fo1 cp1__fox b1 0 0.5" ) );
+    BOOST_CHECK( hasLine( netlist, "Fcp1f2o b2 0 Vcp1fo -1" ) );
     BOOST_CHECK_EQUAL( count( netlist, ".SUBCKT drvmodel" ), 1u );
     BOOST_CHECK( hasLine( netlist, "X1 0 a1 drvmodel" ) );
     BOOST_CHECK( hasLine( netlist, "X2 0 a2 drvmodel" ) );

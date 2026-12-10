@@ -19,8 +19,8 @@
 
 /**
  * kicad-custom SI reflection analysis: an SI_CIRCUIT as an ngspice netlist.  Built-in elements
- * only (Y = TXL, P = CPL, R, L, C, V and subcircuits); numbers are written with
- * fmt "{:.9g}", independent of the locale.
+ * only (Y = TXL, R, L, C, V, E, F and subcircuits; a coupled pair is written as its even and
+ * odd modes); numbers are written with fmt "{:.9g}", independent of the locale.
  */
 
 #ifndef COMMON_SI_SI_NETLIST_WRITER_H

@@ -74,28 +74,66 @@ std::string SiWriteNetlist( const SI_CIRCUIT& aCircuit, bool aStandalone )
                             num( line.lengthM ) );
     }
 
-    // Coupled pairs: one CPL model per distinct Maxwell set
-    std::map<std::tuple<double, double, double, double, double, double>, int> cplModels;
+    // Coupled pairs.  ngspice 44's CPL frees memory its run's plot still uses and corrupts later
+    // runs, so a (symmetric) pair is written as its two modes instead: an even and an odd TXL line
+    // with the per-line constants of each mode, behind ideal mode transformers at both ends.
+    // With line voltages V1, V2 and currents I1, I2: Ve = (V1 + V2) / 2, Vo = (V1 - V2) / 2
+    // (VCVS stacks drive the mode lines), and I1 = Ie + Io, I2 = Ie - Io (CCCS sinks at the
+    // pair's nodes, sensed by 0 V sources in the mode lines).
+    auto txlModel = [&]( const SI_RLGC& aP ) -> int
+    {
+        auto key = std::make_tuple( aP.r, aP.l, aP.g, aP.c );
+        auto it = txlModels.find( key );
+
+        if( it == txlModels.end() )
+        {
+            it = txlModels.emplace( key, (int) txlModels.size() + 1 ).first;
+            out += fmt::format( ".model txl{} txl R={} L={} G={} C={} length=1\n", it->second, num( aP.r ),
+                                num( aP.l ), num( aP.g ), num( aP.c ) );
+        }
+
+        return it->second;
+    };
 
     for( size_t i = 0; i < aCircuit.coupled.size(); ++i )
     {
         const SI_COUPLED& pair = aCircuit.coupled[i];
         const SI_MAXWELL& m = pair.m;
-        auto key = std::make_tuple( m.self.r, m.self.l, m.mutual.l, m.self.g, m.self.c, m.mutual.c );
-        auto it = cplModels.find( key );
+        const SI_RLGC     even{ m.self.r, m.self.l + m.mutual.l, m.self.g, m.self.c + m.mutual.c };
+        const SI_RLGC     odd{ m.self.r, m.self.l - m.mutual.l, m.self.g, m.self.c - m.mutual.c };
+        const std::string cp = fmt::format( "cp{}", i + 1 );
 
-        if( it == cplModels.end() )
-        {
-            it = cplModels.emplace( key, (int) cplModels.size() + 1 ).first;
-            out += fmt::format( ".model cpl{} cpl R={} 0 {} L={} {} {} G={} 0 {} C={} {} {} length=1\n", it->second,
-                                num( m.self.r ), num( m.self.r ), num( m.self.l ), num( m.mutual.l ),
-                                num( m.self.l ), num( m.self.g ), num( m.self.g ), num( m.self.c ),
-                                num( m.mutual.c ), num( m.self.c ) );
-        }
+        int evenModel = txlModel( even );
+        int oddModel = txlModel( odd );
 
         label( out, pair.label );
-        out += fmt::format( "P{} {} {} 0 {} {} 0 cpl{} LEN={}\n", i + 1, node( pair.a1 ), node( pair.a2 ),
-                            node( pair.b1 ), node( pair.b2 ), it->second, num( pair.lengthM ) );
+
+        // aEnd "n" (near: a1, a2) or "f" (far: b1, b2)
+        auto transformer = [&]( const char* aEnd, const std::string& aP, const std::string& aN )
+        {
+            for( const char* mode : { "e", "o" } )
+            {
+                const std::string m_ = cp + "__" + aEnd + mode;   // the mode line's node
+                const double      sign = mode[0] == 'e' ? 0.5 : -0.5;
+
+                out += fmt::format( "E{}{}{}1 {}1 {}x {} 0 0.5\n", cp, aEnd, mode, m_, m_, aP );
+                out += fmt::format( "E{}{}{}2 {}x 0 {} 0 {}\n", cp, aEnd, mode, m_, aN, num( sign ) );
+                out += fmt::format( "V{}{}{} {}1 {} 0\n", cp, aEnd, mode, m_, m_ );
+            }
+
+            for( const char* mode : { "e", "o" } )
+            {
+                out += fmt::format( "F{}{}1{} {} 0 V{}{}{} 1\n", cp, aEnd, mode, aP, cp, aEnd, mode );
+                out += fmt::format( "F{}{}2{} {} 0 V{}{}{} {}\n", cp, aEnd, mode, aN, cp, aEnd, mode,
+                                    mode[0] == 'e' ? "1" : "-1" );
+            }
+        };
+
+        transformer( "n", node( pair.a1 ), node( pair.a2 ) );
+        transformer( "f", node( pair.b1 ), node( pair.b2 ) );
+
+        out += fmt::format( "Y{}e {}__ne 0 {}__fe 0 txl{} LEN={}\n", cp, cp, cp, evenModel, num( pair.lengthM ) );
+        out += fmt::format( "Y{}o {}__no 0 {}__fo 0 txl{} LEN={}\n", cp, cp, cp, oddModel, num( pair.lengthM ) );
     }
 
     // Lumped parts, numbered per kind

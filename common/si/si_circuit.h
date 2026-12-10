@@ -41,7 +41,7 @@ struct SI_LINE
     std::string label;
 };
 
-/// An edge-coupled pair (ngspice CPL): lines a1 → b1 and a2 → b2
+/// An edge-coupled pair: lines a1 → b1 and a2 → b2 (written as its even and odd modes)
 struct SI_COUPLED
 {
     int         a1, a2, b1, b2;

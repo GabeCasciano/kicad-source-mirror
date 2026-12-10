@@ -35,6 +35,7 @@
 #include <reporter.h>
 #include <sim/ngspice.h>
 #include <sim/si_spice_service.h>
+#include <si/si_models.h>
 #include <si/si_netlist_writer.h>
 
 
@@ -187,6 +188,46 @@ BOOST_AUTO_TEST_CASE( TimeoutStops )
     // the simulator is usable again
     nlohmann::json again = run( request( SiTestLineCircuit( 50, 50 ) ) );
     BOOST_CHECK( again["ok"].get<bool>() );
+}
+
+
+// A diff pair analysed again and again (here with the schematic simulator's compatibility mode
+// left in the shared ngspice, as it is in KiCad) keeps simulating
+BOOST_AUTO_TEST_CASE( CoupledLinesRunRepeatedly )
+{
+    DETACH_ON_EXIT                   detach;
+    std::shared_ptr<SPICE_SIMULATOR> sim = SIMULATOR::CreateInstance( "ngspice" );
+    BOOST_REQUIRE( sim );
+
+    SI_CIRCUIT c;
+    int        ap = c.AddNode( "ap" ), an = c.AddNode( "an" ), bp = c.AddNode( "bp" ), bn = c.AddNode( "bn" );
+
+    c.coupled.push_back( { ap, an, bp, bn, SiMaxwell( { { 60, 6.0e-9 }, { 45, 5.6e-9 } } ), 0.1, "pair" } );
+    c.sources.push_back( { ap, 0.0, 1.0, 0.0, 100e-12, 60, "" } );
+    c.sources.push_back( { an, 0.0, 1.0, 0.0, 100e-12, 60, "" } );
+    c.lumped.push_back( { SI_LUMPED::KIND::R, bp, 0, 60.0, "" } );
+    c.lumped.push_back( { SI_LUMPED::KIND::R, bn, 0, 60.0, "" } );
+    c.probes = { ap, an, bp, bn };
+    c.tStep = 5e-12;
+    c.tStop = 8e-9;
+
+    sim->Command( "set ngbehavior=ps" );
+
+    for( int i = 0; i < 3; ++i )
+    {
+        BOOST_TEST_CONTEXT( "run " << i )
+        {
+            nlohmann::json r = run( request( c ) );
+
+            BOOST_CHECK_MESSAGE( r["ok"].get<bool>(), r["message"].get<std::string>() << "\n"
+                                                                << r["log"].get<std::string>() );
+
+            if( r["ok"].get<bool>() )
+                BOOST_CHECK_SMALL( r["vectors"]["v(bp)"].back().get<double>() - 0.5, 0.01 );
+        }
+    }
+
+    sim->Command( "unset ngbehavior" );
 }
 
 

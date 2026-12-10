@@ -49,7 +49,7 @@ struct SI_BUILD_RESULT
 
 
 /**
- * Pads become nodes "<REF>_<PAD>"; edges TXL lines (coupled pairs one CPL); a via a π per pair
+ * Pads become nodes "<REF>_<PAD>"; edges TXL lines (coupled pairs as even/odd modes); a via a π per pair
  * of consecutive layers it joins plus its stubs' capacitance; drivers step sources, receivers
  * C_in and terminations.  Lines with td < t_r / 10 are lumped.  Fails when a pad isn't
  * connected, there's no driver or no receiver, or a line can't be modelled.

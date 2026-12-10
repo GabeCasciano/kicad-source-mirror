@@ -18,7 +18,7 @@
  */
 
 /**
- * kicad-custom SI reflection analysis: reflection physics of the SI netlists (TXL / CPL lines,
+ * kicad-custom SI reflection analysis: reflection physics of the SI netlists (TXL lines, coupled pairs as modes,
  * lumped parts) against libngspice.  Common setup: 0 → 1 V step, tr 10–90 % 100 ps (a 125 ps PWL
  * ramp), no delay; line 50 Ω, 6.6667 ns/m, 0.15 m (td 1 ns), lossless; tStep 5 ps, tStop 8 ns.
  * Every expected value was checked with ngspice 44.2.
