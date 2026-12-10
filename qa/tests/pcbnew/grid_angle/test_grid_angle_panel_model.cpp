@@ -27,6 +27,9 @@
 
 #include <grid_angle/grid_angle_panel_model.h>
 #include <pcbnew_settings.h>
+#include <widgets/grid_angle_panel.h>
+
+#include <numeric>
 
 
 namespace
@@ -140,6 +143,33 @@ BOOST_AUTO_TEST_CASE( MatchRowNormalises )
     BOOST_CHECK_EQUAL( model.MatchRow( 0.0, VECTOR2I( 0, 0 ) ), 0 );
     BOOST_CHECK_EQUAL( model.MatchRow( 21.0000001, A ), 1 );
     BOOST_CHECK_EQUAL( model.MatchRow( 21.001, A ), -1 );
+}
+
+
+BOOST_AUTO_TEST_CASE( RowMatchesTheCurrentFrame )
+{
+    // Clicking the row of the frame already shown must not apply it again (an empty undo step
+    // and a modified board), even when a hand-edited file holds the same frame twice
+    model.SaveCurrent( 21.0, A );
+    presets.push_back( { wxS( "Copy" ), 21.0, A } );
+
+    BOOST_CHECK( model.RowMatches( 1, 21.0, A ) );
+    BOOST_CHECK( model.RowMatches( 2, 381.0, A ) );
+    BOOST_CHECK( !model.RowMatches( 1, -21.0, A ) );
+    BOOST_CHECK( !model.RowMatches( 1, 21.0, B ) );
+    BOOST_CHECK( model.RowMatches( 0, 360.0, VECTOR2I( 0, 0 ) ) );
+    BOOST_CHECK( !model.RowMatches( 3, 21.0, A ) );
+    BOOST_CHECK( !model.RowMatches( -1, 21.0, A ) );
+}
+
+
+BOOST_AUTO_TEST_CASE( ColumnsFitTheDefaultPane )
+{
+    // At the pane's default width the Origin column is not cut off behind a scrollbar
+    const auto& widths = GRID_ANGLE_PANEL::COLUMN_WIDTHS;
+    int         total = std::accumulate( widths.begin(), widths.end(), 0 );
+
+    BOOST_CHECK_LE( total + GRID_ANGLE_PANEL::LIST_CHROME, GRID_ANGLE_PANEL::PANE_WIDTH );
 }
 
 

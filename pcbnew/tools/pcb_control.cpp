@@ -846,8 +846,14 @@ void PCB_CONTROL::DoSetGridRotation( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
 
 void PCB_CONTROL::ApplyGridFrame( const EDA_ANGLE& aAngle, const VECTOR2I& aOrigin )
 {
-    m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
-    DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( aOrigin ) );
+    // An unmoved origin leaves no undo step: switching angles around one origin would
+    // otherwise fill the undo stack with steps that do nothing (kicad-custom Grid Angle panel)
+    if( aOrigin != m_frame->GetDesignSettings().GetGridOrigin() )
+    {
+        m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
+        DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( aOrigin ) );
+    }
+
     DoSetGridRotation( getView(), m_frame, aAngle );
 }
 

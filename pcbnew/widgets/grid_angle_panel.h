@@ -26,6 +26,7 @@
 #ifndef PCBNEW_WIDGETS_GRID_ANGLE_PANEL_H
 #define PCBNEW_WIDGETS_GRID_ANGLE_PANEL_H
 
+#include <array>
 #include <memory>
 
 #include <math/vector2d.h>
@@ -46,6 +47,15 @@ class GRID_ANGLE_PANEL : public wxPanel
 public:
     GRID_ANGLE_PANEL( wxWindow* aParent, PCB_EDIT_FRAME* aFrame );
     ~GRID_ANGLE_PANEL() override;
+
+    /// The pane's default width, in DIP.
+    static constexpr int PANE_WIDTH = 300;
+
+    /// What the list loses of the pane's width, in DIP: its margins (2 x 5) and a scrollbar.
+    static constexpr int LIST_CHROME = 30;
+
+    /// The list's columns (marker, Name, Angle, Origin), in DIP.
+    static constexpr std::array<int, 4> COLUMN_WIDTHS = { 20, 80, 50, 120 };
 
     /// Show the frame's current angle and origin and this project's saved entries.  The row of
     /// the current frame is marked and selected; nothing is applied.

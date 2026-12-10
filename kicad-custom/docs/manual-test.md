@@ -76,15 +76,20 @@ Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
 
 ## Feature 8a: Grid Angle panel
 Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
-1. View ▸ Panels ▸ Grid Angle → the pane docks under Properties; only "Board axes" ▶.
+1. View ▸ Panels ▸ Grid Angle → the pane docks under Properties; only "Board axes" ▶; the
+   Origin column is not cut off.
 2. Close and reopen the board with entries saved: the grid angle and origin are what the
    file says, not an entry's (nothing applied on load).
 3. Select a footprint, Align to Footprint, Save Current → a row "N°" with that origin, ▶.
    Double-click → rename "Left arm".
-4. Type 21 + Enter → Now 21°, ▶ gone; click Left arm → angle and origin back, ▶ on it.
-5. Delete Left arm → the row goes, the grid stays where it is.
-6. Ctrl+Z after step 4's click → the origin goes back and the Now line follows.
-7. Preferences ▸ units to inches → the origin column and Now line change units.
+4. Type 21 + Enter → Now 21°, ▶ gone; click Left arm → its angle is back, ▶ on it.
+5. Type 45 + Enter, Save Current → a "45°" row. Click Left arm, 45°, Left arm, 45°, then
+   Ctrl+Z once → the origin goes back to where it was before step 3's Align and the Now line
+   follows: switching angles around one origin left no undo steps.
+6. Click 45° (origin and angle back), Delete → the row goes, the grid stays where it is.
+7. Ctrl+U (switch units) → the origin column and Now line change units.
 8. Save, reopen: the entries are there; a board never given an entry saves no
    `presets` key.
 9. Reset Angle → 0°, origin unchanged.
+10. Drag the pane taller, hide it (View ▸ Panels ▸ Grid Angle), quit. Start and quit without
+    showing it. Start, show it → it has the height you gave it.

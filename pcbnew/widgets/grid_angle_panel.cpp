@@ -90,10 +90,10 @@ GRID_ANGLE_PANEL::GRID_ANGLE_PANEL( wxWindow* aParent, PCB_EDIT_FRAME* aFrame ) 
     m_list = new wxListCtrl( this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                              wxLC_REPORT | wxLC_SINGLE_SEL );
     m_list->SetToolTip( _( "Click to set the grid angle and origin; double-click to rename" ) );
-    m_list->AppendColumn( wxEmptyString, wxLIST_FORMAT_CENTER, FromDIP( 22 ) );
-    m_list->AppendColumn( _( "Name" ), wxLIST_FORMAT_LEFT, FromDIP( 110 ) );
-    m_list->AppendColumn( _( "Angle" ), wxLIST_FORMAT_RIGHT, FromDIP( 60 ) );
-    m_list->AppendColumn( _( "Origin" ), wxLIST_FORMAT_LEFT, FromDIP( 150 ) );
+    m_list->AppendColumn( wxEmptyString, wxLIST_FORMAT_CENTER, FromDIP( COLUMN_WIDTHS[COL_MARK] ) );
+    m_list->AppendColumn( _( "Name" ), wxLIST_FORMAT_LEFT, FromDIP( COLUMN_WIDTHS[COL_NAME] ) );
+    m_list->AppendColumn( _( "Angle" ), wxLIST_FORMAT_RIGHT, FromDIP( COLUMN_WIDTHS[COL_ANGLE] ) );
+    m_list->AppendColumn( _( "Origin" ), wxLIST_FORMAT_LEFT, FromDIP( COLUMN_WIDTHS[COL_ORIGIN] ) );
     mainSizer->Add( m_list, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP( 5 ) );
 
     wxBoxSizer* buttonSizer = new wxBoxSizer( wxHORIZONTAL );
@@ -213,8 +213,13 @@ void GRID_ANGLE_PANEL::updateButtons()
 
 void GRID_ANGLE_PANEL::applyRow( int aRow )
 {
-    if( aRow < 0 || aRow >= m_model->RowCount() )
+    // Clicking the frame already shown (GTK sends a click on the selected row again) changes
+    // nothing, so it must not leave an undo step or mark the board modified
+    if( aRow < 0 || aRow >= m_model->RowCount()
+        || m_model->RowMatches( aRow, currentAngleDeg(), currentOrigin() ) )
+    {
         return;
+    }
 
     PCB_CONTROL* control = m_frame->GetToolManager()->GetTool<PCB_CONTROL>();
 

@@ -56,6 +56,10 @@ public:
     /// Delete a saved entry.  @return false for row 0 or a bad row.
     bool Delete( int aRow );
 
+    /// @return true when the row holds this frame (angles normalised, within 1e-6°; origins
+    /// equal); false for a bad row.
+    bool RowMatches( int aRow, double aAngleDeg, const VECTOR2I& aOrigin ) const;
+
     /// @return the first row with this frame (angles normalised, within 1e-6°; origins equal),
     /// or -1.
     int MatchRow( double aAngleDeg, const VECTOR2I& aOrigin ) const;

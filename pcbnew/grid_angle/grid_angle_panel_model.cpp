@@ -97,13 +97,22 @@ bool GRID_ANGLE_PANEL_MODEL::Delete( int aRow )
 }
 
 
+bool GRID_ANGLE_PANEL_MODEL::RowMatches( int aRow, double aAngleDeg,
+                                        const VECTOR2I& aOrigin ) const
+{
+    if( aRow < 0 || aRow >= RowCount() )
+        return false;
+
+    GRID_ANGLE_PRESET preset = Row( aRow );
+    return preset.m_Origin == aOrigin && sameAngle( preset.m_AngleDeg, aAngleDeg );
+}
+
+
 int GRID_ANGLE_PANEL_MODEL::MatchRow( double aAngleDeg, const VECTOR2I& aOrigin ) const
 {
     for( int row = 0; row < RowCount(); ++row )
     {
-        GRID_ANGLE_PRESET preset = Row( row );
-
-        if( preset.m_Origin == aOrigin && sameAngle( preset.m_AngleDeg, aAngleDeg ) )
+        if( RowMatches( row, aAngleDeg, aOrigin ) )
             return row;
     }
 
