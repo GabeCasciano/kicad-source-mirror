@@ -27,8 +27,10 @@
  */
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
+#include <base_units.h>
 #include <project.h>
 #include <project/project_file.h>
+#include <project/grid_angle_presets.h>
 #include <project/impedance_settings.h>
 #include <project/pdn_settings.h>
 #include <project/project_local_settings.h>
@@ -560,6 +562,170 @@ BOOST_AUTO_TEST_CASE( RotatedGridAngleZeroAddsNoKey )
         BOOST_REQUIRE( saved.contains( "rotated_grid" ) );
         BOOST_CHECK_EQUAL( saved["rotated_grid"]["angle_deg"].get<double>(), 0.0 );
     }
+}
+
+
+/**
+ * Grid Angle panel: saved grid angles live in "rotated_grid.presets", origins in mm; they load
+ * into board units, normalised, and are saved back whole, next to the current angle.
+ */
+BOOST_AUTO_TEST_CASE( GridAnglePresetsRoundTrip )
+{
+    fs::path projectDir = m_tempDir / "grid_presets";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "grid_presets.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "grid_presets.kicad_pro", "version": 3 },
+                        "rotated_grid": { "angle_deg": 21.0, "presets": [
+                            { "name": "Left arm", "angle_deg": 21.0, "origin_mm": [ 102.5, 48.0 ] },
+                            { "name": "Wrap", "angle_deg": 200.0, "origin_mm": [ 0, 0 ] } ] } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        std::vector<GRID_ANGLE_PRESET>& presets =
+                settingsManager.Prj().GetProjectFile().m_GridAnglePresets;
+
+        BOOST_REQUIRE_EQUAL( presets.size(), 2 );
+        BOOST_CHECK_EQUAL( presets[0].m_Name, wxS( "Left arm" ) );
+        BOOST_CHECK_CLOSE( presets[0].m_AngleDeg, 21.0, 1e-9 );
+        BOOST_CHECK_EQUAL( presets[0].m_Origin,
+                           VECTOR2I( pcbIUScale.mmToIU( 102.5 ), pcbIUScale.mmToIU( 48.0 ) ) );
+        BOOST_CHECK_CLOSE( presets[1].m_AngleDeg, -160.0, 1e-9 );
+
+        presets.push_back( { wxS( "Right arm" ), -21.0,
+                             VECTOR2I( pcbIUScale.mmToIU( 157.5 ), pcbIUScale.mmToIU( 48.0 ) ) } );
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    {
+        std::ifstream in( proPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        BOOST_REQUIRE( saved["rotated_grid"]["presets"].is_array() );
+        BOOST_CHECK_EQUAL( saved["rotated_grid"]["presets"].size(), 3 );
+        BOOST_CHECK_CLOSE( saved["rotated_grid"]["angle_deg"].get<double>(), 21.0, 1e-9 );
+        BOOST_CHECK_CLOSE( saved["rotated_grid"]["presets"][2]["origin_mm"][0].get<double>(),
+                           157.5, 1e-9 );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        BOOST_CHECK_EQUAL( settingsManager.Prj().GetProjectFile().m_GridAnglePresets.size(), 3 );
+    }
+}
+
+
+/**
+ * Grid Angle panel: a project that never saved a grid angle is written as stock KiCad 10 writes
+ * it, with no "rotated_grid" key at all.
+ */
+BOOST_AUTO_TEST_CASE( GridAnglePresetsAbsentAddsNoKey )
+{
+    fs::path projectDir = m_tempDir / "no_presets";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "no_presets.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "no_presets.kicad_pro", "version": 3 } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        BOOST_CHECK( settingsManager.Prj().GetProjectFile().m_GridAnglePresets.empty() );
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    std::ifstream in( proPath );
+    nlohmann::json saved = nlohmann::json::parse( in );
+    BOOST_CHECK( saved.contains( "meta" ) );
+    BOOST_CHECK( !saved.contains( "rotated_grid" ) );
+}
+
+
+/**
+ * Grid Angle panel: the list is saved whole, so a deleted entry stays deleted, and deleting the
+ * last one leaves an empty list.
+ */
+BOOST_AUTO_TEST_CASE( GridAnglePresetsDeletedStayDeleted )
+{
+    fs::path projectDir = m_tempDir / "deleted_presets";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "deleted_presets.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "deleted_presets.kicad_pro", "version": 3 },
+                        "rotated_grid": { "presets": [
+                            { "name": "First", "angle_deg": 21.0, "origin_mm": [ 1, 2 ] },
+                            { "name": "Second", "angle_deg": -21.0, "origin_mm": [ 3, 4 ] } ] } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        std::vector<GRID_ANGLE_PRESET>& presets =
+                settingsManager.Prj().GetProjectFile().m_GridAnglePresets;
+        BOOST_REQUIRE_EQUAL( presets.size(), 2 );
+        presets.erase( presets.begin() );
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+        std::vector<GRID_ANGLE_PRESET>& presets =
+                settingsManager.Prj().GetProjectFile().m_GridAnglePresets;
+        BOOST_REQUIRE_EQUAL( presets.size(), 1 );
+        BOOST_CHECK_EQUAL( presets[0].m_Name, wxS( "Second" ) );
+        presets.clear();
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    std::ifstream in( proPath );
+    nlohmann::json saved = nlohmann::json::parse( in );
+    BOOST_REQUIRE( saved["rotated_grid"].contains( "presets" ) );
+    BOOST_CHECK_EQUAL( saved["rotated_grid"]["presets"], nlohmann::json::array() );
+}
+
+
+/**
+ * Grid Angle panel: a hand-edited file loads the good entries and skips the rest; an entry
+ * without a usable name is named after its angle.
+ */
+BOOST_AUTO_TEST_CASE( GridAnglePresetsMalformedEntrySkipped )
+{
+    fs::path projectDir = m_tempDir / "junk_presets";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "junk_presets.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "junk_presets.kicad_pro", "version": 3 },
+                        "rotated_grid": { "presets": [
+                            5,
+                            { "name": "ok", "angle_deg": 21, "origin_mm": [ 1, 2 ] },
+                            { "angle_deg": "x", "origin_mm": [ 1, 2 ] },
+                            { "angle_deg": 21, "origin_mm": [ 1 ] },
+                            { "angle_deg": 1e9, "origin_mm": [ 1, 2 ] },
+                            { "angle_deg": -21, "origin_mm": [ 3, 4 ] } ] } })";
+    }
+
+    SETTINGS_MANAGER settingsManager;
+    BOOST_REQUIRE( settingsManager.LoadProject( wxString( proPath.string() ) ) );
+    const std::vector<GRID_ANGLE_PRESET>& presets =
+            settingsManager.Prj().GetProjectFile().m_GridAnglePresets;
+
+    BOOST_REQUIRE_EQUAL( presets.size(), 2 );
+    BOOST_CHECK_EQUAL( presets[0].m_Name, wxS( "ok" ) );
+    BOOST_CHECK_EQUAL( presets[1].m_Name, wxString::FromUTF8( "-21°" ) );
+    BOOST_CHECK_EQUAL( presets[1].m_Origin,
+                       VECTOR2I( pcbIUScale.mmToIU( 3.0 ), pcbIUScale.mmToIU( 4.0 ) ) );
 }
 
 

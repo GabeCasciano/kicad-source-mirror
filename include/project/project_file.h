@@ -25,6 +25,7 @@
 #include <common.h> // needed for wxstring hash template
 #include <kiid.h>
 #include <project/board_project_settings.h>
+#include <project/grid_angle_presets.h>
 #include <project/impedance_settings.h>
 #include <project/pdn_settings.h>
 #include <project/xsignals_settings.h>
@@ -263,6 +264,10 @@ public:
     /// Board editor grid rotation, degrees counter-clockwise about the grid origin.
     /// Stored under its own top-level key ("rotated_grid"), which stock KiCad keeps untouched.
     double                        m_GridRotationDeg = 0.0;
+
+    /// kicad-custom Grid Angle panel: the saved grid angles, each with its grid origin.  Stored as
+    /// "rotated_grid.presets"; no key until one is saved.
+    std::vector<GRID_ANGLE_PRESET> m_GridAnglePresets;
 
     /// kicad-custom impedance profiles: the Impedance panel's own data (tolerances, locks, last
     /// computed values, fab allowances).  Stored under the top-level key "kicad_custom_impedance",

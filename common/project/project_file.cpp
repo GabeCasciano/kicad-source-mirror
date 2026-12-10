@@ -66,6 +66,42 @@ public:
 
 
 /**
+ * kicad-custom Grid Angle panel: the saved grid angles, "rotated_grid.presets".  No key while
+ * none was ever saved (the file stays the one stock KiCad 10 writes); once the key is in the
+ * file the list is written whole, so a deleted entry stays deleted.
+ */
+class PARAM_GRID_ANGLE_PRESETS : public PARAM_LAMBDA<nlohmann::json>
+{
+public:
+    explicit PARAM_GRID_ANGLE_PRESETS( std::vector<GRID_ANGLE_PRESET>& aPresets ) :
+            PARAM_LAMBDA<nlohmann::json>( "rotated_grid.presets",
+                    [&aPresets]() -> nlohmann::json
+                    {
+                        return GridAnglePresetsToJson( aPresets );
+                    },
+                    [&aPresets]( const nlohmann::json& aJson )
+                    {
+                        aPresets = GridAnglePresetsFromJson( aJson );
+                    },
+                    nlohmann::json::array() ),
+            m_presets( aPresets )
+    {
+    }
+
+    void Store( JSON_SETTINGS* aSettings ) const override
+    {
+        if( m_presets.empty() && !aSettings->Contains( GetJsonPath() ) )
+            return;
+
+        PARAM_LAMBDA<nlohmann::json>::Store( aSettings );
+    }
+
+private:
+    std::vector<GRID_ANGLE_PRESET>& m_presets;
+};
+
+
+/**
  * The "kicad_custom_xsignals" param.  While xSignals is off and unused it adds no key to a file
  * that has none, so a project saved for any other reason is the file stock KiCad 10 writes.  Once
  * the key is stored it replaces the file's copy instead of being merged into it, so a removed
@@ -319,6 +355,9 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
     // Per-board grid rotation.  A top-level key of its own (and no schema-version bump), so a
     // stock KiCad keeps it untouched when it re-saves the project.
     m_params.emplace_back( new PARAM_GRID_ROTATION( &m_GridRotationDeg ) );
+
+    // kicad-custom Grid Angle panel
+    m_params.emplace_back( new PARAM_GRID_ANGLE_PRESETS( m_GridAnglePresets ) );
 
     // kicad-custom impedance profiles.  A top-level key of its own, left out of the file unless
     // the Impedance panel has been used, so other projects don't change.

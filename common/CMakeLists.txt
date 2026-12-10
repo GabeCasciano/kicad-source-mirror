@@ -198,6 +198,7 @@ set( KICOMMON_SRCS
     project/project_local_settings.cpp
     project/tuning_profiles.cpp
     project/impedance_settings.cpp
+    project/grid_angle_presets.cpp
     project/pdn_settings.cpp
     project/xsignals_settings.cpp
 

@@ -147,6 +147,7 @@ set( QA_COMMON_SRCS
 
     # Project file tests
     test_project_file.cpp
+    test_grid_angle_presets.cpp         # kicad-custom Grid Angle panel
     test_settings_manager.cpp
     test_nested_settings.cpp
     test_net_settings.cpp
