@@ -22,6 +22,7 @@
 
 #include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -100,7 +101,7 @@ private:
 
     /// Solve (managed, Auto on) or evaluate the current profile in the background
     void runSolve();
-    void onSolved( uint64_t aGeneration, bool aApply, const wxString& aFingerprint,
+    void onSolved( uint64_t aGeneration, const wxString& aProfile, bool aApply, const wxString& aFingerprint,
                    std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions );
 
     /// After a model edit: write it to the board, then solve or evaluate again
@@ -129,6 +130,8 @@ private:
     wxString                               m_profile;
     std::vector<IMPEDANCE_ROW_SOLUTION>    m_latest;
     uint64_t                               m_solveGeneration = 0;
+    uint64_t                               m_boardGeneration = 0;   ///< older solves are for an old board
+    std::map<wxString, uint64_t>           m_profileGeneration;     ///< each profile's latest solve
     std::vector<IMPEDANCE_SELECTION_GROUP> m_groups;
     bool                                   m_filling = false;   ///< ignore control events while filling
     std::vector<PCB_LAYER_ID>              m_rowLayers;         ///< grid row → layer

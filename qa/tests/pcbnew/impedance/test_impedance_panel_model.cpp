@@ -28,6 +28,8 @@
 #include <algorithm>
 
 #include <board.h>
+#include <board_design_settings.h>
+#include <board_stackup_manager/board_stackup.h>
 #include <impedance/impedance_panel_model.h>
 #include <impedance/impedance_recompute.h>
 #include <project.h>
@@ -362,6 +364,58 @@ BOOST_AUTO_TEST_CASE( EditsOnMissingProfileAreRefused )
     BOOST_CHECK( !model.AddRow( wxS( "Nope" ), F_Cu ) );
     BOOST_CHECK( !data().Find( wxS( "Nope" ) ) );
     BOOST_CHECK( model.View( wxS( "Nope" ), {} ).Rows.empty() );
+}
+
+
+// An edit whose own solve never lands (superseded in the panel) is still caught by the next recompute
+BOOST_AUTO_TEST_CASE( EditForcesNextRecompute )
+{
+    data().Ensure( wxS( "SE50" ), true );
+    RecomputeImpedanceProfiles( *m_board );
+
+    BOOST_REQUIRE( entry( wxS( "SE50" ), F_Cu ) );
+    const int before = entry( wxS( "SE50" ), F_Cu )->GetWidth();
+
+    IMPEDANCE_PANEL_MODEL model( *m_board );
+    BOOST_CHECK( model.SetTarget( wxS( "SE50" ), 60.0 ) );
+
+    BOOST_CHECK( !RecomputeImpedanceProfiles( *m_board ).empty() );
+    BOOST_CHECK( entry( wxS( "SE50" ), F_Cu )->GetWidth() < before );     // 60 ohm: narrower
+}
+
+
+// A copy of an auto profile keeps following the stackup, like its source
+BOOST_AUTO_TEST_CASE( DuplicatedAutoProfileIsSolved )
+{
+    data().Ensure( wxS( "SE50" ), true );
+    RecomputeImpedanceProfiles( *m_board );
+
+    IMPEDANCE_PANEL_MODEL model( *m_board );
+    BOOST_CHECK( model.DuplicateProfile( wxS( "SE50" ), wxS( "SE50 copy" ) ) );
+
+    const std::vector<IMPEDANCE_ROW_JOB> jobs = IMPEDANCE_RECOMPUTE( *m_board ).PlanJobs( false, wxS( "SE50 copy" ) );
+    BOOST_REQUIRE( !jobs.empty() );
+
+    for( const IMPEDANCE_ROW_JOB& job : jobs )
+        BOOST_CHECK( !job.EditedOutside );
+
+    RecomputeImpedanceProfiles( *m_board );
+
+    for( BOARD_STACKUP_ITEM* item : m_board->GetDesignSettings().GetStackupDescriptor().GetList() )
+    {
+        if( item->GetType() == BS_ITEM_TYPE_DIELECTRIC && item->GetDielectricLayerId() == 1 )
+            item->SetThickness( 120000 );
+    }
+
+    int changedProfiles = 0;
+
+    for( const IMPEDANCE_CHANGE& change : RecomputeImpedanceProfiles( *m_board ) )
+    {
+        if( change.Layer == F_Cu && ( change.Profile == wxS( "SE50" ) || change.Profile == wxS( "SE50 copy" ) ) )
+            changedProfiles++;
+    }
+
+    BOOST_CHECK_EQUAL( changedProfiles, 2 );
 }
 
 

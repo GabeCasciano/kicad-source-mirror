@@ -300,7 +300,8 @@ void PCB_IMPEDANCE_PANEL::buildControls()
 
 void PCB_IMPEDANCE_PANEL::OnBoardChanged()
 {
-    ++m_solveGeneration;     // results for the old board or stackup are dropped
+    m_boardGeneration = ++m_solveGeneration;     // results for the old board or stackup are dropped
+    m_profileGeneration.clear();
     m_latest.clear();
     m_groups.clear();
     m_model.reset();
@@ -317,7 +318,9 @@ void PCB_IMPEDANCE_PANEL::OnBoardChanged()
     updateFab();
     showProfile();
 
-    if( IsShownOnScreen() )
+    // The pane's state, not IsShownOnScreen(): the project manager loads the board before it
+    // shows the frame
+    if( m_frame->ImpedancePanelShown() )
         runSolve();
 
     fillSelection();
@@ -531,6 +534,9 @@ void PCB_IMPEDANCE_PANEL::runSolve()
                                                 : recompute.PlanEvaluation( m_profile );
     const wxString                 fingerprint = recompute.Impedance()->GetFingerprint();
     const uint64_t                 generation = ++m_solveGeneration;
+    const wxString                 profile = m_profile;
+
+    m_profileGeneration[profile] = generation;
 
     {
         std::lock_guard<std::mutex> lock( m_asyncMutex );
@@ -538,16 +544,17 @@ void PCB_IMPEDANCE_PANEL::runSolve()
     }
 
     recompute.SolveAllAsync( std::move( jobs ),
-            [this, generation, apply, fingerprint]( std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions )
+            [this, generation, profile, apply, fingerprint]( std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions )
             {
                 std::lock_guard<std::mutex> lock( m_asyncMutex );
 
                 if( !m_closing )
                 {
                     CallAfter(
-                            [this, generation, apply, fingerprint, solutions = std::move( aSolutions )]() mutable
+                            [this, generation, profile, apply, fingerprint,
+                             solutions = std::move( aSolutions )]() mutable
                             {
-                                onSolved( generation, apply, fingerprint, std::move( solutions ) );
+                                onSolved( generation, profile, apply, fingerprint, std::move( solutions ) );
                             } );
                 }
 
@@ -557,12 +564,19 @@ void PCB_IMPEDANCE_PANEL::runSolve()
 }
 
 
-void PCB_IMPEDANCE_PANEL::onSolved( uint64_t aGeneration, bool aApply, const wxString& aFingerprint,
-                                    std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions )
+void PCB_IMPEDANCE_PANEL::onSolved( uint64_t aGeneration, const wxString& aProfile, bool aApply,
+                                    const wxString& aFingerprint, std::vector<IMPEDANCE_ROW_SOLUTION> aSolutions )
 {
     BOARD* board = m_frame->GetBoard();
 
-    if( aGeneration != m_solveGeneration || !m_model || !board || !board->GetProject() )
+    if( aGeneration <= m_boardGeneration || !m_model || !board || !board->GetProject() )
+        return;
+
+    // Only the profile's latest solve counts.  Switching to another profile doesn't drop it: an
+    // edit's solve must still be applied
+    auto latest = m_profileGeneration.find( aProfile );
+
+    if( latest == m_profileGeneration.end() || latest->second != aGeneration )
         return;
 
     if( aApply )
@@ -583,8 +597,11 @@ void PCB_IMPEDANCE_PANEL::onSolved( uint64_t aGeneration, bool aApply, const wxS
         }
     }
 
-    m_latest = std::move( aSolutions );
-    showProfile();
+    if( aProfile == m_profile )
+    {
+        m_latest = std::move( aSolutions );
+        showProfile();
+    }
 }
 
 
@@ -608,7 +625,7 @@ void PCB_IMPEDANCE_PANEL::OnSelectionChanged( const std::vector<const PCB_TRACK*
 
 void PCB_IMPEDANCE_PANEL::OnImpedanceResults()
 {
-    if( IsShownOnScreen() )
+    if( m_frame->ImpedancePanelShown() )
         fillSelection();
 }
 

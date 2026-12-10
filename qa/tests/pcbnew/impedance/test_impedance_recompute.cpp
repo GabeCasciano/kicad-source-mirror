@@ -402,6 +402,21 @@ BOOST_AUTO_TEST_CASE( IrrelevantEditNoRecompute )
 }
 
 
+// Board Setup can raise the minimum width, which the stackup fingerprint doesn't cover: the frame
+// re-plans with aForce after Board Setup OK, and the forced run applies the new minimum
+BOOST_AUTO_TEST_CASE( MinimumChangeNeedsForcedRecompute )
+{
+    projectFile().m_ImpedanceData.Ensure( wxS( "SE50" ), true );
+    RecomputeImpedanceProfiles( *m_board );
+
+    m_board->GetDesignSettings().m_TrackMinWidth = 200000;
+
+    BOOST_CHECK( RecomputeImpedanceProfiles( *m_board ).empty() );
+    BOOST_CHECK( !RecomputeImpedanceProfiles( *m_board, true ).empty() );
+    BOOST_CHECK_EQUAL( row( wxS( "SE50" ), F_Cu )->GetWidth(), 200000 );
+}
+
+
 BOOST_AUTO_TEST_CASE( CustomRuleMinimum )
 {
     BOARD_DESIGN_SETTINGS& bds = m_board->GetDesignSettings();

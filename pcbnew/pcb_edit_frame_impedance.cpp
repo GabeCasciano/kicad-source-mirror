@@ -126,7 +126,9 @@ void PCB_EDIT_FRAME::UpdateImpedanceProfiles( bool aReinitRulesFirst )
 
         {
             wxBusyCursor busy;
-            changes = RecomputeImpedanceProfiles( *board );
+            // After Board Setup, re-plan every managed auto profile: minimum widths, custom rules and
+            // netclass gaps can change there, and the stackup fingerprint doesn't cover them
+            changes = RecomputeImpedanceProfiles( *board, aReinitRulesFirst );
         }
 
         if( !changes.empty() )

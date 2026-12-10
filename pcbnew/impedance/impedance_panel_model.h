@@ -118,7 +118,7 @@ private:
     TUNING_PROFILES*        profiles() const;
     IMPEDANCE_PROJECT_DATA* data() const;
     TUNING_PROFILE*         findProfile( const wxString& aName ) const;
-    bool                    needsSolve( const wxString& aProfile ) const;
+    bool                    needsSolve( const wxString& aProfile );   ///< Auto: also re-plans it
     std::vector<wxString>   linkedNetclasses( const wxString& aProfile ) const;
     wxString                layerName( PCB_LAYER_ID aLayer ) const;
 

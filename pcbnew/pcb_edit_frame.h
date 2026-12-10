@@ -333,8 +333,9 @@ public:
      * project has managed auto profiles, recompute their rows (fingerprint-gated).  Changes
      * re-init the DRC engine, mark the board modified and show an info bar message.
      *
-     * @param aReinitRulesFirst re-init the DRC engine first (after Board Setup), so the rows'
-     *                          minimum widths see the new rules.
+     * @param aReinitRulesFirst after Board Setup: re-init the DRC engine first, so the rows'
+     *                          minimum widths see the new rules, and re-plan every managed
+     *                          auto profile (not only those whose stackup fingerprint changed).
      */
     void UpdateImpedanceProfiles( bool aReinitRulesFirst );
 

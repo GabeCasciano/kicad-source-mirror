@@ -179,11 +179,18 @@ TUNING_PROFILE* IMPEDANCE_PANEL_MODEL::findProfile( const wxString& aName ) cons
 }
 
 
-bool IMPEDANCE_PANEL_MODEL::needsSolve( const wxString& aProfile ) const
+bool IMPEDANCE_PANEL_MODEL::needsSolve( const wxString& aProfile )
 {
-    const IMPEDANCE_PROJECT_DATA* d = data();
-    const IMPEDANCE_PROFILE_DATA* p = d ? d->Find( aProfile ) : nullptr;
-    return p && p->Auto;
+    IMPEDANCE_PROJECT_DATA* d = data();
+    IMPEDANCE_PROFILE_DATA* p = d ? d->Find( aProfile ) : nullptr;
+
+    if( !p || !p->Auto )
+        return false;
+
+    // Until a solve is applied, the next recompute (board load, Board Setup) re-plans the profile:
+    // the panel's own solve can be dropped
+    p->StackupFingerprint.clear();
+    return true;
 }
 
 
@@ -397,6 +404,23 @@ bool IMPEDANCE_PANEL_MODEL::DuplicateProfile( const wxString& aFrom, const wxStr
     {
         row.LastWidth.reset();
         row.LastGap.reset();
+    }
+
+    // The copy's unlocked values are the solver's (as SetAuto adopts them), not "edited outside"
+    if( copyData.Auto )
+    {
+        const bool differential = copy.m_Type == TUNING_PROFILE::PROFILE_TYPE::DIFFERENTIAL;
+
+        for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& entry : copy.m_TrackPropagationEntries )
+        {
+            IMPEDANCE_ROW_DATA& row = copyData.EnsureRow( LSET::Name( entry.GetSignalLayer() ) );
+
+            if( !row.WidthLocked )
+                row.LastWidth = entry.GetWidth();
+
+            if( differential && !row.GapLocked )
+                row.LastGap = entry.GetDiffPairGap();
+        }
     }
 
     all->AddTuningProfile( std::move( copy ) );
