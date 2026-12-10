@@ -97,6 +97,7 @@ set( QA_PCBNEW_SRCS
     si/test_si_chain.cpp
     si/test_si_settings.cpp
     si/test_si_session.cpp
+    pdn/test_pdn_thirdparty.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp
@@ -337,6 +338,11 @@ if( WIN32 )
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:kicad_3dsg>" "$<TARGET_FILE_DIR:qa_pcbnew>"
         )
 endif()
+
+# kicad-custom PDN IR drop: the vendored solver and mesher (header-only)
+target_link_libraries( qa_pcbnew eigen cdt )
+set_source_files_properties( pdn/test_pdn_thirdparty.cpp
+    PROPERTIES COMPILE_DEFINITIONS EIGEN_MPL2_ONLY )
 
 kicad_add_boost_test( qa_pcbnew qa_pcbnew )
 

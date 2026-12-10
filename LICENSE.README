@@ -10,6 +10,8 @@ You are free to use the *sources* under the terms of their respective licenses.
 
 Licensed under Apache License, Version 2.0
  - portions of code in libs/kimath/include/math/util.h
+Licensed under Apache License, Version 2.0 WITH LLVM-exception:
+- portable_nth_element.hpp in thirdparty/cdt/include
 Licensed under BOOSTv1:
 - clipper in thirdparty/clipper
 - clipper2 in thirdparty/clipper2
@@ -38,6 +40,8 @@ Licensed under MIT:
 - tinyspline_lib in thirdparty/tinyspline_lib
 Licensed under BSD:
 - pybind11 in thirdparty/pybind11
+Licensed under BSD-3-Clause:
+- predicates.h in thirdparty/cdt/include
 Licensed under BSD2:
 - gzip-hpp in thirdparty/gzip-hpp
 Licensed under GPLv2 (or later):
@@ -45,6 +49,9 @@ Licensed under GPLv2 (or later):
 - math_for_graphics in thirdparty/other_math
 - potrace in thirdparty/potrace
 - SutherlandHodgmanClipPoly in thirdparty/other_math
+Licensed under MPL 2.0:
+- cdt in thirdparty/cdt
+- eigen in thirdparty/eigen
 Licensed under ZLib:
 - nanosvg in thirdparty/nanosvg
 Licensed in the public domain:
