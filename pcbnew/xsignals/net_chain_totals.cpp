@@ -20,6 +20,8 @@
 #include "net_chain_totals.h"
 
 #include <cmath>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <vector>
 
@@ -134,7 +136,22 @@ std::set<BOARD_CONNECTED_ITEM*> NetChainItems( BOARD& aBoard, const NET_CHAIN& a
 }
 
 
-NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
+/// The totals of a board's own chains for one board state (see NET_CHAINS::TotalsCache()).
+struct NET_CHAIN_TOTALS_CACHE
+{
+    uint64_t                             generation = 0;
+    int                                  timeStamp = 0;
+    uint64_t                             epoch = 0;
+    std::map<wxString, NET_CHAIN_TOTALS> totals;
+};
+
+
+namespace
+{
+std::mutex g_totalsCacheMutex;   ///< DRC providers may ask from several threads
+
+
+NET_CHAIN_TOTALS measureNetChain( BOARD& aBoard, const NET_CHAIN& aChain )
 {
     NET_CHAIN_TOTALS totals;
 
@@ -183,6 +200,57 @@ NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
         totals.delay += delay;
     }
 
+    return totals;
+}
+} // namespace
+
+
+NET_CHAIN_TOTALS ComputeNetChainTotals( BOARD& aBoard, const NET_CHAIN& aChain )
+{
+    const NET_CHAINS& chains = aBoard.GetNetChains();
+
+    // Only the board's own chains are kept (a Board Setup preview chain of that name is not).
+    if( chains.Find( aChain.name ) != &aChain )
+        return measureNetChain( aBoard, aChain );
+
+    // The net inspector updates and the tuning HUD redraws ask again and again; measure once
+    // per board state: this rebuild of the chains, the board time stamp (commits, undo, DRC)
+    // and BOARD's change notifications (a commit announces its items before the time stamp).
+    const uint64_t generation = chains.Generation();
+    const int      timeStamp = aBoard.GetTimeStamp();
+    const uint64_t epoch = chains.TotalsEpoch();
+
+    auto isCurrent = [&]( const std::shared_ptr<NET_CHAIN_TOTALS_CACHE>& aCache )
+    {
+        return aCache && aCache->generation == generation && aCache->timeStamp == timeStamp
+               && aCache->epoch == epoch;
+    };
+
+    {
+        std::lock_guard<std::mutex> lock( g_totalsCacheMutex );
+        std::shared_ptr<NET_CHAIN_TOTALS_CACHE>& cache = chains.TotalsCache();
+
+        if( isCurrent( cache ) )
+        {
+            if( auto it = cache->totals.find( aChain.name ); it != cache->totals.end() )
+                return it->second;
+        }
+    }
+
+    NET_CHAIN_TOTALS totals = measureNetChain( aBoard, aChain );
+
+    std::lock_guard<std::mutex> lock( g_totalsCacheMutex );
+    std::shared_ptr<NET_CHAIN_TOTALS_CACHE>& cache = chains.TotalsCache();
+
+    if( !isCurrent( cache ) )
+    {
+        cache = std::make_shared<NET_CHAIN_TOTALS_CACHE>();
+        cache->generation = generation;
+        cache->timeStamp = timeStamp;
+        cache->epoch = epoch;
+    }
+
+    cache->totals[aChain.name] = totals;
     return totals;
 }
 

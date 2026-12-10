@@ -210,6 +210,55 @@ BOOST_AUTO_TEST_CASE( NoEndsFallsBackToSum )
 }
 
 
+// The net inspector and the tuning HUD ask for totals on every update and redraw, so a chain is
+// measured once per board state: per chain generation, board time stamp (commits, undo, DRC)
+// and item change notification.  An edited track's new length shows once the edit is announced.
+BOOST_AUTO_TEST_CASE( TotalsCachedUntilTheBoardChanges )
+{
+    AddSeriesLine( { wxS( "L1" ), wxS( "L1_B" ) }, 0, { 10 }, 62 );
+
+    // L1_B in two segments joined at x = 36, so the joint can be dragged.
+    PCB_TRACK* first = TrackOf( *this, wxS( "L1_B" ) );
+    first->SetEnd( VECTOR2I( (int) XsMm( 36 ), 0 ) );
+    PCB_TRACK* second = Track( 36, 0, 62, 0, wxS( "L1_B" ) );
+
+    SetMode( XSIGNALS_MODE::AUTO );
+    CHECK_IU( Totals( wxS( "L1" ) ).length, XsMm( 62.0 ) );
+
+    // An interactive edit changes the items in place, then its commit announces them.
+    auto moveJoint = [&]( double aY )
+    {
+        VECTOR2I joint( (int) XsMm( 36 ), (int) XsMm( aY ) );
+        first->SetEnd( joint );
+        second->SetStart( joint );
+    };
+
+    const double detour = std::hypot( 25.0, 5.0 ) + std::hypot( 26.0, 5.0 ) - 51.0;
+
+    moveJoint( 5 );
+
+    // Not announced yet: nothing is measured again between board changes.
+    CHECK_IU( Totals( wxS( "L1" ) ).length, XsMm( 62.0 ) );
+
+    // BOARD_COMMIT::Push announces the change before the frame bumps the time stamp.
+    std::vector<BOARD_ITEM*> added, removed, changed = { first, second };
+    m_board->OnItemsCompositeUpdate( added, removed, changed );
+
+    CHECK_IU( Totals( wxS( "L1" ) ).length, XsMm( 62.0 + detour ) );
+    CHECK_IU( ComputeAllNetChainTotals( *m_board )[wxS( "L1" )].length, XsMm( 62.0 + detour ) );
+
+    // Undo, DRC and the frame's OnModify() bump the board's time stamp.
+    moveJoint( 0 );
+    m_board->IncrementTimeStamp();
+    CHECK_IU( Totals( wxS( "L1" ) ).length, XsMm( 62.0 ) );
+
+    // One changed item.
+    moveJoint( 5 );
+    m_board->OnItemChanged( first );
+    CHECK_IU( Totals( wxS( "L1" ) ).length, XsMm( 62.0 + detour ) );
+}
+
+
 // The net inspector's chain columns come from one ComputeAllNetChainTotals() per rebuild: the
 // saved byte lane (project mode auto) gives its nine chains.  kicad-custom: centre-measured
 // (Task 5 ruling), DQ5 39.2 mm and the others 40.0 mm (the plan's 38.2 / 39.0).

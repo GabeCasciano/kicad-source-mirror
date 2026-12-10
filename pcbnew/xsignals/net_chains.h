@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include <wx/string.h>
@@ -32,6 +33,7 @@ class BOARD;
 class FOOTPRINT;
 class NETINFO_ITEM;
 class PAD;
+struct NET_CHAIN_TOTALS_CACHE;   // net_chain_totals.cpp
 
 
 /**
@@ -101,12 +103,25 @@ public:
     /// Rebuild the name and net indexes after m_chains changed.
     void Reindex();
 
+    /**
+     * The chains' totals are measured once per board state and kept here by
+     * ComputeNetChainTotals(), so a rebuild drops them.  BOARD calls InvalidateTotals() when it
+     * announces changed items; a bumped board time stamp (commit, undo, DRC) invalidates too.
+     */
+    void     InvalidateTotals() { ++m_totalsEpoch; }
+    uint64_t TotalsEpoch() const { return m_totalsEpoch; }
+
+    std::shared_ptr<NET_CHAIN_TOTALS_CACHE>& TotalsCache() const { return m_totalsCache; }
+
 private:
     std::vector<NET_CHAIN>   m_chains;
     std::vector<wxString>    m_notes;
     std::map<int, size_t>    m_byNet;
     std::map<wxString, size_t> m_byName;
     uint64_t                 m_generation = 0;
+    uint64_t                 m_totalsEpoch = 0;
+
+    mutable std::shared_ptr<NET_CHAIN_TOTALS_CACHE> m_totalsCache;
 };
 
 

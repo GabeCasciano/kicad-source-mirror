@@ -1444,6 +1444,9 @@ void BOARD::Add( BOARD_ITEM* aBoardItem, ADD_MODE aMode, bool aSkipConnectivity 
     if( !aSkipConnectivity )
         m_connectivity->Add( aBoardItem );
 
+    // kicad-custom xSignals: new copper changes chain totals.
+    m_netChains->InvalidateTotals();
+
     if( aMode != ADD_MODE::BULK_INSERT && aMode != ADD_MODE::BULK_APPEND )
         InvokeListeners( &BOARD_LISTENER::OnBoardItemAdded, *this, aBoardItem );
 }
@@ -3673,12 +3676,17 @@ void BOARD::RemoveAllListeners()
 
 void BOARD::OnItemChanged( BOARD_ITEM* aItem )
 {
+    // kicad-custom xSignals: an edited track changes chain totals; listeners read them.
+    m_netChains->InvalidateTotals();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardItemChanged, *this, aItem );
 }
 
 
 void BOARD::OnItemsChanged( std::vector<BOARD_ITEM*>& aItems )
 {
+    m_netChains->InvalidateTotals();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardItemsChanged, *this, aItems );
 }
 
@@ -3704,6 +3712,10 @@ void BOARD::OnItemsCompositeUpdate( std::vector<BOARD_ITEM*>& aAddedItems, std::
 
     if( touchesChains( aAddedItems ) || touchesChains( aRemovedItems ) || touchesChains( aChangedItems ) )
         RebuildNetChains();
+
+    // A commit announces its items before the frame bumps the time stamp; totals read by the
+    // listeners (net inspector) must already see the edit.
+    m_netChains->InvalidateTotals();
 
     InvokeListeners( &BOARD_LISTENER::OnBoardCompositeUpdate, *this, aAddedItems, aRemovedItems, aChangedItems );
 }
