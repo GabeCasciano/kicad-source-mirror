@@ -1,0 +1,746 @@
+/*
+ * This program source code file is part of KiCad, a free EDA CAD application.
+ *
+ * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file pdn_panel.cpp
+ * kicad-custom PDN IR drop: the dockable IR Drop panel.
+ */
+
+#include <widgets/pdn_panel.h>
+
+#include <algorithm>
+#include <map>
+
+#include <wx/button.h>
+#include <wx/choice.h>
+#include <wx/choicdlg.h>
+#include <wx/sizer.h>
+#include <wx/wrapsizer.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/textdlg.h>
+
+#include <confirm.h>
+#include <footprint.h>
+#include <netinfo.h>
+#include <pad.h>
+#include <pcb_edit_frame.h>
+#include <project.h>
+#include <project/project_file.h>
+#include <tool/tool_manager.h>
+#include <tools/pcb_selection_tool.h>
+#include <widgets/net_selector.h>
+#include <widgets/wx_grid.h>
+
+#include <pdn/pdn_panel_model.h>
+
+
+namespace
+{
+
+/// The leading number of aText ("1.2", "1,2 A", "3.3V"); false if there is none
+bool parseNumber( const wxString& aText, double* aValue )
+{
+    wxString text = aText;
+    text.Trim( true ).Trim( false );
+    text.Replace( wxS( "," ), wxS( "." ) );
+
+    size_t end = 0;
+
+    while( end < text.length() && wxString( wxS( "+-.0123456789eE" ) ).Find( text[end] ) != wxNOT_FOUND )
+        ++end;
+
+    return end > 0 && text.Left( end ).ToCDouble( aValue );
+}
+
+
+wxString number( double aValue )
+{
+    return wxString::FromCDouble( aValue, -1 );
+}
+
+
+wxString padsText( const std::vector<wxString>& aPads )
+{
+    if( aPads.empty() )
+        return _( "all" );
+
+    wxString text;
+
+    for( const wxString& pad : aPads )
+        text += ( text.IsEmpty() ? wxString() : wxString( wxS( ", " ) ) ) + pad;
+
+    return text;
+}
+
+
+std::vector<wxString> parsePads( const wxString& aText )
+{
+    std::vector<wxString> pads;
+    wxString              text = aText;
+    text.Trim( true ).Trim( false );
+
+    if( text.IsEmpty() || text.IsSameAs( _( "all" ), false ) || text == wxS( "*" ) )
+        return pads;
+
+    text.Replace( wxS( "," ), wxS( " " ) );
+
+    for( const wxString& token : wxSplit( text, ' ' ) )
+    {
+        if( !token.IsEmpty() && std::find( pads.begin(), pads.end(), token ) == pads.end() )
+            pads.push_back( token );
+    }
+
+    return pads;
+}
+
+
+WX_GRID* makeGrid( wxWindow* aParent, const std::vector<wxString>& aLabels )
+{
+    WX_GRID* grid = new WX_GRID( aParent, wxID_ANY );
+    grid->CreateGrid( 0, (int) aLabels.size() );
+    grid->SetRowLabelSize( 0 );
+    grid->SetSelectionMode( wxGrid::wxGridSelectRows );
+    grid->SetUseNativeColLabels();
+    grid->EnsureColLabelsVisible();
+
+    for( int col = 0; col < (int) aLabels.size(); ++col )
+        grid->SetColLabelValue( col, aLabels[col] );
+
+    wxGridCellAttr* readOnly = new wxGridCellAttr;
+    readOnly->SetReadOnly();
+    grid->SetColAttr( 0, readOnly );
+    return grid;
+}
+
+} // namespace
+
+
+PDN_PANEL::PDN_PANEL( wxWindow* aParent, PCB_EDIT_FRAME* aFrame ) :
+        wxPanel( aParent ),
+        m_frame( aFrame )
+{
+    buildControls();
+    updateEnabled();
+}
+
+
+PDN_PANEL::~PDN_PANEL()
+{
+    ClearResults();
+}
+
+
+void PDN_PANEL::buildControls()
+{
+    wxBoxSizer* mainSizer = new wxBoxSizer( wxVERTICAL );
+    const int   gap = FromDIP( 4 );
+
+    auto exactButton = [&]( const wxString& aLabel )
+    {
+        return new wxButton( this, wxID_ANY, aLabel, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT );
+    };
+
+    // Analysis and its buttons
+    wxBoxSizer* analysisSizer = new wxBoxSizer( wxHORIZONTAL );
+    analysisSizer->Add( new wxStaticText( this, wxID_ANY, _( "Analysis:" ) ), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
+                        gap );
+    m_analysisChoice = new wxChoice( this, wxID_ANY );
+    analysisSizer->Add( m_analysisChoice, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap );
+    m_addAnalysis = exactButton( wxS( "+" ) );
+    m_addAnalysis->SetToolTip( _( "Add an analysis" ) );
+    m_removeAnalysis = exactButton( wxString::FromUTF8( "−" ) );
+    m_removeAnalysis->SetToolTip( _( "Remove this analysis" ) );
+    m_renameAnalysis = exactButton( _( "Rename" ) );
+    analysisSizer->Add( m_addAnalysis, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap );
+    analysisSizer->Add( m_removeAnalysis, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap );
+    analysisSizer->Add( m_renameAnalysis, 0, wxALIGN_CENTER_VERTICAL );
+    mainSizer->Add( analysisSizer, 0, wxEXPAND | wxALL, gap );
+
+    m_readOnlyNote = new wxStaticText( this, wxID_ANY, _( "Saved by a newer kicad-custom; read-only" ) );
+    m_readOnlyNote->Hide();
+    mainSizer->Add( m_readOnlyNote, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    // Nets
+    wxFlexGridSizer* netSizer = new wxFlexGridSizer( 2, gap, gap );
+    netSizer->AddGrowableCol( 1 );
+    netSizer->Add( new wxStaticText( this, wxID_ANY, _( "Net:" ) ), 0, wxALIGN_CENTER_VERTICAL );
+    m_netSelector = new NET_SELECTOR( this, wxID_ANY );
+    netSizer->Add( m_netSelector, 1, wxEXPAND );
+    netSizer->Add( new wxStaticText( this, wxID_ANY, _( "Return net:" ) ), 0, wxALIGN_CENTER_VERTICAL );
+    m_returnSelector = new NET_SELECTOR( this, wxID_ANY );
+    m_returnSelector->SetToolTip( _( "The ground the current returns through; <no net> = an ideal return" ) );
+    netSizer->Add( m_returnSelector, 1, wxEXPAND );
+    mainSizer->Add( netSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    // Physics and mesh
+    // A wrap sizer keeps each label, field and unit together and flows them onto a second row
+    // when the pane is narrow.
+    wxWrapSizer* settingsSizer = new wxWrapSizer( wxHORIZONTAL );
+
+    auto field = [&]( const wxString& aLabel, const wxString& aUnits, const wxString& aTip, int aWidth )
+    {
+        wxBoxSizer* group = new wxBoxSizer( wxHORIZONTAL );
+        group->Add( new wxStaticText( this, wxID_ANY, aLabel ), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 2 );
+        wxTextCtrl* ctrl = new wxTextCtrl( this, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                           FromDIP( wxSize( aWidth, -1 ) ), wxTE_PROCESS_ENTER );
+        ctrl->SetToolTip( aTip );
+        group->Add( ctrl, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 2 );
+        group->Add( new wxStaticText( this, wxID_ANY, aUnits ), 0, wxALIGN_CENTER_VERTICAL );
+        settingsSizer->Add( group, 0, wxRIGHT | wxBOTTOM, gap );
+        ctrl->Bind( wxEVT_TEXT_ENTER, [this]( wxCommandEvent& ) { onSettingChanged(); } );
+        ctrl->Bind( wxEVT_KILL_FOCUS,
+                    [this]( wxFocusEvent& aEvent )
+                    {
+                        onSettingChanged();
+                        aEvent.Skip();
+                    } );
+        return ctrl;
+    };
+
+    m_temperature = field( _( "T" ), wxString::FromUTF8( "°C" ), _( "Copper temperature" ), 40 );
+    m_resistivity = field( wxString::FromUTF8( "ρ" ), wxString::FromUTF8( "Ω·m" ),
+                           _( "Copper resistivity at 20 °C" ), 70 );
+    m_plating = field( _( "Plating" ), _( "mm" ), _( "Via and hole plating thickness (empty = the board's)" ), 45 );
+    m_plating->SetHint( _( "board" ) );
+    m_mesh = field( _( "Mesh" ), _( "mm" ), _( "Largest mesh edge" ), 40 );
+    mainSizer->Add( settingsSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    // Sources and sinks
+    mainSizer->Add( new wxStaticText( this, wxID_ANY, _( "Sources" ) ), 0, wxLEFT | wxRIGHT, gap );
+    m_sources = makeGrid( this, { _( "Part" ), _( "Pads" ), _( "V" ) } );
+    mainSizer->Add( m_sources, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    mainSizer->Add( new wxStaticText( this, wxID_ANY, _( "Sinks" ) ), 0, wxLEFT | wxRIGHT, gap );
+    m_sinks = makeGrid( this, { _( "Part" ), _( "Pads" ), _( "A" ), _( "Min V" ) } );
+    mainSizer->Add( m_sinks, 2, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    wxBoxSizer* partButtons = new wxBoxSizer( wxHORIZONTAL );
+    m_addSource = exactButton( _( "+ Source" ) );
+    m_addSource->SetToolTip( _( "Add the selected footprints or pads as sources" ) );
+    m_addSink = exactButton( _( "+ Sink" ) );
+    m_addSink->SetToolTip( _( "Add the selected footprints or pads as sinks" ) );
+    m_removeParts = exactButton( _( "Remove" ) );
+    m_removeParts->SetToolTip( _( "Remove the selected rows" ) );
+    partButtons->Add( m_addSource, 0, wxRIGHT, gap );
+    partButtons->Add( m_addSink, 0, wxRIGHT, gap );
+    partButtons->Add( m_removeParts, 0 );
+    mainSizer->Add( partButtons, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap );
+
+    SetSizer( mainSizer );
+
+    m_analysisChoice->Bind( wxEVT_CHOICE, &PDN_PANEL::onAnalysisChoice, this );
+    m_addAnalysis->Bind( wxEVT_BUTTON, &PDN_PANEL::onAddAnalysis, this );
+    m_removeAnalysis->Bind( wxEVT_BUTTON, &PDN_PANEL::onRemoveAnalysis, this );
+    m_renameAnalysis->Bind( wxEVT_BUTTON, &PDN_PANEL::onRenameAnalysis, this );
+    m_netSelector->Bind( FILTERED_ITEM_SELECTED, &PDN_PANEL::onNetChanged, this );
+    m_returnSelector->Bind( FILTERED_ITEM_SELECTED, &PDN_PANEL::onNetChanged, this );
+    m_sources->Bind( wxEVT_GRID_CELL_CHANGED, &PDN_PANEL::onGridChanged, this );
+    m_sinks->Bind( wxEVT_GRID_CELL_CHANGED, &PDN_PANEL::onGridChanged, this );
+    m_addSource->Bind( wxEVT_BUTTON, [this]( wxCommandEvent& ) { addFromSelection( PDN_ROLE::SOURCE ); } );
+    m_addSink->Bind( wxEVT_BUTTON, [this]( wxCommandEvent& ) { addFromSelection( PDN_ROLE::SINK ); } );
+    m_removeParts->Bind( wxEVT_BUTTON, &PDN_PANEL::onRemoveParts, this );
+}
+
+
+void PDN_PANEL::OnBoardChanged()
+{
+    ClearResults();
+
+    BOARD* board = m_frame->GetBoard();
+
+    m_model = std::make_unique<PDN_PANEL_MODEL>( m_frame->Prj().GetProjectFile().m_PdnSettings );
+
+    if( board )
+    {
+        board->AddListener( this );
+        m_netSelector->SetNetInfo( &board->GetNetInfo() );
+        m_returnSelector->SetNetInfo( &board->GetNetInfo() );
+    }
+
+    m_analysis = m_model->Settings().m_Analyses.empty() ? -1 : 0;
+    rebuildAnalysisChoice();
+    showAnalysis();
+}
+
+
+void PDN_PANEL::OnShowPanel()
+{
+    if( !m_model )
+        OnBoardChanged();
+}
+
+
+void PDN_PANEL::OnActiveLayerChanged()
+{
+}
+
+
+void PDN_PANEL::ClearResults()
+{
+    if( m_model )
+        m_model->ClearResult();
+}
+
+
+PDN_ANALYSIS_SETTINGS* PDN_PANEL::current()
+{
+    if( !m_model || m_analysis < 0 || m_analysis >= (int) m_model->Settings().m_Analyses.size() )
+        return nullptr;
+
+    return &m_model->Settings().m_Analyses[m_analysis];
+}
+
+
+bool PDN_PANEL::readOnly() const
+{
+    return m_model && m_model->Settings().IsReadOnly();
+}
+
+
+void PDN_PANEL::rebuildAnalysisChoice()
+{
+    m_analysisChoice->Clear();
+
+    if( m_model )
+    {
+        for( const PDN_ANALYSIS_SETTINGS& analysis : m_model->Settings().m_Analyses )
+            m_analysisChoice->Append( analysis.m_Name.IsEmpty() ? analysis.m_Net : analysis.m_Name );
+    }
+
+    if( m_analysis >= 0 && m_analysis < (int) m_analysisChoice->GetCount() )
+        m_analysisChoice->SetSelection( m_analysis );
+}
+
+
+void PDN_PANEL::showAnalysis()
+{
+    m_updating = true;
+
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( analysis )
+    {
+        m_netSelector->SetSelectedNet( analysis->m_Net );
+
+        if( analysis->m_ReturnNet.IsEmpty() )
+            m_returnSelector->SetSelectedNetcode( 0 );
+        else
+            m_returnSelector->SetSelectedNet( analysis->m_ReturnNet );
+
+        m_temperature->ChangeValue( number( analysis->m_TemperatureC ) );
+        m_resistivity->ChangeValue( wxString::Format( wxS( "%.4g" ), analysis->m_ResistivityOhmM ) );
+        m_plating->ChangeValue( analysis->m_PlatingMm > 0.0 ? number( analysis->m_PlatingMm ) : wxString() );
+        m_mesh->ChangeValue( number( analysis->m_MeshMaxEdgeMm ) );
+    }
+    else
+    {
+        m_netSelector->SetSelectedNetcode( 0 );
+        m_returnSelector->SetSelectedNetcode( 0 );
+
+        for( wxTextCtrl* ctrl : { m_temperature, m_resistivity, m_plating, m_mesh } )
+            ctrl->ChangeValue( wxEmptyString );
+    }
+
+    fillGrids();
+    m_updating = false;
+    updateEnabled();
+}
+
+
+void PDN_PANEL::fillGrids()
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    auto resize = [&]( WX_GRID* aGrid, size_t aRows )
+    {
+        if( aGrid->GetNumberRows() > 0 )
+            aGrid->DeleteRows( 0, aGrid->GetNumberRows() );
+
+        if( aRows > 0 )
+            aGrid->AppendRows( (int) aRows );
+    };
+
+    resize( m_sources, analysis ? analysis->m_Sources.size() : 0 );
+    resize( m_sinks, analysis ? analysis->m_Sinks.size() : 0 );
+
+    if( !analysis )
+        return;
+
+    for( size_t i = 0; i < analysis->m_Sources.size(); ++i )
+    {
+        const PDN_PART_SETTINGS& part = analysis->m_Sources[i];
+        m_sources->SetCellValue( (int) i, SRC_PART, part.m_Ref );
+        m_sources->SetCellValue( (int) i, SRC_PADS, padsText( part.m_Pads ) );
+        m_sources->SetCellValue( (int) i, SRC_VOLTS, number( part.m_Value ) );
+    }
+
+    for( size_t i = 0; i < analysis->m_Sinks.size(); ++i )
+    {
+        const PDN_PART_SETTINGS& part = analysis->m_Sinks[i];
+        m_sinks->SetCellValue( (int) i, SNK_PART, part.m_Ref );
+        m_sinks->SetCellValue( (int) i, SNK_PADS, padsText( part.m_Pads ) );
+        m_sinks->SetCellValue( (int) i, SNK_AMPS, number( part.m_Value ) );
+        m_sinks->SetCellValue( (int) i, SNK_MIN_VOLTS, part.m_MinVolts ? number( *part.m_MinVolts ) : wxString() );
+    }
+
+    m_sources->AutoSizeColumns( false );
+    m_sinks->AutoSizeColumns( false );
+}
+
+
+void PDN_PANEL::updateEnabled()
+{
+    const bool haveModel = m_model != nullptr;
+    const bool editable = haveModel && !readOnly();
+    const bool haveAnalysis = current() != nullptr;
+
+    m_readOnlyNote->Show( readOnly() );
+    m_analysisChoice->Enable( haveModel );
+    m_addAnalysis->Enable( editable );
+    m_removeAnalysis->Enable( editable && haveAnalysis );
+    m_renameAnalysis->Enable( editable && haveAnalysis );
+    m_netSelector->Enable( editable && haveAnalysis );
+    m_returnSelector->Enable( editable && haveAnalysis );
+
+    for( wxTextCtrl* ctrl : { m_temperature, m_resistivity, m_plating, m_mesh } )
+        ctrl->Enable( editable && haveAnalysis );
+
+    m_sources->EnableEditing( editable && haveAnalysis );
+    m_sinks->EnableEditing( editable && haveAnalysis );
+    m_addSource->Enable( editable );
+    m_addSink->Enable( editable );
+    m_removeParts->Enable( editable && haveAnalysis );
+    Layout();
+}
+
+
+void PDN_PANEL::afterEdit()
+{
+    m_frame->OnModify();
+}
+
+
+void PDN_PANEL::addFromSelection( PDN_ROLE aRole )
+{
+    BOARD*              board = m_frame->GetBoard();
+    PCB_SELECTION_TOOL* selTool = m_frame->GetToolManager()->GetTool<PCB_SELECTION_TOOL>();
+
+    if( !board || !selTool || !m_model || readOnly() )
+        return;
+
+    std::vector<BOARD_ITEM*> items;
+
+    for( EDA_ITEM* item : selTool->GetSelection() )
+    {
+        if( item->Type() == PCB_FOOTPRINT_T || item->Type() == PCB_PAD_T )
+            items.push_back( static_cast<BOARD_ITEM*>( item ) );
+    }
+
+    if( items.empty() )
+    {
+        DisplayError( this, _( "Select the footprints or pads to add first." ) );
+        return;
+    }
+
+    // No analysis yet: one for the selection's supply net (a pad's net, else a footprint pad
+    // whose net name holds a voltage, else its first non-ground net)
+    if( !current() )
+    {
+        wxString net;
+
+        for( BOARD_ITEM* item : items )
+        {
+            if( item->Type() == PCB_PAD_T && static_cast<PAD*>( item )->GetNetCode() > 0 )
+            {
+                net = static_cast<PAD*>( item )->GetNetname();
+                break;
+            }
+        }
+
+        for( BOARD_ITEM* item : items )
+        {
+            if( !net.IsEmpty() || item->Type() != PCB_FOOTPRINT_T )
+                continue;
+
+            wxString fallback;
+
+            for( PAD* pad : static_cast<FOOTPRINT*>( item )->Pads() )
+            {
+                if( pad->GetNetCode() <= 0 )
+                    continue;
+
+                if( PDN_PANEL_MODEL::GuessVoltage( pad->GetNetname() ) )
+                {
+                    net = pad->GetNetname();
+                    break;
+                }
+
+                if( fallback.IsEmpty() && !pad->GetNetname().Upper().Contains( wxS( "GND" ) ) )
+                    fallback = pad->GetNetname();
+            }
+
+            if( net.IsEmpty() )
+                net = fallback;
+        }
+
+        if( net.IsEmpty() )
+        {
+            DisplayError( this, _( "Add an analysis (+) for the net first." ) );
+            return;
+        }
+
+        m_analysis = m_model->AddAnalysis( *board, net );
+        rebuildAnalysisChoice();
+        showAnalysis();
+    }
+
+    wxString   error;
+    const bool ok = m_model->AddFromSelection( m_analysis, aRole, items, *board, &error );
+
+    fillGrids();
+    afterEdit();
+
+    if( !ok && !error.IsEmpty() )
+        DisplayError( this, error );
+}
+
+
+void PDN_PANEL::onAnalysisChoice( wxCommandEvent& aEvent )
+{
+    m_analysis = m_analysisChoice->GetSelection();
+    showAnalysis();
+}
+
+
+void PDN_PANEL::onAddAnalysis( wxCommandEvent& aEvent )
+{
+    BOARD* board = m_frame->GetBoard();
+
+    if( !board || !m_model || readOnly() )
+        return;
+
+    wxArrayString nets;
+    int           guess = -1;
+
+    for( NETINFO_ITEM* net : board->GetNetInfo() )
+    {
+        if( net->GetNetCode() > 0 && !net->GetNetname().IsEmpty() )
+            nets.Add( net->GetNetname() );
+    }
+
+    nets.Sort();
+
+    for( size_t i = 0; i < nets.size() && guess < 0; ++i )
+    {
+        if( PDN_PANEL_MODEL::GuessVoltage( nets[i] ) )
+            guess = (int) i;
+    }
+
+    if( nets.empty() )
+    {
+        DisplayError( this, _( "The board has no nets." ) );
+        return;
+    }
+
+    wxSingleChoiceDialog dlg( this, _( "Net to analyse:" ), _( "New IR-Drop Analysis" ), nets );
+
+    if( guess >= 0 )
+        dlg.SetSelection( guess );
+
+    if( dlg.ShowModal() != wxID_OK )
+        return;
+
+    m_analysis = m_model->AddAnalysis( *board, dlg.GetStringSelection() );
+    rebuildAnalysisChoice();
+    showAnalysis();
+    afterEdit();
+}
+
+
+void PDN_PANEL::onRemoveAnalysis( wxCommandEvent& aEvent )
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( !analysis || readOnly() )
+        return;
+
+    if( !IsOK( this, wxString::Format( _( "Remove the analysis '%s'?" ), analysis->m_Name ) ) )
+        return;
+
+    if( m_model->ResultAnalysis() == m_analysis )
+        ClearResults();
+
+    std::vector<PDN_ANALYSIS_SETTINGS>& analyses = m_model->Settings().m_Analyses;
+    analyses.erase( analyses.begin() + m_analysis );
+    m_analysis = std::min( m_analysis, (int) analyses.size() - 1 );
+    rebuildAnalysisChoice();
+    showAnalysis();
+    afterEdit();
+}
+
+
+void PDN_PANEL::onRenameAnalysis( wxCommandEvent& aEvent )
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( !analysis || readOnly() )
+        return;
+
+    wxTextEntryDialog dlg( this, _( "Name:" ), _( "Rename Analysis" ), analysis->m_Name );
+
+    if( dlg.ShowModal() != wxID_OK || dlg.GetValue().Trim().IsEmpty() )
+        return;
+
+    analysis->m_Name = dlg.GetValue().Trim();
+    rebuildAnalysisChoice();
+    afterEdit();
+}
+
+
+void PDN_PANEL::onNetChanged( wxCommandEvent& aEvent )
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( m_updating || !analysis || readOnly() )
+        return;
+
+    if( m_netSelector->GetSelectedNetcode() > 0 )
+        analysis->m_Net = m_netSelector->GetSelectedNetname();
+
+    analysis->m_ReturnNet = m_returnSelector->GetSelectedNetcode() > 0 ? m_returnSelector->GetSelectedNetname()
+                                                                       : wxString();
+    afterEdit();
+}
+
+
+void PDN_PANEL::onSettingChanged()
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( m_updating || !analysis || readOnly() )
+        return;
+
+    PDN_ANALYSIS_SETTINGS before = *analysis;
+    double                value = 0.0;
+
+    if( parseNumber( m_temperature->GetValue(), &value ) && value > -273.15 )
+        analysis->m_TemperatureC = value;
+
+    if( parseNumber( m_resistivity->GetValue(), &value ) && value > 0.0 )
+        analysis->m_ResistivityOhmM = value;
+
+    if( m_plating->GetValue().Trim().IsEmpty() )
+        analysis->m_PlatingMm = 0.0;
+    else if( parseNumber( m_plating->GetValue(), &value ) && value >= 0.0 )
+        analysis->m_PlatingMm = value;
+
+    if( parseNumber( m_mesh->GetValue(), &value ) && value > 0.0 )
+        analysis->m_MeshMaxEdgeMm = value;
+
+    if( !( *analysis == before ) )
+        afterEdit();
+
+    // Show what was kept (a rejected entry reverts)
+    showAnalysis();
+}
+
+
+void PDN_PANEL::onGridChanged( wxGridEvent& aEvent )
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( m_updating || !analysis || readOnly() )
+        return;
+
+    const bool                      isSource = aEvent.GetEventObject() == m_sources;
+    WX_GRID*                        grid = isSource ? m_sources : m_sinks;
+    std::vector<PDN_PART_SETTINGS>& parts = isSource ? analysis->m_Sources : analysis->m_Sinks;
+    const int                       row = aEvent.GetRow();
+    const int                       col = aEvent.GetCol();
+
+    if( row < 0 || row >= (int) parts.size() )
+        return;
+
+    PDN_PART_SETTINGS& part = parts[row];
+    const wxString     text = grid->GetCellValue( row, col );
+    double             value = 0.0;
+
+    if( col == SRC_PADS )   // the same column in both grids
+    {
+        part.m_Pads = parsePads( text );
+    }
+    else if( col == ( isSource ? (int) SRC_VOLTS : (int) SNK_AMPS ) )
+    {
+        if( parseNumber( text, &value ) )
+            part.m_Value = value;
+    }
+    else if( !isSource && col == SNK_MIN_VOLTS )
+    {
+        if( wxString( text ).Trim().IsEmpty() )
+            part.m_MinVolts.reset();
+        else if( parseNumber( text, &value ) )
+            part.m_MinVolts = value;
+    }
+
+    m_updating = true;
+    fillGrids();
+    m_updating = false;
+    afterEdit();
+}
+
+
+void PDN_PANEL::onRemoveParts( wxCommandEvent& aEvent )
+{
+    PDN_ANALYSIS_SETTINGS* analysis = current();
+
+    if( !analysis || readOnly() )
+        return;
+
+    bool changed = false;
+
+    auto removeRows = [&]( WX_GRID* aGrid, std::vector<PDN_PART_SETTINGS>& aParts )
+    {
+        wxArrayInt rows = aGrid->GetSelectedRows();
+
+        if( rows.empty() && aGrid->HasFocus() && aGrid->GetGridCursorRow() >= 0 )
+            rows.Add( aGrid->GetGridCursorRow() );
+
+        std::vector<int> sorted( rows.begin(), rows.end() );
+        std::sort( sorted.rbegin(), sorted.rend() );
+
+        for( int row : sorted )
+        {
+            if( row >= 0 && row < (int) aParts.size() )
+            {
+                aParts.erase( aParts.begin() + row );
+                changed = true;
+            }
+        }
+    };
+
+    removeRows( m_sources, analysis->m_Sources );
+    removeRows( m_sinks, analysis->m_Sinks );
+
+    if( changed )
+    {
+        fillGrids();
+        afterEdit();
+    }
+}

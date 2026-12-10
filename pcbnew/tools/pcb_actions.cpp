@@ -1707,6 +1707,15 @@ TOOL_ACTION PCB_ACTIONS::showImpedancePanel( TOOL_ACTION_ARGS()
         .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Icon( BITMAPS::ps_tune_length ) );
 
+// kicad-custom PDN IR drop (reuses the net inspector's icon: no new bitmap)
+TOOL_ACTION PCB_ACTIONS::showPdnPanel( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.showPdnPanel" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "IR Drop" ) )
+        .Tooltip( _( "Show or hide the DC IR-drop analysis panel" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::tools ) );
+
 TOOL_ACTION PCB_ACTIONS::zonesManager( TOOL_ACTION_ARGS()
         .Name( "pcbnew.Control.zonesManager" )
         .Scope( AS_GLOBAL )

@@ -124,6 +124,13 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS()
     m_params.emplace_back( new PARAM<int>( "aui.impedance_panel_width",
             &m_AuiPanels.impedance_panel_width, -1 ) );
 
+    // kicad-custom PDN IR drop
+    m_params.emplace_back( new PARAM<bool>( "aui.show_pdn_panel",
+            &m_AuiPanels.show_pdn_panel, false ) );
+
+    m_params.emplace_back( new PARAM<int>( "aui.pdn_panel_width",
+            &m_AuiPanels.pdn_panel_width, -1 ) );
+
     m_params.emplace_back( new PARAM<bool>( "impedance.show_routing_meter",
             &m_Impedance.show_routing_meter, true ) );
 

@@ -66,6 +66,7 @@ class DIALOG_BOARD_SETUP;
 class PCB_DESIGN_BLOCK_PANE;
 class WX_INFOBAR;
 class PCB_IMPEDANCE_PANEL;
+class PDN_PANEL;
 
 #ifdef KICAD_IPC_API
 class KICAD_API_SERVER;
@@ -151,6 +152,7 @@ public:
      */
     static const wxString SearchPaneName() { return wxT( "Search" ); }
     static const wxString ImpedancePanelName() { return wxT( "Impedance" ); }   ///< kicad-custom
+    static const wxString PdnPanelName() { return wxT( "PdnIrDrop" ); }         ///< kicad-custom IR drop
 
     /**
      * Show the Find dialog.
@@ -357,6 +359,11 @@ public:
     void                 ToggleImpedancePanel();
     bool                 ImpedancePanelShown();
     PCB_IMPEDANCE_PANEL* GetImpedancePanel() const { return m_impedancePanel; }
+
+    /// kicad-custom PDN IR drop: the dockable IR Drop panel
+    void       TogglePdnPanel();
+    bool       PdnPanelShown();
+    PDN_PANEL* GetPdnPanel() const { return m_pdnPanel; }
 
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
@@ -932,6 +939,7 @@ private:
     std::shared_ptr<const BOARD_IMPEDANCE> m_boardImpedance;     ///< kicad-custom impedance
     std::vector<IMPEDANCE_CHANGE>          m_impedanceChanges;
     PCB_IMPEDANCE_PANEL*                   m_impedancePanel = nullptr;
+    PDN_PANEL*                             m_pdnPanel = nullptr;         ///< kicad-custom IR drop
     IMPEDANCE_CACHE                        m_impedanceCache;
     std::atomic<bool>                      m_impedanceRefreshPending = false;
 

@@ -221,6 +221,7 @@ void PCB_EDIT_FRAME::doReCreateMenuBar()
     showHidePanels->Add( PCB_ACTIONS::showLayersManager,          ACTION_MENU::CHECK );
     showHidePanels->Add( PCB_ACTIONS::showNetInspector,           ACTION_MENU::CHECK );
     showHidePanels->Add( PCB_ACTIONS::showImpedancePanel,         ACTION_MENU::CHECK );
+    showHidePanels->Add( PCB_ACTIONS::showPdnPanel,               ACTION_MENU::CHECK );
 
     if( ADVANCED_CFG::GetCfg().m_EnablePcbDesignBlocks )
         showHidePanels->Add( PCB_ACTIONS::showDesignBlockPanel, ACTION_MENU::CHECK, _( "Design Blocks" ) );
@@ -373,6 +374,7 @@ void PCB_EDIT_FRAME::doReCreateMenuBar()
     ACTION_MENU* inspectMenu = new ACTION_MENU( false, selTool );
 
     inspectMenu->Add( PCB_ACTIONS::boardStatistics );
+    inspectMenu->Add( PCB_ACTIONS::showPdnPanel );
     inspectMenu->Add( PCB_ACTIONS::siReflectionAnalysis );
     inspectMenu->Add( ACTIONS::measureTool );
 

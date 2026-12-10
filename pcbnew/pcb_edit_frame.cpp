@@ -131,6 +131,7 @@
 #include <widgets/pcb_properties_panel.h>
 #include <widgets/pcb_net_inspector_panel.h>
 #include <widgets/pcb_impedance_panel.h>
+#include <widgets/pdn_panel.h>
 #include <tools/impedance_tool.h>
 #include <tools/si_tool.h>
 #include <widgets/wx_aui_utils.h>
@@ -307,6 +308,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_searchPane = new PCB_SEARCH_PANE( this );
     m_netInspectorPanel = new PCB_NET_INSPECTOR_PANEL( this, this );
     m_impedancePanel = new PCB_IMPEDANCE_PANEL( this, this );
+    m_pdnPanel = new PDN_PANEL( this, this );
     m_designBlocksPane = new PCB_DESIGN_BLOCK_PANE( this, nullptr, m_designBlockHistoryList );
 
     m_auimgr.SetManagedWindow( this );
@@ -418,6 +420,17 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
                       .CloseButton( true )
                       .Show( false ) );
 
+    // kicad-custom PDN IR drop: a column of its own too (next to the impedance panel's)
+    m_auimgr.AddPane( m_pdnPanel, EDA_PANE().Name( PdnPanelName() )
+                      .Right().Layer( 4 ).Row( 2 )
+                      .Caption( _( "IR Drop" ) )
+                      .PaneBorder( false )
+                      .MinSize( FromDIP( wxSize( 300, 200 ) ) )
+                      .BestSize( FromDIP( wxSize( 420, 640 ) ) )
+                      .FloatingSize( FromDIP( wxSize( 420, 640 ) ) )
+                      .CloseButton( true )
+                      .Show( false ) );
+
     m_auimgr.AddPane( m_searchPane, EDA_PANE().Name( SearchPaneName() )
                       .Bottom()
                       .Caption( _( "Search" ) ).PaneBorder( false )
@@ -434,6 +447,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_auimgr.GetPane( PropertiesPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_properties );
     m_auimgr.GetPane( NetInspectorPanelName() ).Show( m_ShowNetInspector );
     m_auimgr.GetPane( ImpedancePanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_impedance_panel );
+    m_auimgr.GetPane( PdnPanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_pdn_panel );
     m_auimgr.GetPane( SearchPaneName() ).Show( m_ShowSearch );
     m_auimgr.GetPane( DesignBlocksPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.design_blocks_show );
 
@@ -467,6 +481,9 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
 
     if( aui_cfg.impedance_panel_width > 0 && m_impedancePanel )
         SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( ImpedancePanelName() ), aui_cfg.impedance_panel_width, -1 );
+
+    if( aui_cfg.pdn_panel_width > 0 && m_pdnPanel )
+        SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( PdnPanelName() ), aui_cfg.pdn_panel_width, -1 );
 
     if( aui_cfg.properties_panel_width > 0 && m_propertiesPanel )
     {
@@ -806,6 +823,10 @@ PCB_EDIT_FRAME::~PCB_EDIT_FRAME()
     // kicad-custom: no impedance result may call back into a frame being destroyed
     m_impedanceCache.SetReadyCallback( nullptr );
     m_impedanceCache.WaitIdle();
+
+    // kicad-custom PDN IR drop: stop a run and take the heatmap off the canvas while both exist
+    if( m_pdnPanel )
+        m_pdnPanel->ClearResults();
 
     if( ADVANCED_CFG::GetCfg().m_ShowEventCounters )
     {
@@ -1223,6 +1244,8 @@ void PCB_EDIT_FRAME::setupUIConditions()
     mgr->SetConditions( PCB_ACTIONS::showNetInspector,     CHECK( netInspectorCond ) );
     mgr->SetConditions( PCB_ACTIONS::showImpedancePanel,
                         CHECK( [this]( const SELECTION& ) { return ImpedancePanelShown(); } ) );
+    mgr->SetConditions( PCB_ACTIONS::showPdnPanel,
+                        CHECK( [this]( const SELECTION& ) { return PdnPanelShown(); } ) );
     mgr->SetConditions( PCB_ACTIONS::showSearch,           CHECK( searchPaneCond ) );
     mgr->SetConditions( PCB_ACTIONS::showDesignBlockPanel, CHECK( designBlockCond ) );
 
@@ -1814,6 +1837,12 @@ void PCB_EDIT_FRAME::SaveSettings( APP_SETTINGS_BASE* aCfg )
             cfg->m_AuiPanels.impedance_panel_width = m_impedancePanel->GetSize().x;
         }
 
+        if( m_pdnPanel )
+        {
+            cfg->m_AuiPanels.show_pdn_panel = m_auimgr.GetPane( PdnPanelName() ).IsShown();
+            cfg->m_AuiPanels.pdn_panel_width = m_pdnPanel->GetSize().x;
+        }
+
         if( m_netInspectorPanel )
         {
             wxAuiPaneInfo& netInspectorhPaneInfo = m_auimgr.GetPane( NetInspectorPanelName() );
@@ -2043,6 +2072,10 @@ void PCB_EDIT_FRAME::OnBoardLoaded()
     if( m_netInspectorPanel )
         m_netInspectorPanel->OnBoardChanged();
 
+    // kicad-custom PDN IR drop: the new project's setup, no results
+    if( m_pdnPanel )
+        m_pdnPanel->OnBoardChanged();
+
     // Display the loaded board:
     Zoom_Automatique( false );
 
@@ -2092,6 +2125,7 @@ void PCB_EDIT_FRAME::ShowChangedLanguage()
     m_auimgr.GetPane( m_propertiesPanel ).Caption( _( "Properties" ) );
     m_auimgr.GetPane( m_netInspectorPanel ).Caption( _( "Net Inspector" ) );
     m_auimgr.GetPane( m_impedancePanel ).Caption( _( "Impedance" ) );
+    m_auimgr.GetPane( m_pdnPanel ).Caption( _( "IR Drop" ) );
     m_auimgr.Update();
 
     UpdateTitle();

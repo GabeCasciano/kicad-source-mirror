@@ -158,6 +158,8 @@ public:
         bool  show_net_inspector;
         bool  show_impedance_panel;      ///< kicad-custom
         int   impedance_panel_width;     ///< kicad-custom
+        bool  show_pdn_panel;            ///< kicad-custom IR drop
+        int   pdn_panel_width;           ///< kicad-custom IR drop
         bool  design_blocks_show;
         int   design_blocks_panel_docked_width;
         int   design_blocks_panel_float_width;
