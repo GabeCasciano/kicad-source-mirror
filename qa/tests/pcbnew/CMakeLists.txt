@@ -128,7 +128,25 @@ set( QA_PCBNEW_SRCS
     test_zone_filler.cpp
     test_poly_simplify.cpp
 
+    net_chains/test_net_chain_bridging_delay.cpp
+    net_chains/test_net_chain_partition.cpp
+    net_chains/test_net_chain_skew_tuning.cpp
+    net_chains/test_net_chain_terminal_pad_assignment.cpp
+    net_chains/test_net_chain_total_length.cpp
+    net_chains/test_net_chain_trunk_delay.cpp
+    net_chains/test_tuning_bridging_clamp.cpp
     net_chains/test_update_pcb_legacy_fpid_dnp.cpp
+
+    xsignals/xsignals_test_board.cpp
+    xsignals/test_net_chain_builder.cpp
+    xsignals/test_net_chain_bridges.cpp
+    xsignals/test_net_chain_totals.cpp
+    xsignals/test_net_chain_path.cpp
+    xsignals/test_drc_net_chain.cpp
+    xsignals/test_xsignals_tuner.cpp
+    xsignals/test_xsignals_panel_model.cpp
+    xsignals/test_xsignals_compat.cpp
+    xsignals/test_xsignals_inspector_columns.cpp
 
     drc/test_custom_rule_severities.cpp
     drc/test_drc_backdrill_postmachining.cpp
@@ -158,6 +176,11 @@ set( QA_PCBNEW_SRCS
     drc/test_drc_starved_thermal.cpp
     drc/test_drc_orientation.cpp
     drc/test_drc_lengths.cpp
+    drc/test_drc_chain_topology.cpp
+    drc/test_drc_chain_length_trunk.cpp
+    drc/test_drc_length_with_chain.cpp
+    drc/test_drc_stub_length.cpp
+    drc/test_drc_tuner_chain_bridging_agreement.cpp
     drc/test_drc_tuner_agreement.cpp
     drc/test_drc_length_item_order.cpp
     drc/test_drc_skew_arc.cpp

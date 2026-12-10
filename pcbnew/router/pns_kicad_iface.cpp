@@ -82,6 +82,9 @@
 #include "pns_debug_decorator.h"
 #include "router_preview_item.h"
 
+#include <xsignals/net_chain_totals.h>
+#include <xsignals/net_chains.h>
+
 typedef VECTOR2I::extended_type ecoord;
 
 // Keep this odd so that it can never match a "real" pointer
@@ -3187,6 +3190,114 @@ int PNS_KICAD_IFACE_BASE::GetPNSLayerFromBoardLayer( PCB_LAYER_ID aLayer ) const
         return m_board->GetCopperLayerCount() - 1;
 
     return ( aLayer / 2 ) - 1;
+}
+
+bool PNS_KICAD_IFACE_BASE::GetSignalAggregate( PNS::NET_HANDLE aNetP, PNS::NET_HANDLE aNetN,
+                                                long long& aExtraLength, long long& aExtraDelay ) const
+{
+    aExtraLength = 0;
+    aExtraDelay = 0;
+    if( !m_board || !aNetP || !aNetN )
+        return false;
+
+    auto* netP = static_cast<NETINFO_ITEM*>( aNetP );
+    auto* netN = static_cast<NETINFO_ITEM*>( aNetN );
+    wxString sig = netP->GetNetChain();
+    if( sig.IsEmpty() || sig != netN->GetNetChain() )
+        return false;
+
+    // Build the set of net codes to exclude (the nets the caller is already accounting for).
+    std::set<int> exclude;
+    exclude.insert( netP->GetNetCode() );
+    if( netP != netN )
+        exclude.insert( netN->GetNetCode() );
+
+    // Sum routed length/delay of every other net in the chain.  kicad-custom: each net is
+    // measured like DRC measures net length (NetRoutedLength), not from one track's
+    // GetTrackLength().
+    for( NETINFO_ITEM* net : m_board->GetNetInfo() )
+    {
+        if( net->GetNetChain() != sig )
+            continue;
+        if( exclude.count( net->GetNetCode() ) )
+            continue;
+
+        int64_t delay = 0;
+        aExtraLength += NetRoutedLength( *m_board, net->GetNetCode(), &delay );
+        aExtraDelay += delay;
+    }
+
+    // Chain is valid; return true even if no sibling nets carry routed length yet so the
+    // placer applies the full chain budget to the net being routed first.
+    return true;
+}
+
+bool PNS_KICAD_IFACE_BASE::GetChainExtras( PNS::NET_HANDLE aNet, long long& aLength, long long& aDelay,
+                                           long long* aBridgeLength, long long* aBridgeDelay ) const
+{
+    aLength = 0;
+    aDelay = 0;
+
+    if( aBridgeLength )
+        *aBridgeLength = 0;
+
+    if( aBridgeDelay )
+        *aBridgeDelay = 0;
+
+    if( !m_board || !aNet )
+        return false;
+
+    const int        netCode = static_cast<NETINFO_ITEM*>( aNet )->GetNetCode();
+    const NET_CHAIN* chain = m_board->GetNetChains().ForNet( netCode );
+
+    if( !chain )
+        return false;
+
+    NET_CHAIN_TOTALS totals = ComputeNetChainTotals( *m_board, *chain );
+    int64_t          ownDelay = 0;
+    int64_t          ownLength = NetRoutedLength( *m_board, netCode, &ownDelay );
+
+    aLength = totals.length - ownLength;
+    aDelay = totals.delay - ownDelay;
+
+    if( aBridgeLength )
+        *aBridgeLength = totals.bridgeLength;
+
+    if( aBridgeDelay )
+        *aBridgeDelay = totals.bridgeDelay;
+
+    return true;
+}
+
+
+bool PNS_KICAD_IFACE::GetSignalAggregate( PNS::NET_HANDLE aNetP, PNS::NET_HANDLE aNetN,
+                                          long long& aExtraLength, long long& aExtraDelay ) const
+{
+    return PNS_KICAD_IFACE_BASE::GetSignalAggregate( aNetP, aNetN, aExtraLength, aExtraDelay );
+}
+
+
+long long PNS_KICAD_IFACE_BASE::GetNetBoardLength( PNS::NET_HANDLE aNet ) const
+{
+    if( !m_board || !aNet )
+        return 0;
+
+    auto* ni = static_cast<NETINFO_ITEM*>( aNet );
+
+    for( BOARD_ITEM* bi : m_board->Tracks() )
+    {
+        if( auto tr = dynamic_cast<PCB_TRACK*>( bi ) )
+        {
+            if( tr->GetNetCode() == ni->GetNetCode() )
+            {
+                int count = 0; double trk = 0, pad = 0, tDelay = 0, padDelay = 0;
+                std::tie( count, trk, pad, tDelay, padDelay ) = m_board->GetTrackLength( *tr );
+                return KiROUND<double, long long>( trk + pad );
+            }
+        }
+    }
+
+    return 0;
 }
 
 

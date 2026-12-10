@@ -69,6 +69,8 @@ enum DRC_CONSTRAINT_T
     DISALLOW_CONSTRAINT,
     VIA_DIAMETER_CONSTRAINT,
     LENGTH_CONSTRAINT,
+    NET_CHAIN_LENGTH_CONSTRAINT,
+    NET_CHAIN_STUB_LENGTH_CONSTRAINT,
     SKEW_CONSTRAINT,
     DIFF_PAIR_GAP_CONSTRAINT,
     MAX_UNCOUPLED_CONSTRAINT,
@@ -82,7 +84,8 @@ enum DRC_CONSTRAINT_T
     VIA_DANGLING_CONSTRAINT,
     BRIDGED_MASK_CONSTRAINT,
     SOLDER_MASK_SLIVER_CONSTRAINT,
-    RETURN_PATH_CONSTRAINT          // kicad-custom: reference-plane (return path) check
+    RETURN_PATH_CONSTRAINT,         // kicad-custom: reference-plane (return path) check
+    NET_CHAIN_SKEW_CONSTRAINT        // kicad-custom xSignals: skew between whole chains
 };
 
 

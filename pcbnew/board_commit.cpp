@@ -356,6 +356,8 @@ void BOARD_COMMIT::Push( const wxString& aMessage, int aCommitFlags )
         Modify( enteredGroup );
 
 
+    bool rebuildNetChains = false;   // kicad-custom xSignals
+
     for( COMMIT_LINE& entry : m_entries )
     {
         if( !entry.m_item || !entry.m_item->IsBOARD_ITEM() )
@@ -364,6 +366,17 @@ void BOARD_COMMIT::Push( const wxString& aMessage, int aCommitFlags )
         BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( entry.m_item );
         int         changeType = entry.m_type & CHT_TYPE;
         int         changeFlags = entry.m_type & CHT_FLAGS;
+
+        // kicad-custom xSignals: parts, pads and zones decide the net chains, and some of their
+        // adds/removes never reach the lists given to OnItemsCompositeUpdate (CHT_DONE changes,
+        // a pad taken off its footprint).  Rebuild for those so no chain keeps a removed pad.
+        if( !m_isFootprintEditor && ( changeType == CHT_ADD || changeType == CHT_REMOVE )
+            && ( boardItem->Type() == PCB_FOOTPRINT_T || boardItem->Type() == PCB_PAD_T
+                 || boardItem->Type() == PCB_ZONE_T )
+            && ( ( changeFlags & CHT_DONE ) || boardItem->Type() == PCB_PAD_T ) )
+        {
+            rebuildNetChains = true;
+        }
 
         switch( changeType )
         {
@@ -673,6 +686,9 @@ void BOARD_COMMIT::Push( const wxString& aMessage, int aCommitFlags )
             }
         }
     }
+
+    if( rebuildNetChains )
+        board->RebuildNetChains();
 
     if( bulkAddedItems.size() > 0 || bulkRemovedItems.size() > 0 || itemsChanged.size() > 0 )
         board->OnItemsCompositeUpdate( bulkAddedItems, bulkRemovedItems, itemsChanged );

@@ -63,6 +63,22 @@ For example, `inDiffPair('/CLK')` matches items in the `/CLK_P` and `/CLK_N` net
 
 
 ```
+    A.inNetChain('<chain_name>')
+```
+> True if `A`'s net is a member of the named chain.  `<chain_name>`
+accepts wildcards: `inNetChain('DDR_*')` matches every chain whose
+name starts with `DDR_`.
+
+
+
+```
+    A.hasNetChain()
+```
+> True if `A`'s net belongs to any chain.
+
+
+
+```
     A.intersectsArea('<zone_name>')
 ```
 > True if any part of `A` lies within the given zone's outline.

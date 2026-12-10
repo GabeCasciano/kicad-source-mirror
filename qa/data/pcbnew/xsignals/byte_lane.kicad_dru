@@ -1,0 +1,7 @@
+(version 1)
+(rule "byte lane skew"
+  (condition "A.inNetChain('DQ*') || A.inNetChain('DM0') || A.NetName == 'DQS0_*'")
+  (constraint net_chain_skew (max 0.5mm)))
+(rule "DQ chain length"
+  (condition "A.inNetChain('DQ*')")
+  (constraint net_chain_length (min 39.8mm) (opt 40mm) (max 40.2mm)))

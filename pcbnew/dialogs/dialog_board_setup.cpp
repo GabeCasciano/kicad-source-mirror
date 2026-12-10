@@ -41,6 +41,7 @@
 #include <dialogs/panel_setup_netclasses.h>
 #include <dialogs/panel_assign_component_classes.h>
 #include <dialogs/panel_setup_tuning_profiles.h>
+#include <dialogs/panel_setup_xsignals.h>
 #include <panel_text_variables.h>
 #include <project.h>
 #include <project/project_file.h>
@@ -84,7 +85,8 @@ DIALOG_BOARD_SETUP::DIALOG_BOARD_SETUP( PCB_EDIT_FRAME* aFrame, wxWindow* aParen
         m_netclassesPage( 0 ),
         m_customRulesPage( 0 ),
         m_severitiesPage( 0 ),
-        m_tuningProfilesPage( 0 )
+        m_tuningProfilesPage( 0 ),
+        m_xsignalsPage( 0 )
 {
     SetEvtHandlerEnabled( false );
 
@@ -205,6 +207,15 @@ DIALOG_BOARD_SETUP::DIALOG_BOARD_SETUP( PCB_EDIT_FRAME* aFrame, wxWindow* aParen
                                                         m_frame->Prj().GetProjectFile().TuningProfileParameters() );
             },
             _( "Tuning Profiles" ) );
+
+    // kicad-custom xSignals: chains of nets through series parts.
+    m_xsignalsPage = m_treebook->GetPageCount();
+    m_treebook->AddLazySubPage(
+            [this]( wxWindow* aParent ) -> wxWindow*
+            {
+                return new PANEL_SETUP_XSIGNALS( aParent, m_frame );
+            },
+            _( "xSignals" ) );
 
     m_netclassesPage = m_treebook->GetPageCount();
     m_treebook->AddLazySubPage(
@@ -559,7 +570,13 @@ void DIALOG_BOARD_SETUP::onAuxiliaryAction( wxCommandEvent& aEvent )
             RESOLVE_PAGE( PANEL_SETUP_ZONE_HATCH_OFFSETS, m_zoneHatchOffsetsPage )->ImportSettingsFrom( otherBoard );
 
         if( importDlg.m_CustomRulesOpt->GetValue() )
+        {
             RESOLVE_PAGE( PANEL_SETUP_RULES, m_customRulesPage )->ImportSettingsFrom( otherBoard );
+
+            // kicad-custom xSignals: chain rules name chains, so the chain settings come along.
+            RESOLVE_PAGE( PANEL_SETUP_XSIGNALS, m_xsignalsPage )
+                    ->ImportSettingsFrom( otherPrj->GetProjectFile().m_XSignals );
+        }
 
         if( importDlg.m_SeveritiesOpt->GetValue() )
         {

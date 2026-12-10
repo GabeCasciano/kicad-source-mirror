@@ -264,6 +264,8 @@ private:
     bool m_showZeroPadNets = false;
     bool m_showUnconnectedNets = false;
     bool m_groupByNetclass = false;
+    bool m_groupByNetChain = false;
+    bool m_showNetChains = false;     ///< kicad-custom xSignals: on (chain columns, grouping, CSV)
     bool m_groupByConstraint = false;
     bool m_showTimeDomainDetails = false;
 
@@ -307,8 +309,10 @@ private:
     enum
     {
         COLUMN_NAME = 0,
+        COLUMN_NET_CHAIN,
         COLUMN_NETCLASS,
         COLUMN_TOTAL_LENGTH,
+        COLUMN_NET_CHAIN_LENGTH,
         COLUMN_VIA_COUNT,
         COLUMN_VIA_LENGTH,
         COLUMN_BOARD_LENGTH,
@@ -316,6 +320,12 @@ private:
         COLUMN_PAD_COUNT,
         COLUMN_LAST_STATIC_COL = COLUMN_PAD_COUNT
     };
+
+    /// kicad-custom xSignals: the Net Chain and Net Chain Length/Delay columns.
+    static bool isNetChainColumn( int aModelColumn )
+    {
+        return aModelColumn == COLUMN_NET_CHAIN || aModelColumn == COLUMN_NET_CHAIN_LENGTH;
+    }
 
     /// Popup menu item IDs
     enum POPUP_MENU_OPTIONS
@@ -326,6 +336,7 @@ private:
         ID_ADD_GROUP,
         ID_GROUP_BY_CONSTRAINT,
         ID_GROUP_BY_NETCLASS,
+        ID_GROUP_BY_NET_CHAIN,
         ID_FILTER_BY_NET_NAME,
         ID_FILTER_BY_NETCLASS,
         ID_REMOVE_SELECTED_GROUP,

@@ -138,6 +138,22 @@ enum DRAG_MODE
      * objects the router does not model, such as zones.
      */
     virtual void RemoveBoardConnected( const std::vector<const ITEM*>& aJoined, std::set<ITEM*>& aItems ) const {}
+    virtual bool GetSignalAggregate( NET_HANDLE aNetP, NET_HANDLE aNetN,
+                                     long long& aExtraLength, long long& aExtraDelay ) const = 0;
+
+    virtual long long GetNetBoardLength( NET_HANDLE aNet ) const { return 0; }
+
+    /**
+     * kicad-custom xSignals: what @a aNet's chain adds to the net's own routed length (the
+     * other members on the trunk and the series parts), so that net + extras is the chain
+     * total.  False when the net is in no chain the board built.  @a aBridgeLength and
+     * @a aBridgeDelay, if given, receive the series parts' share of the extras.
+     */
+    virtual bool GetChainExtras( NET_HANDLE aNet, long long& aLength, long long& aDelay,
+                                 long long* aBridgeLength = nullptr, long long* aBridgeDelay = nullptr ) const
+    {
+        return false;
+    }
 };
 
 class ROUTER

@@ -27,8 +27,11 @@
  */
 
 #include <qa_utils/wx_utils/unit_test_utils.h>
+#include <project.h>
 #include <project/project_file.h>
 #include <project/impedance_settings.h>
+#include <project/project_local_settings.h>
+#include <project/xsignals_settings.h>
 #include <settings/settings_manager.h>
 #include <wildcards_and_files_ext.h>
 #include <wx/filename.h>
@@ -37,6 +40,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -559,6 +563,65 @@ BOOST_AUTO_TEST_CASE( RotatedGridAngleZeroAddsNoKey )
 
 
 /**
+ * xSignals (kicad-custom feature 4): the per-project setting lives under its own top-level key
+ * "kicad_custom_xsignals". Off by default; an untouched project is never rewritten.
+ */
+BOOST_AUTO_TEST_CASE( XSignalsDefaultsToOff )
+{
+    fs::path projectDir = m_tempDir / "xsig_default";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_default.kicad_pro";
+
+    {
+        std::ofstream seed( proPath );
+        seed << R"({"meta":{"version":3}})";
+        seed.close();
+
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+        BOOST_REQUIRE( mgr.SaveProject() );
+        mgr.UnloadProject( &mgr.Prj(), false );
+    }
+
+    auto readFile = []( const fs::path& aPath )
+    {
+        std::ifstream     in( aPath );
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        return buffer.str();
+    };
+
+    // A project written before the setting existed has no key at all.
+    {
+        nlohmann::json js = nlohmann::json::parse( readFile( proPath ) );
+        js.erase( "kicad_custom_xsignals" );
+        js["board"].erase( "ipc2581" );
+        js["schematic"].erase( "bus_aliases" );
+
+        std::ofstream out( proPath );
+        out << std::setw( 2 ) << js << std::endl;
+        out.close();
+    }
+
+    std::string before = readFile( proPath );
+    BOOST_REQUIRE( before.find( "kicad_custom_xsignals" ) == std::string::npos );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+
+    PROJECT_FILE& projectFile = mgr.Prj().GetProjectFile();
+
+    BOOST_CHECK( projectFile.m_XSignals.m_Mode == XSIGNALS_MODE::OFF );
+    BOOST_CHECK( projectFile.m_XSignals.m_ChainNames.empty() );
+    BOOST_CHECK( projectFile.m_XSignals.m_Terminals.empty() );
+    BOOST_CHECK( !projectFile.m_XSignals.IsReadOnly() );
+
+    BOOST_CHECK( !projectFile.SaveToFile( wxString( projectDir.string() ) ) );
+    BOOST_CHECK_EQUAL( before, readFile( proPath ) );
+}
+
+
+/**
  * Impedance profiles (kicad-custom): the panel's extra data lives under its own top-level key,
  * "kicad_custom_impedance", which is written only when it holds something (or was in the file).
  */
@@ -736,6 +799,224 @@ BOOST_AUTO_TEST_CASE( MergeProfileRenamesCollapsesChains )
     MergeProfileRenames( back, { { wxS( "x" ), wxS( "y" ) } } );
     MergeProfileRenames( back, { { wxS( "y" ), wxS( "x" ) } } );
     BOOST_CHECK( back.empty() );
+}
+
+
+/**
+ * xSignals: the net inspector's "group by net chain" choice is written to the .kicad_prl only
+ * while the project has xSignals on.  With it off the file is what stock KiCad 10 writes, and a
+ * key already there is kept, as stock keeps keys it doesn't know.
+ */
+BOOST_AUTO_TEST_CASE( XSignalsOffWritesNoInspectorChainKey )
+{
+    fs::path projectDir = m_tempDir / "xsig_prl";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_prl.kicad_pro";
+    fs::path prlPath = projectDir / "xsig_prl.kicad_prl";
+
+    {
+        std::ofstream seed( proPath );
+        seed << R"({"meta":{"version":3}})";
+    }
+
+    auto readPanel = [&]() -> nlohmann::json
+    {
+        std::ifstream  in( prlPath );
+        nlohmann::json prl = nlohmann::json::parse( in );
+        BOOST_REQUIRE( prl.contains( "net_inspector_panel" ) );
+        return prl["net_inspector_panel"];
+    };
+
+    auto saveWith = [&]( XSIGNALS_MODE aMode, const wxString& aFilter, std::optional<bool> aGroupByChain )
+    {
+        SETTINGS_MANAGER mgr;
+        BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+        mgr.Prj().GetProjectFile().m_XSignals.m_Mode = aMode;
+
+        PANEL_NET_INSPECTOR_SETTINGS& panel = mgr.Prj().GetLocalSettings().m_NetInspectorPanel;
+        panel.filter_text = aFilter;
+
+        if( aGroupByChain )
+            panel.group_by_net_chain = *aGroupByChain;
+
+        BOOST_REQUIRE( mgr.SaveProject() );
+        mgr.UnloadProject( &mgr.Prj(), false );
+    };
+
+    // Off (every existing project): no key.
+    saveWith( XSIGNALS_MODE::OFF, wxS( "DQ" ), std::nullopt );
+    BOOST_CHECK_EQUAL( readPanel()["filter_text"].get<std::string>(), "DQ" );
+    BOOST_CHECK( !readPanel().contains( "group_by_net_chain" ) );
+
+    // On: written.
+    saveWith( XSIGNALS_MODE::AUTO, wxS( "DQ" ), true );
+    BOOST_REQUIRE( readPanel().contains( "group_by_net_chain" ) );
+    BOOST_CHECK( readPanel()["group_by_net_chain"].get<bool>() );
+
+    // Off again: the key from the earlier save stays as it was.
+    saveWith( XSIGNALS_MODE::OFF, wxS( "DM" ), std::nullopt );
+    BOOST_CHECK_EQUAL( readPanel()["filter_text"].get<std::string>(), "DM" );
+    BOOST_REQUIRE( readPanel().contains( "group_by_net_chain" ) );
+    BOOST_CHECK( readPanel()["group_by_net_chain"].get<bool>() );
+}
+
+
+/**
+ * xSignals: a .kicad_pro rewritten for any other reason gets no "kicad_custom_xsignals" key while
+ * xSignals is off and unused, so the file is the one stock KiCad 10 writes.  Once the key is in
+ * the file it is replaced on every save (not merged), so a removed name and Off are recorded.
+ */
+BOOST_AUTO_TEST_CASE( XSignalsOffAddsNoKeyWhenProjectIsRewritten )
+{
+    fs::path projectDir = m_tempDir / "xsig_rewrite";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_rewrite.kicad_pro";
+
+    {
+        std::ofstream seed( proPath );
+        seed << R"({"meta":{"version":3}})";
+    }
+
+    auto saveWith = [&]( XSIGNALS_MODE aMode, double aGridRotation,
+                         const std::map<wxString, wxString>& aNames = {} ) -> nlohmann::json
+    {
+        {
+            SETTINGS_MANAGER mgr;
+            BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+            mgr.Prj().GetProjectFile().m_XSignals.m_Mode = aMode;
+            mgr.Prj().GetProjectFile().m_XSignals.m_ChainNames = aNames;
+            mgr.Prj().GetProjectFile().m_GridRotationDeg = aGridRotation;   // force a real save
+            BOOST_REQUIRE( mgr.SaveProject() );
+            mgr.UnloadProject( &mgr.Prj(), false );
+        }
+
+        std::ifstream in( proPath );
+        return nlohmann::json::parse( in );
+    };
+
+    nlohmann::json saved = saveWith( XSIGNALS_MODE::OFF, 5.0 );
+    BOOST_CHECK( saved.contains( "board" ) );
+    BOOST_CHECK( !saved.contains( "kicad_custom_xsignals" ) );
+
+    saved = saveWith( XSIGNALS_MODE::AUTO, 6.0, { { wxS( "/DQ0_R" ), wxS( "BL0_DQ0" ) } } );
+    BOOST_REQUIRE( saved.contains( "kicad_custom_xsignals" ) );
+    BOOST_CHECK_EQUAL( saved["kicad_custom_xsignals"]["mode"].get<std::string>(), "auto" );
+    BOOST_CHECK( saved["kicad_custom_xsignals"]["chain_names"].contains( "/DQ0_R" ) );
+
+    // The name removed: gone from the file, not merged back from the old copy.
+    saved = saveWith( XSIGNALS_MODE::AUTO, 7.0 );
+    BOOST_REQUIRE( saved.contains( "kicad_custom_xsignals" ) );
+    BOOST_CHECK( saved["kicad_custom_xsignals"]["chain_names"].empty() );
+
+    saved = saveWith( XSIGNALS_MODE::OFF, 8.0 );
+    BOOST_REQUIRE( saved.contains( "kicad_custom_xsignals" ) );
+    BOOST_CHECK( !saved["kicad_custom_xsignals"].contains( "mode" ) );
+
+    SETTINGS_MANAGER mgr;
+    BOOST_REQUIRE( mgr.LoadProject( wxString( proPath.string() ), true ) );
+    BOOST_CHECK( mgr.Prj().GetProjectFile().m_XSignals.m_Mode == XSIGNALS_MODE::OFF );
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsRoundTrip )
+{
+    fs::path projectDir = m_tempDir / "xsig_rt";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_rt.kicad_pro";
+
+    {
+        std::ofstream proFile( proPath );
+        proFile << R"({ "meta": { "filename": "xsig_rt.kicad_pro", "version": 3 },
+                        "rotated_grid": { "angle_deg": 21.0 },
+                        "kicad_custom_xsignals": { "version": 1, "mode": "auto",
+                            "chain_names": { "/DQ0_R": "BL0_DQ0" },
+                            "terminals": { "BL0_DQ0": [ "U1.A3", "U5.B2" ] } } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        XSIGNALS_SETTINGS& xs = settingsManager.Prj().GetProjectFile().m_XSignals;
+
+        BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::AUTO );
+        BOOST_REQUIRE_EQUAL( xs.m_ChainNames.size(), 1u );
+        BOOST_CHECK_EQUAL( xs.m_ChainNames[wxS( "/DQ0_R" )], wxS( "BL0_DQ0" ) );
+        BOOST_REQUIRE_EQUAL( xs.m_Terminals.size(), 1u );
+        BOOST_CHECK_EQUAL( xs.m_Terminals[wxS( "BL0_DQ0" )].first, wxS( "U1.A3" ) );
+        BOOST_CHECK_EQUAL( xs.m_Terminals[wxS( "BL0_DQ0" )].second, wxS( "U5.B2" ) );
+
+        xs.m_Mode = XSIGNALS_MODE::MARKED;
+        settingsManager.SaveProject();
+    }
+
+    {
+        std::ifstream  in( proPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        const nlohmann::json& xs = saved["kicad_custom_xsignals"];
+
+        BOOST_CHECK_EQUAL( xs["version"].get<int>(), 1 );
+        BOOST_CHECK_EQUAL( xs["mode"].get<std::string>(), "marked" );
+        BOOST_CHECK_EQUAL( xs["chain_names"]["/DQ0_R"].get<std::string>(), "BL0_DQ0" );
+        BOOST_CHECK_EQUAL( xs["terminals"]["BL0_DQ0"][0].get<std::string>(), "U1.A3" );
+        BOOST_CHECK_EQUAL( xs["terminals"]["BL0_DQ0"][1].get<std::string>(), "U5.B2" );
+        BOOST_CHECK_CLOSE( saved["rotated_grid"]["angle_deg"].get<double>(), 21.0, 1e-9 );
+        BOOST_CHECK( saved.contains( "meta" ) );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        BOOST_CHECK( settingsManager.Prj().GetProjectFile().m_XSignals.m_Mode == XSIGNALS_MODE::MARKED );
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsUnknownModeIsOff )
+{
+    XSIGNALS_SETTINGS xs;
+    xs.m_Mode = XSIGNALS_MODE::AUTO;
+
+    BOOST_CHECK_NO_THROW( xs.FromJson( nlohmann::json::parse(
+            R"({ "version": 1, "mode": "bogus", "chain_names": [ 1, 2 ], "terminals": { "X": [ "U1.1" ] } })" ) ) );
+    BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::OFF );
+    BOOST_CHECK( xs.m_ChainNames.empty() );
+    BOOST_CHECK( xs.m_Terminals.empty() );
+
+    BOOST_CHECK_NO_THROW( xs.FromJson( nlohmann::json( 42 ) ) );
+    BOOST_CHECK( xs.m_Mode == XSIGNALS_MODE::OFF );
+}
+
+
+BOOST_AUTO_TEST_CASE( XSignalsNewerVersionKeptVerbatim )
+{
+    fs::path projectDir = m_tempDir / "xsig_v2";
+    fs::create_directories( projectDir );
+    fs::path proPath = projectDir / "xsig_v2.kicad_pro";
+
+    nlohmann::json future = nlohmann::json::parse( R"({ "version": 2, "mode": "auto", "future": 1 })" );
+
+    {
+        nlohmann::json pro = nlohmann::json::parse( R"({ "meta": { "filename": "xsig_v2.kicad_pro", "version": 3 } })" );
+        pro["kicad_custom_xsignals"] = future;
+        std::ofstream proFile( proPath );
+        proFile << pro.dump( 2 );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        settingsManager.LoadProject( wxString( proPath.string() ) );
+        PROJECT_FILE& projectFile = settingsManager.Prj().GetProjectFile();
+
+        BOOST_CHECK( projectFile.m_XSignals.IsReadOnly() );
+        BOOST_CHECK( projectFile.m_XSignals.m_Mode == XSIGNALS_MODE::OFF );
+
+        projectFile.m_GridRotationDeg = 5.0;   // force a real save
+        settingsManager.SaveProject();
+    }
+
+    std::ifstream  in( proPath );
+    nlohmann::json saved = nlohmann::json::parse( in );
+    BOOST_CHECK_EQUAL( saved["kicad_custom_xsignals"], future );
 }
 
 

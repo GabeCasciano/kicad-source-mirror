@@ -265,6 +265,10 @@ DRC_ITEM DRC_ITEM::lengthOutOfRange( DRCE_LENGTH_OUT_OF_RANGE,
         _HKI( "Track length out of range" ),
         wxT( "length_out_of_range" ) );
 
+DRC_ITEM DRC_ITEM::netChainStubTooLong( DRCE_NET_CHAIN_STUB_TOO_LONG,
+        _HKI( "Net chain stub length out of range" ),
+        wxT( "net_chain_stub_length" ) );
+
 DRC_ITEM DRC_ITEM::skewOutOfRange( DRCE_SKEW_OUT_OF_RANGE,
         _HKI( "Skew between tracks out of range" ),
         wxT( "skew_out_of_range" ) );
@@ -371,6 +375,7 @@ std::vector<std::reference_wrapper<RC_ITEM>> DRC_ITEM::allItemTypes( {
 
         DRC_ITEM::heading_signal_integrity,
         DRC_ITEM::lengthOutOfRange,
+        DRC_ITEM::netChainStubTooLong,
         DRC_ITEM::skewOutOfRange,
         DRC_ITEM::viaCountOutOfRange,
         DRC_ITEM::diffPairGapOutOfRange,
@@ -471,6 +476,7 @@ std::shared_ptr<DRC_ITEM> DRC_ITEM::Create( int aErrorCode )
     case DRCE_TEXT_HEIGHT:              return std::make_shared<DRC_ITEM>( textHeightOutOfRange );
     case DRCE_TEXT_THICKNESS:           return std::make_shared<DRC_ITEM>( textThicknessOutOfRange );
     case DRCE_LENGTH_OUT_OF_RANGE:      return std::make_shared<DRC_ITEM>( lengthOutOfRange );
+    case DRCE_NET_CHAIN_STUB_TOO_LONG:  return std::make_shared<DRC_ITEM>( netChainStubTooLong );
     case DRCE_SKEW_OUT_OF_RANGE:        return std::make_shared<DRC_ITEM>( skewOutOfRange );
     case DRCE_VIA_COUNT_OUT_OF_RANGE:   return std::make_shared<DRC_ITEM>( viaCountOutOfRange );
     case DRCE_DIFF_PAIR_GAP_OUT_OF_RANGE:          return std::make_shared<DRC_ITEM>( diffPairGapOutOfRange );

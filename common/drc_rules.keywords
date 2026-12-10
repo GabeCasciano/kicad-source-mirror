@@ -29,6 +29,9 @@ layer
 length
 margin
 margin_factor
+net_chain_length
+net_chain_skew
+stub_length
 max
 mechanical_clearance
 mechanical_hole_clearance

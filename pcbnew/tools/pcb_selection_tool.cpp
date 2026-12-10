@@ -35,11 +35,13 @@ using namespace std::placeholders;
 #include <board_design_settings.h>
 #include <footprint.h>
 #include <pad.h>
+#include <xsignals/net_chains.h>
 #include <pcb_point.h>
 #include <pcb_table.h>
 #include <pcb_tablecell.h>
 #include <pcb_track.h>
 #include <pcb_marker.h>
+#include <pad.h>
 #include <pcb_generator.h>
 #include <pcb_group.h>
 #include <pcb_base_edit_frame.h>
@@ -81,13 +83,36 @@ public:
         ACTION_MENU( true )
     {
         SetTitle( _( "Select" ) );
+        addItems( true );
+    }
 
+protected:
+    /// kicad-custom xSignals: the net chain entry only while the project has xSignals on, so a
+    /// project with it off shows stock KiCad 10's menu.
+    void update() override
+    {
+        BOARD* board = dynamic_cast<BOARD*>( getToolManager()->GetModel() );
+        bool   withChains = board && XSignalsOn( *board );
+
+        if( withChains != hasChainEntry() )
+        {
+            Clear();
+            addItems( withChains );
+        }
+    }
+
+private:
+    void addItems( bool aWithChains )
+    {
         Add( PCB_ACTIONS::filterSelection );
 
         AppendSeparator();
 
         Add( PCB_ACTIONS::selectConnection );
         Add( PCB_ACTIONS::selectNet );
+
+        if( aWithChains )
+            Add( PCB_ACTIONS::selectNetChain );
 
         // This could be enabled if we have better logic for picking the target net with the mouse
         // Add( PCB_ACTIONS::deselectNet );
@@ -98,11 +123,28 @@ public:
         Add( PCB_ACTIONS::grabUnconnected );
     }
 
-private:
+    bool hasChainEntry() const
+    {
+        return FindItem( PCB_ACTIONS::selectNetChain.GetUIId() ) != nullptr;
+    }
+
     ACTION_MENU* create() const override
     {
         return new SELECT_MENU();
     }
+};
+
+class NET_CHAINS_MENU : public ACTION_MENU
+{
+public:
+    NET_CHAINS_MENU() : ACTION_MENU( true )
+    {
+        SetTitle( _( "Net Chains..." ) );
+        Add( PCB_ACTIONS::highlightNetChain );
+    }
+
+protected:
+    ACTION_MENU* create() const override { return new NET_CHAINS_MENU(); }
 };
 
 
@@ -165,6 +207,10 @@ bool PCB_SELECTION_TOOL::Init()
     selectMenu->SetTool( this );
     m_menu->RegisterSubMenu( selectMenu );
 
+    std::shared_ptr<NET_CHAINS_MENU> netChainsMenu = std::make_shared<NET_CHAINS_MENU>();
+    netChainsMenu->SetTool( this );
+    m_menu->RegisterSubMenu( netChainsMenu );
+
     static const std::vector<KICAD_T> tableCellTypes = { PCB_TABLECELL_T };
 
     auto& menu = m_menu->GetMenu();
@@ -209,9 +255,27 @@ bool PCB_SELECTION_TOOL::Init()
     auto tableCellSelection = SELECTION_CONDITIONS::MoreThan( 0 )
                                 && SELECTION_CONDITIONS::OnlyTypes( tableCellTypes );
 
+    SELECTION_CONDITION netItemSelection = []( const SELECTION& aSel )
+    {
+        if( aSel.GetSize() != 1 )
+            return false;
+        BOARD_ITEM* item = static_cast<BOARD_ITEM*>( *aSel.begin() );
+
+        if( !( item->Type() == PCB_PAD_T || item->Type() == PCB_VIA_T || item->Type() == PCB_TRACE_T
+               || item->Type() == PCB_ARC_T ) )
+        {
+            return false;
+        }
+
+        // kicad-custom xSignals: only offer the chain menu on a net that is in a chain.
+        NETINFO_ITEM* net = static_cast<BOARD_CONNECTED_ITEM*>( item )->GetNet();
+        return net && !net->GetNetChain().IsEmpty();
+    };
+
     if( frame && frame->IsType( FRAME_PCB_EDITOR ) )
     {
         menu.AddMenu( selectMenu.get(), SELECTION_CONDITIONS::NotEmpty  );
+    menu.AddMenu( netChainsMenu.get(), netItemSelection );
         menu.AddSeparator( 1000 );
     }
 
@@ -2752,6 +2816,50 @@ int PCB_SELECTION_TOOL::selectNet( const TOOL_EVENT& aEvent )
 }
 
 
+int PCB_SELECTION_TOOL::selectNetChain( const TOOL_EVENT& aEvent )
+{
+    if( !selectCursor() )
+        return 0;
+
+    auto selection = m_selection.GetItems();
+
+    for( EDA_ITEM* i : selection )
+    {
+        BOARD_CONNECTED_ITEM* connItem = dynamic_cast<BOARD_CONNECTED_ITEM*>( i );
+
+        if( !connItem )
+            continue;
+
+        NETINFO_ITEM* netInfo = connItem->GetNet();
+
+        if( !netInfo )
+            continue;
+
+        const wxString& chainName = netInfo->GetNetChain();
+
+        if( chainName.IsEmpty() )
+        {
+            // Net is not part of any chain; fall back to single-net behaviour.
+            SelectAllItemsOnNet( connItem->GetNetCode(), true );
+            continue;
+        }
+
+        for( NETINFO_ITEM* candidate : board()->GetNetInfo() )
+        {
+            if( candidate && candidate->GetNetChain() == chainName )
+                SelectAllItemsOnNet( candidate->GetNetCode(), true );
+        }
+    }
+
+    if( m_selection.Size() > 0 )
+        m_toolMgr->ProcessEvent( EVENTS::SelectedEvent );
+    else
+        m_toolMgr->ProcessEvent( EVENTS::UnselectedEvent );
+
+    return 0;
+}
+
+
 void PCB_SELECTION_TOOL::selectAllItemsOnSheet( wxString& aSheetPath )
 {
     std::vector<BOARD_ITEM*> footprints;
@@ -5098,6 +5206,7 @@ void PCB_SELECTION_TOOL::setTransitions()
     Go( &PCB_SELECTION_TOOL::unrouteSegment,        PCB_ACTIONS::unrouteSegment.MakeEvent() );
     Go( &PCB_SELECTION_TOOL::selectNet,             PCB_ACTIONS::selectNet.MakeEvent() );
     Go( &PCB_SELECTION_TOOL::selectNet,             PCB_ACTIONS::deselectNet.MakeEvent() );
+    Go( &PCB_SELECTION_TOOL::selectNetChain,        PCB_ACTIONS::selectNetChain.MakeEvent() );
     Go( &PCB_SELECTION_TOOL::selectUnconnected,     PCB_ACTIONS::selectUnconnected.MakeEvent() );
     Go( &PCB_SELECTION_TOOL::grabUnconnected,       PCB_ACTIONS::grabUnconnected.MakeEvent() );
     Go( &PCB_SELECTION_TOOL::syncSelection,         PCB_ACTIONS::syncSelection.MakeEvent() );

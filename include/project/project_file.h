@@ -26,6 +26,7 @@
 #include <kiid.h>
 #include <project/board_project_settings.h>
 #include <project/impedance_settings.h>
+#include <project/xsignals_settings.h>
 #include <settings/json_settings.h>
 #include <settings/nested_settings.h>
 
@@ -266,6 +267,9 @@ public:
     /// computed values, fab allowances).  Stored under the top-level key "kicad_custom_impedance",
     /// written only when used.
     IMPEDANCE_PROJECT_DATA        m_ImpedanceData;
+    /// kicad-custom xSignals (chains through series parts). Stored under its own top-level key
+    /// ("kicad_custom_xsignals"), which stock KiCad keeps untouched; {} when unused.
+    XSIGNALS_SETTINGS             m_XSignals;
 
 private:
     /**

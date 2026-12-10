@@ -56,6 +56,19 @@ public:
 
     long long int CurrentSkew() const;
 
+    /// @copydoc PLACEMENT_ALGO::CurrentNets()
+    const std::vector<NET_HANDLE> CurrentNets() const override
+    {
+        // Active net first so chainNarrowingOffset() looks up the active net's board length when
+        // computing the unmeasured stub. Both legs are returned so initChainExtras() excludes
+        // them from the aggregate; m_coupledLength baked at Start() uses
+        // GetSignalAggregate(P, N, ...) which also excludes both, and the offset must match.
+        const bool pIsActive = m_originPair.NetP() == m_originLine.Net();
+        NET_HANDLE active = pIsActive ? m_originPair.NetP() : m_originPair.NetN();
+        NET_HANDLE coupled = pIsActive ? m_originPair.NetN() : m_originPair.NetP();
+        return std::vector<NET_HANDLE>{ active, coupled };
+    }
+
 private:
     long long int origPathLength() const override;
 
@@ -72,6 +85,10 @@ private:
     int           m_padToDieLengthN;
     int64_t       m_padToDieDelayP;
     int64_t       m_padToDieDelayN;
+
+    ///< kicad-custom xSignals: P and/or N is a chain the board built; each leg carries its own
+    ///< chain's extras (GetChainExtras) instead of the shared sibling aggregate.
+    bool          m_legChainExtras = false;
 };
 
 }

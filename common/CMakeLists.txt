@@ -198,6 +198,7 @@ set( KICOMMON_SRCS
     project/project_local_settings.cpp
     project/tuning_profiles.cpp
     project/impedance_settings.cpp
+    project/xsignals_settings.cpp
 
     text_eval/text_eval_wrapper.cpp
     text_eval/text_eval_parser.cpp
@@ -981,6 +982,8 @@ set( PCB_COMMON_SRCS
     ${CMAKE_SOURCE_DIR}/pcbnew/teardrop/teardrop_parameters.cpp     #needed by board_design_settings.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/router/pns_meander.cpp               #needed by board_design_settings.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/board.cpp
+    ${CMAKE_SOURCE_DIR}/pcbnew/xsignals/net_chains.cpp
+    ${CMAKE_SOURCE_DIR}/pcbnew/xsignals/net_chain_builder.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/component_classes/component_class.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/component_classes/component_class_assignment_rule.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/component_classes/component_class_cache_proxy.cpp

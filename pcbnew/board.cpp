@@ -35,6 +35,8 @@
 #include <board_design_settings.h>
 #include <board_commit.h>
 #include <board.h>
+#include <xsignals/net_chain_builder.h>
+#include <xsignals/net_chains.h>
 #include <collectors.h>
 #include <component_classes/component_class_manager.h>
 #include <core/arraydim.h>
@@ -104,6 +106,7 @@ BOARD::BOARD() :
         m_embedFonts( false ),
         m_embeddedFilesDelegate( nullptr ),
         m_componentClassManager( std::make_unique<COMPONENT_CLASS_MANAGER>( this ) ),
+        m_netChains( std::make_unique<NET_CHAINS>() ),
         m_lengthDelayCalc( std::make_unique<LENGTH_DELAY_CALCULATION>( this ) )
 {
     // A too small value do not allow connecting 2 shapes (i.e. segments) not exactly connected
@@ -1441,6 +1444,9 @@ void BOARD::Add( BOARD_ITEM* aBoardItem, ADD_MODE aMode, bool aSkipConnectivity 
     if( !aSkipConnectivity )
         m_connectivity->Add( aBoardItem );
 
+    // kicad-custom xSignals: new copper changes chain totals.
+    m_netChains->InvalidateTotals();
+
     if( aMode != ADD_MODE::BULK_INSERT && aMode != ADD_MODE::BULK_APPEND )
         InvokeListeners( &BOARD_LISTENER::OnBoardItemAdded, *this, aBoardItem );
 }
@@ -1504,6 +1510,11 @@ void BOARD::Remove( BOARD_ITEM* aBoardItem, REMOVE_MODE aRemoveMode )
         }
 
         m_NetInfo.RemoveNet( netItem );
+
+        // kicad-custom xSignals: never keep a chain that points at a removed net.
+        if( m_netChains->ForNet( netItem->GetNetCode() ) )
+            RebuildNetChains();
+
         break;
     }
 
@@ -1861,6 +1872,10 @@ void BOARD::DeleteAllFootprints()
 
     RemoveAll( { PCB_FOOTPRINT_T } );
 
+    // kicad-custom xSignals: chains point at pads; rebuild before they are deleted.
+    if( !m_netChains->Empty() )
+        RebuildNetChains();
+
     for( FOOTPRINT* footprint : footprints )
         delete footprint;
 }
@@ -1872,6 +1887,9 @@ void BOARD::DetachAllFootprints()
     std::copy( m_footprints.begin(), m_footprints.end(), std::back_inserter( footprints ) );
 
     RemoveAll( { PCB_FOOTPRINT_T } );
+
+    if( !m_netChains->Empty() )
+        RebuildNetChains();
 
     for( FOOTPRINT* footprint : footprints )
         footprint->SetParent( nullptr );
@@ -2813,6 +2831,18 @@ FOOTPRINT* BOARD::FindFootprintByPath( const KIID_PATH& aPath ) const
 }
 
 
+PAD* BOARD::FindPadByUuid( const KIID& aUuid ) const
+{
+    for( FOOTPRINT* footprint : m_footprints )
+    {
+        if( PAD* pad = footprint->FindPadByUuid( aUuid ) )
+            return pad;
+    }
+
+    return nullptr;
+}
+
+
 std::set<wxString> BOARD::GetNetClassAssignmentCandidates() const
 {
     std::set<wxString> names;
@@ -3074,7 +3104,30 @@ void BOARD::SynchronizeNetsAndNetClasses( bool aResetTrackAndViaSizes )
         bds.SetCustomDiffPairViaGap( defaultNetClass->GetDiffPairViaGap() );
     }
 
+    // kicad-custom xSignals: chains and their ends are derived from the nets and parts, so they
+    // are rebuilt on every synchronisation (load, BuildListOfNets, DRC init, Update PCB).
+    RebuildNetChains();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardNetSettingsChanged, *this );
+}
+
+
+void BOARD::RebuildNetChains()
+{
+    uint64_t   generation = m_netChains->Generation() + 1;
+    NET_CHAINS chains;
+
+    if( m_project )
+        chains = NET_CHAIN_BUILDER::Build( *this, m_project->GetProjectFile().m_XSignals );
+
+    bool touchNets = !chains.Empty() || !m_netChains->Empty();
+
+    *m_netChains = std::move( chains );
+    m_netChains->SetGeneration( generation );
+
+    // With no chains before or after (xSignals off), leave the nets alone.
+    if( touchNets )
+        m_netChains->ApplyTo( *this );
 }
 
 
@@ -3623,12 +3676,17 @@ void BOARD::RemoveAllListeners()
 
 void BOARD::OnItemChanged( BOARD_ITEM* aItem )
 {
+    // kicad-custom xSignals: an edited track changes chain totals; listeners read them.
+    m_netChains->InvalidateTotals();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardItemChanged, *this, aItem );
 }
 
 
 void BOARD::OnItemsChanged( std::vector<BOARD_ITEM*>& aItems )
 {
+    m_netChains->InvalidateTotals();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardItemsChanged, *this, aItems );
 }
 
@@ -3636,6 +3694,29 @@ void BOARD::OnItemsChanged( std::vector<BOARD_ITEM*>& aItems )
 void BOARD::OnItemsCompositeUpdate( std::vector<BOARD_ITEM*>& aAddedItems, std::vector<BOARD_ITEM*>& aRemovedItems,
                                     std::vector<BOARD_ITEM*>& aChangedItems )
 {
+    // kicad-custom xSignals: parts, pads and zones decide which nets bridge and where chains
+    // end, so rebuild before anyone looks.  Track-only edits don't change chains.
+    auto touchesChains = []( const std::vector<BOARD_ITEM*>& aItems )
+    {
+        for( const BOARD_ITEM* item : aItems )
+        {
+            if( item && ( item->Type() == PCB_FOOTPRINT_T || item->Type() == PCB_PAD_T
+                          || item->Type() == PCB_ZONE_T ) )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    if( touchesChains( aAddedItems ) || touchesChains( aRemovedItems ) || touchesChains( aChangedItems ) )
+        RebuildNetChains();
+
+    // A commit announces its items before the frame bumps the time stamp; totals read by the
+    // listeners (net inspector) must already see the edit.
+    m_netChains->InvalidateTotals();
+
     InvokeListeners( &BOARD_LISTENER::OnBoardCompositeUpdate, *this, aAddedItems, aRemovedItems, aChangedItems );
 }
 
