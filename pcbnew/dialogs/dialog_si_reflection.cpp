@@ -59,6 +59,11 @@ const wxString DIALOG_SI_REFLECTION::WINDOW_NAME = wxS( "DialogSiReflection" );
 namespace
 {
 
+// Non-ASCII text stays out of _(): a narrow literal converts through the C library's locale,
+// and gives an empty string where that isn't UTF-8
+const wxString OHM = wxS( "Ω" );
+
+
 enum ENDPOINT_COL
 {
     COL_PAD = 0,
@@ -289,9 +294,9 @@ void DIALOG_SI_REFLECTION::buildLayout()
     m_endpointGrid->SetColLabelValue( COL_PAD, _( "Pad" ) );
     m_endpointGrid->SetColLabelValue( COL_ROLE, _( "Role" ) );
     m_endpointGrid->SetColLabelValue( COL_MODEL, _( "Model" ) );
-    m_endpointGrid->SetColLabelValue( COL_R, _( "Rs / R term (Ω)" ) );
+    m_endpointGrid->SetColLabelValue( COL_R, wxString::Format( _( "Rs / R term (%s)" ), OHM ) );
     m_endpointGrid->SetColLabelValue( COL_CIN, _( "C in (pF)" ) );
-    m_endpointGrid->SetColLabelValue( COL_RDIFF, _( "R diff (Ω)" ) );
+    m_endpointGrid->SetColLabelValue( COL_RDIFF, wxString::Format( _( "R diff (%s)" ), OHM ) );
     m_endpointGrid->SetColLabelValue( COL_VTERM, _( "V term" ) );
     m_endpointGrid->SetColLabelValue( COL_IBIS_FILE, _( "IBIS file" ) );
     m_endpointGrid->SetColLabelValue( COL_IBIS_COMPONENT, _( "IBIS component" ) );
@@ -353,7 +358,7 @@ void DIALOG_SI_REFLECTION::buildLayout()
     m_vHigh = new wxTextCtrl( this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize( 60, -1 ) );
     stimSizer->Add( m_vHigh, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10 );
 
-    stimSizer->Add( new wxStaticText( this, wxID_ANY, _( "t_r 10–90 % (ps):" ) ), 0,
+    stimSizer->Add( new wxStaticText( this, wxID_ANY, _( "t_r 10-90 % (ps):" ) ), 0,
                     wxALIGN_CENTER_VERTICAL | wxRIGHT, 3 );
     m_tr = new wxTextCtrl( this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize( 70, -1 ) );
     stimSizer->Add( m_tr, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10 );
@@ -406,7 +411,7 @@ void DIALOG_SI_REFLECTION::buildLayout()
     m_metricsGrid->SetColLabelValue( MCOL_DELAY, _( "Delay" ) );
     m_metricsGrid->SetColLabelValue( MCOL_OVERSHOOT, _( "Overshoot" ) );
     m_metricsGrid->SetColLabelValue( MCOL_RINGBACK, _( "Ringback" ) );
-    m_metricsGrid->SetColLabelValue( MCOL_SETTLING, _( "Settling ±5 %" ) );
+    m_metricsGrid->SetColLabelValue( MCOL_SETTLING, wxString::Format( _( "Settling %s5 %%" ), wxS( "±" ) ) );
     m_metricsGrid->HideRowLabels();
     m_metricsGrid->EnableEditing( false );
     m_metricsGrid->SetColLabelSize( wxGRID_AUTOSIZE );
@@ -669,8 +674,8 @@ bool DIALOG_SI_REFLECTION::controlsToSetup( wxString* aError )
             else if( !number( COL_R, _( "R term" ), &value ) )
                 return false;
             else if( value <= 0 )
-                return fail( wxString::Format( _( "%s: R term must be above 0 Ω (leave it empty for none)." ),
-                                               ep.pad ) );
+                return fail( wxString::Format( _( "%s: R term must be above 0 %s (leave it empty for none)." ),
+                                               ep.pad, OHM ) );
             else
                 ep.rTerm = value;
 
@@ -692,8 +697,8 @@ bool DIALOG_SI_REFLECTION::controlsToSetup( wxString* aError )
                 else if( !number( COL_RDIFF, _( "R diff" ), &value ) )
                     return false;
                 else if( value <= 0 )
-                    return fail( wxString::Format( _( "%s: R diff must be above 0 Ω (leave it empty for none)." ),
-                                                   ep.pad ) );
+                    return fail( wxString::Format( _( "%s: R diff must be above 0 %s (leave it empty for none)." ),
+                                                   ep.pad, OHM ) );
                 else
                     ep.rDiff = value;
             }

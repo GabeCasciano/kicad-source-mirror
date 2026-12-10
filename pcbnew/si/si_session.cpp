@@ -90,7 +90,7 @@ bool SI_SESSION::SetNet( const wxString& aNet, bool aDiffPair, wxString* aError 
         if( !other || other->GetNetCode() <= 0 )
         {
             return fail( wxString::Format( _( "%s isn't half of a differential pair: no complementary net "
-                                              "(P/N, +/−) on the board." ),
+                                              "(P/N, +/-) on the board." ),
                                            aNet ) );
         }
 
