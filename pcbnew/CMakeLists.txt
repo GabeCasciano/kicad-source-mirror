@@ -541,6 +541,8 @@ set( PCBNEW_SI_SRCS
     si/si_spice_client.cpp
     si/si_topology.cpp
     si/si_line_params.cpp
+    si/si_setup.cpp
+    si/si_circuit_builder.cpp
     )
 
 set( PCBNEW_SRCS
