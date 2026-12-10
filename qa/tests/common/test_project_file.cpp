@@ -506,4 +506,55 @@ BOOST_AUTO_TEST_CASE( RotatedGridAngleDefaultsToZero )
 }
 
 
+/**
+ * Rotated grid: a project whose grid was never rotated is saved the way stock KiCad 10 saves it,
+ * with no "rotated_grid" key.  Once the key is in the file it is kept and updated, so a return to
+ * 0° is saved too.
+ */
+BOOST_AUTO_TEST_CASE( RotatedGridAngleZeroAddsNoKey )
+{
+    fs::path projectDir = m_tempDir / "unrotated";
+    fs::create_directories( projectDir );
+    fs::path plainPath = projectDir / "unrotated.kicad_pro";
+    fs::path rotatedPath = projectDir / "was_rotated.kicad_pro";
+
+    {
+        std::ofstream proFile( plainPath );
+        proFile << R"({ "meta": { "filename": "unrotated.kicad_pro", "version": 3 } })";
+    }
+    {
+        std::ofstream proFile( rotatedPath );
+        proFile << R"({ "meta": { "filename": "was_rotated.kicad_pro", "version": 3 },
+                        "rotated_grid": { "angle_deg": 21.0 } })";
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( plainPath.string() ) ) );
+        BOOST_REQUIRE( settingsManager.SaveProject() );    // a minimal file is always rewritten
+    }
+
+    {
+        std::ifstream in( plainPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        BOOST_CHECK( saved.contains( "meta" ) );
+        BOOST_CHECK( !saved.contains( "rotated_grid" ) );
+    }
+
+    {
+        SETTINGS_MANAGER settingsManager;
+        BOOST_REQUIRE( settingsManager.LoadProject( wxString( rotatedPath.string() ) ) );
+        settingsManager.Prj().GetProjectFile().m_GridRotationDeg = 0.0;
+        BOOST_REQUIRE( settingsManager.SaveProject() );
+    }
+
+    {
+        std::ifstream in( rotatedPath );
+        nlohmann::json saved = nlohmann::json::parse( in );
+        BOOST_REQUIRE( saved.contains( "rotated_grid" ) );
+        BOOST_CHECK_EQUAL( saved["rotated_grid"]["angle_deg"].get<double>(), 0.0 );
+    }
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()
