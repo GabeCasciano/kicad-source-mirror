@@ -110,9 +110,10 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `docs/plans/2026-12-09-feature-7-any-angle-routing.md`, research
   `docs/research/2026-12-09-feature-7-any-angle-routing.md`; see "Feature 7:
   any-angle routing" below.
-- **Feature 8a, Grid Angle panel: built, awaiting review** (2026-12-10) on
+- **Feature 8a, Grid Angle panel: installed** (2026-12-10) from
   `feature/grid-angle-panel` (worktree `worktrees/grid-angle`, from
-  `custom/10.0` @ 3a1a60a5b8), pushed, not merged, not installed. Spec
+  `custom/10.0` @ 3a1a60a5b8); final review fixes in c6d5055721; `custom/10.0`
+  fast-forwarded and installed as 10.0.8-160-gc6d5055721-custom. Spec
   `docs/plans/2026-12-10-grid-angle-panel-design.md`, plan
   `docs/plans/2026-12-10-grid-angle-panel.md`. Code: presets in
   `common/project/grid_angle_presets.cpp` (`rotated_grid.presets` in
