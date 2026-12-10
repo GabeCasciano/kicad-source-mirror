@@ -26,6 +26,8 @@
 #include <mail_type.h>
 #include <settings/app_settings.h>
 #include <variant>
+#include <atomic>
+#include <impedance/impedance_cache.h>
 #include <impedance/impedance_recompute.h>
 
 class ACTION_PLUGIN;
@@ -63,6 +65,7 @@ class TOOL_ACTION;
 class DIALOG_BOARD_SETUP;
 class PCB_DESIGN_BLOCK_PANE;
 class WX_INFOBAR;
+class PCB_IMPEDANCE_PANEL;
 
 #ifdef KICAD_IPC_API
 class KICAD_API_SERVER;
@@ -147,6 +150,7 @@ public:
      * @return the name of the wxAuiPaneInfo managing the Search panel
      */
     static const wxString SearchPaneName() { return wxT( "Search" ); }
+    static const wxString ImpedancePanelName() { return wxT( "Impedance" ); }   ///< kicad-custom
 
     /**
      * Show the Find dialog.
@@ -342,6 +346,16 @@ public:
 
     /// Row changes made by recomputes since the board was loaded (for the panel's highlights)
     const std::vector<IMPEDANCE_CHANGE>& GetImpedanceChanges() const { return m_impedanceChanges; }
+
+    /// The panel's banner was acknowledged
+    void ClearImpedanceChanges() { m_impedanceChanges.clear(); }
+
+    /// Analysis results shared by the panel's selection bars and the routing meter
+    IMPEDANCE_CACHE& GetImpedanceCache() { return m_impedanceCache; }
+
+    void                 ToggleImpedancePanel();
+    bool                 ImpedancePanelShown();
+    PCB_IMPEDANCE_PANEL* GetImpedancePanel() const { return m_impedancePanel; }
 
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
@@ -916,6 +930,12 @@ private:
 
     std::shared_ptr<const BOARD_IMPEDANCE> m_boardImpedance;     ///< kicad-custom impedance
     std::vector<IMPEDANCE_CHANGE>          m_impedanceChanges;
+    PCB_IMPEDANCE_PANEL*                   m_impedancePanel = nullptr;
+    IMPEDANCE_CACHE                        m_impedanceCache;
+    std::atomic<bool>                      m_impedanceRefreshPending = false;
+
+    /// New snapshot; the cache restarts when the fingerprint changed (or when forced)
+    void refreshBoardImpedance( bool aForceCacheReset );
 
     std::vector<LIB_ID>    m_designBlockHistoryList;
     PCB_DESIGN_BLOCK_PANE* m_designBlocksPane;

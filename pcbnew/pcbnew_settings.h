@@ -156,6 +156,8 @@ public:
         bool  show_properties;
         bool  show_search;
         bool  show_net_inspector;
+        bool  show_impedance_panel;      ///< kicad-custom
+        int   impedance_panel_width;     ///< kicad-custom
         bool  design_blocks_show;
         int   design_blocks_panel_docked_width;
         int   design_blocks_panel_float_width;
@@ -225,8 +227,16 @@ public:
 protected:
     virtual std::string getLegacyFrameName() const override { return "PcbFrame"; }
 
+    /// kicad-custom impedance profiles
+    struct IMPEDANCE
+    {
+        bool show_routing_meter;
+    };
+
 public:
     AUI_PANELS         m_AuiPanels;
+
+    IMPEDANCE          m_Impedance;
 
     DIALOG_EXPORT_D356 m_ExportD356;
     DIALOG_DRC         m_DRCDialog;

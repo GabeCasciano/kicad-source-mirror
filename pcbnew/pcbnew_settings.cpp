@@ -117,6 +117,16 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS()
     m_params.emplace_back( new PARAM<bool>( "aui.show_net_inspector",
             &m_AuiPanels.show_net_inspector, false ) );
 
+    // kicad-custom impedance profiles
+    m_params.emplace_back( new PARAM<bool>( "aui.show_impedance_panel",
+            &m_AuiPanels.show_impedance_panel, false ) );
+
+    m_params.emplace_back( new PARAM<int>( "aui.impedance_panel_width",
+            &m_AuiPanels.impedance_panel_width, -1 ) );
+
+    m_params.emplace_back( new PARAM<bool>( "impedance.show_routing_meter",
+            &m_Impedance.show_routing_meter, true ) );
+
     m_params.emplace_back( new PARAM<bool>( "aui.design_blocks_show", &m_AuiPanels.design_blocks_show, false ) );
 
     m_params.emplace_back( new PARAM<int>( "aui.design_blocks_panel_docked_width",

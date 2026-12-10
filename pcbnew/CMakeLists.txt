@@ -449,6 +449,7 @@ set( PCBNEW_CLASS_SRCS
 
     tools/array_tool.cpp
     tools/board_editor_control.cpp
+    tools/impedance_tool.cpp
     tools/board_inspection_tool.cpp
     tools/board_reannotate_tool.cpp
     tools/convert_tool.cpp
@@ -498,6 +499,8 @@ set( PCBNEW_CLASS_SRCS
     widgets/search_handlers.cpp
     widgets/net_inspector_panel.cpp
     widgets/pcb_net_inspector_panel.cpp
+    widgets/impedance_bar_ctrl.cpp
+    widgets/pcb_impedance_panel.cpp
     widgets/vertex_editor_pane.cpp
 
     component_classes/component_class.cpp

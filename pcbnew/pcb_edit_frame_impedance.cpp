@@ -20,20 +20,24 @@
 
 /**
  * @file pcb_edit_frame_impedance.cpp
- * kicad-custom impedance profiles: the frame's recompute hooks.
+ * kicad-custom impedance profiles: the frame's recompute hooks, the panel and the result cache.
  */
 
 #include <algorithm>
 
+#include <wx/hyperlink.h>
 #include <wx/utils.h>
 
 #include <board.h>
 #include <drc/drc_engine.h>
 #include <pcb_edit_frame.h>
+#include <pcbnew_settings.h>
 #include <project.h>
 #include <project/project_file.h>
 #include <tool/tool_manager.h>
 #include <tools/drc_tool.h>
+#include <widgets/pcb_impedance_panel.h>
+#include <widgets/wx_aui_utils.h>
 #include <widgets/wx_infobar.h>
 
 
@@ -64,6 +68,39 @@ void initRules( PCB_EDIT_FRAME& aFrame, TOOL_MANAGER& aToolManager )
 } // namespace
 
 
+void PCB_EDIT_FRAME::refreshBoardImpedance( bool aForceCacheReset )
+{
+    m_boardImpedance = std::make_shared<const BOARD_IMPEDANCE>( *GetBoard() );
+
+    // Results depend only on the stackup and the allowances (the fingerprint); a new board
+    // restarts the cache anyway
+    if( aForceCacheReset || m_impedanceCache.GetFingerprint() != m_boardImpedance->GetFingerprint() )
+    {
+        std::shared_ptr<const BOARD_IMPEDANCE> impedance = m_boardImpedance;
+
+        m_impedanceCache.Reset( [impedance]( const IMPEDANCE_KEY& aKey ) { return impedance->Analyse( aKey ); },
+                                impedance->GetFingerprint() );
+
+        // One UI refresh for a burst of results
+        m_impedanceCache.SetReadyCallback(
+                [this]()
+                {
+                    if( m_impedanceRefreshPending.exchange( true ) )
+                        return;
+
+                    CallAfter(
+                            [this]()
+                            {
+                                m_impedanceRefreshPending = false;
+
+                                if( m_impedancePanel )
+                                    m_impedancePanel->OnImpedanceResults();
+                            } );
+                } );
+    }
+}
+
+
 void PCB_EDIT_FRAME::UpdateImpedanceProfiles( bool aReinitRulesFirst )
 {
     BOARD* board = GetBoard();
@@ -77,37 +114,52 @@ void PCB_EDIT_FRAME::UpdateImpedanceProfiles( bool aReinitRulesFirst )
     if( managed && aReinitRulesFirst )
         initRules( *this, *m_toolManager );
 
-    m_boardImpedance = std::make_shared<const BOARD_IMPEDANCE>( *board );
+    refreshBoardImpedance( !aReinitRulesFirst );
 
-    if( !managed )
-        return;
-
-    std::vector<IMPEDANCE_CHANGE> changes;
-
+    if( managed )
     {
-        wxBusyCursor busy;
-        changes = RecomputeImpedanceProfiles( *board );
+        std::vector<IMPEDANCE_CHANGE> changes;
+
+        {
+            wxBusyCursor busy;
+            changes = RecomputeImpedanceProfiles( *board );
+        }
+
+        if( !changes.empty() )
+        {
+            // The tuning profiles' implicit rules carry the new widths
+            initRules( *this, *m_toolManager );
+            refreshBoardImpedance( false );
+            OnModify();
+
+            m_impedanceChanges.insert( m_impedanceChanges.end(), changes.begin(), changes.end() );
+
+            if( WX_INFOBAR* infobar = GetInfoBar() )
+            {
+                wxHyperlinkCtrl* button = new wxHyperlinkCtrl( infobar, wxID_ANY, _( "Show" ), wxEmptyString );
+
+                button->Bind( wxEVT_COMMAND_HYPERLINK,
+                              [this]( wxHyperlinkEvent& )
+                              {
+                                  if( !ImpedancePanelShown() )
+                                      ToggleImpedancePanel();
+
+                                  GetInfoBar()->Dismiss();
+                              } );
+
+                infobar->RemoveAllButtons();
+                infobar->AddButton( button );
+                infobar->AddCloseButton();
+                infobar->ShowMessage( wxString::Format( _( "Impedance profiles were recomputed for the changed "
+                                                           "stackup (%d values). See the Impedance panel." ),
+                                                        (int) changes.size() ),
+                                      wxICON_INFORMATION );
+            }
+        }
     }
 
-    if( changes.empty() )
-        return;
-
-    // The tuning profiles' implicit rules carry the new widths
-    initRules( *this, *m_toolManager );
-    m_boardImpedance = std::make_shared<const BOARD_IMPEDANCE>( *board );
-    OnModify();
-
-    m_impedanceChanges.insert( m_impedanceChanges.end(), changes.begin(), changes.end() );
-
-    if( WX_INFOBAR* infobar = GetInfoBar() )
-    {
-        infobar->RemoveAllButtons();
-        infobar->AddCloseButton();
-        infobar->ShowMessage( wxString::Format( _( "Impedance profiles were recomputed for the changed stackup "
-                                                   "(%d values). See the Impedance panel." ),
-                                                (int) changes.size() ),
-                              wxICON_INFORMATION );
-    }
+    if( m_impedancePanel )
+        m_impedancePanel->OnBoardChanged();
 }
 
 
@@ -120,7 +172,7 @@ void PCB_EDIT_FRAME::ApplyImpedanceProfileEdits()
 
     board->SynchronizeTuningProfileProperties();
     initRules( *this, *m_toolManager );
-    m_boardImpedance = std::make_shared<const BOARD_IMPEDANCE>( *board );
+    refreshBoardImpedance( false );
     OnModify();
 
     m_toolManager->PostEvent( { TC_MESSAGE, TA_MODEL_CHANGE, AS_GLOBAL } );
@@ -130,4 +182,31 @@ void PCB_EDIT_FRAME::ApplyImpedanceProfileEdits()
 std::shared_ptr<const BOARD_IMPEDANCE> PCB_EDIT_FRAME::GetBoardImpedance() const
 {
     return m_boardImpedance;
+}
+
+
+void PCB_EDIT_FRAME::ToggleImpedancePanel()
+{
+    PCBNEW_SETTINGS* settings = GetPcbNewSettings();
+    wxAuiPaneInfo&   pane = m_auimgr.GetPane( ImpedancePanelName() );
+    const bool       show = !pane.IsShown();
+
+    if( !show && m_impedancePanel )
+        settings->m_AuiPanels.impedance_panel_width = m_impedancePanel->GetSize().x;
+
+    pane.Show( show );
+
+    if( show && settings->m_AuiPanels.impedance_panel_width > 0 )
+        SetAuiPaneSize( m_auimgr, pane, settings->m_AuiPanels.impedance_panel_width, -1 );
+    else
+        m_auimgr.Update();
+
+    if( show && m_impedancePanel )
+        m_impedancePanel->OnShowPanel();
+}
+
+
+bool PCB_EDIT_FRAME::ImpedancePanelShown()
+{
+    return m_auimgr.GetPane( ImpedancePanelName() ).IsShown();
 }
