@@ -515,6 +515,7 @@ set( PCBNEW_GIT_SRCS
 set( PCBNEW_IMPEDANCE_SRCS
     impedance/board_impedance.cpp
     impedance/impedance_recompute.cpp
+    impedance/impedance_meter.cpp
     )
 
 set( PCBNEW_SRCS
