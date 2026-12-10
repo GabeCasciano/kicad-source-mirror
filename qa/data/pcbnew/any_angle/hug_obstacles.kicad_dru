@@ -1,0 +1,4 @@
+(version 1)
+(rule obs2_wide
+	(condition "A.NetName == 'OBS2' || B.NetName == 'OBS2'")
+	(constraint clearance (min 0.5mm)))

@@ -269,6 +269,8 @@ set( QA_PCBNEW_SRCS
     pcb_io/odbpp/test_odbpp_netlist.cpp
 
     router/test_pns_walkaround_arcs.cpp
+    router/pns_route_script.cpp
+    router/test_pns_golden45.cpp
 
     group_saveload.cpp
 )
