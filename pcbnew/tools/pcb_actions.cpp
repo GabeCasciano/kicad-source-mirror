@@ -2233,6 +2233,14 @@ TOOL_ACTION PCB_ACTIONS::boardStatistics( TOOL_ACTION_ARGS()
         .Tooltip( _( "Shows board statistics" ) )
         .Icon( BITMAPS::editor ) );
 
+// kicad-custom SI reflection analysis
+TOOL_ACTION PCB_ACTIONS::siReflectionAnalysis( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.SiTool.ReflectionAnalysis" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Reflection Analysis..." ) )
+        .Tooltip( _( "Simulate reflections on the selected net or differential pair with ngspice" ) )
+        .Icon( BITMAPS::simulator ) );
+
 TOOL_ACTION PCB_ACTIONS::inspectClearance( TOOL_ACTION_ARGS()
         .Name( "pcbnew.InspectionTool.InspectClearance" )
         .Scope( AS_GLOBAL )

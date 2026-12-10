@@ -587,6 +587,7 @@ public:
     static TOOL_ACTION gridResetAngle;
     static TOOL_ACTION showEeschema;
     static TOOL_ACTION boardStatistics;
+    static TOOL_ACTION siReflectionAnalysis;     ///< kicad-custom SI reflection analysis
     static TOOL_ACTION boardReannotate;
     static TOOL_ACTION repairBoard;
     static TOOL_ACTION repairFootprint;

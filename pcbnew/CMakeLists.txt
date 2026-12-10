@@ -546,6 +546,8 @@ set( PCBNEW_SI_SRCS
     si/si_chain.cpp
     si/si_ibis_provider.cpp
     si/si_session.cpp
+    dialogs/dialog_si_reflection.cpp
+    tools/si_tool.cpp
     )
 
 set( PCBNEW_SRCS

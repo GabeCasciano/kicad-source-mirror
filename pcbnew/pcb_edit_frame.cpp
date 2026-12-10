@@ -132,6 +132,7 @@
 #include <widgets/pcb_net_inspector_panel.h>
 #include <widgets/pcb_impedance_panel.h>
 #include <tools/impedance_tool.h>
+#include <tools/si_tool.h>
 #include <widgets/wx_aui_utils.h>
 #include <kiplatform/app.h>
 #include <kiplatform/ui.h>
@@ -1005,6 +1006,7 @@ void PCB_EDIT_FRAME::setupTools()
     m_toolManager->RegisterTool( new SCRIPTING_TOOL );
     m_toolManager->RegisterTool( new PROPERTIES_TOOL );
     m_toolManager->RegisterTool( new IMPEDANCE_TOOL );
+    m_toolManager->RegisterTool( new SI_TOOL );
     m_toolManager->RegisterTool( new MULTICHANNEL_TOOL );
     m_toolManager->RegisterTool( new EMBED_TOOL );
     m_toolManager->RegisterTool( new DRC_RULE_EDITOR_TOOL );

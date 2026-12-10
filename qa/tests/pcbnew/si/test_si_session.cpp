@@ -29,6 +29,8 @@
 #include <project.h>
 #include <project/project_file.h>
 #include <settings/settings_manager.h>
+#include <tool/action_manager.h>
+#include <tool/tool_action.h>
 
 #include <si/si_line_params.h>
 #include <si/si_netlist_writer.h>
@@ -257,6 +259,20 @@ BOOST_AUTO_TEST_CASE( AnalyseSingleEnded )
 
     // Source 50 % at delay + t_r / 0.8 / 2 = 500 ps + 312.5 ps; receiver 50 % at 1.5 ns
     BOOST_CHECK_CLOSE( probes[1].metrics.delay, 1.5e-9 - 0.8125e-9, 1e-6 );
+}
+
+BOOST_AUTO_TEST_CASE( ActionRegistered )
+{
+    const TOOL_ACTION* found = nullptr;
+
+    for( const TOOL_ACTION* action : ACTION_MANAGER::GetActionList() )
+    {
+        if( action->GetName() == "pcbnew.SiTool.ReflectionAnalysis" )
+            found = action;
+    }
+
+    BOOST_REQUIRE( found );
+    BOOST_CHECK( found->GetScope() == AS_GLOBAL );
 }
 
 
