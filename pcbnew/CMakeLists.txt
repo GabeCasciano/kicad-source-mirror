@@ -513,6 +513,7 @@ set( PCBNEW_GIT_SRCS
 # kicad-custom impedance profiles (board adapter, recompute, panel logic)
 set( PCBNEW_IMPEDANCE_SRCS
     impedance/board_impedance.cpp
+    impedance/impedance_recompute.cpp
     )
 
 set( PCBNEW_SRCS
