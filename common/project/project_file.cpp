@@ -39,6 +39,53 @@
 const int projectFileSchemaVersion = 3;
 
 
+namespace
+{
+/**
+ * The "kicad_custom_xsignals" param.  While xSignals is off and unused it adds no key to a file
+ * that has none, so a project saved for any other reason is the file stock KiCad 10 writes.  Once
+ * the key is stored it replaces the file's copy instead of being merged into it, so a removed
+ * chain name or end and a return to Off are written too.
+ */
+class PARAM_XSIGNALS_JSON : public PARAM_LAMBDA<nlohmann::json>
+{
+public:
+    PARAM_XSIGNALS_JSON( const std::string& aJsonPath, XSIGNALS_SETTINGS& aXSignals ) :
+            PARAM_LAMBDA<nlohmann::json>( aJsonPath,
+                    [&aXSignals]() -> nlohmann::json
+                    {
+                        return aXSignals.ToJson();
+                    },
+                    [&aXSignals]( const nlohmann::json& aJson )
+                    {
+                        aXSignals.FromJson( aJson );
+                    },
+                    nlohmann::json::object() ),
+            m_xsignals( aXSignals )
+    {
+    }
+
+    void Store( JSON_SETTINGS* aSettings ) const override
+    {
+        if( m_xsignals.ToJson().empty() && !aSettings->Contains( GetJsonPath() ) )
+            return;
+
+        // The file is written as its loaded copy with the stored values merged in; only a param
+        // that clears unknown keys replaces its subtree.  Set only once stored: clearing would
+        // otherwise add an empty key to a file that has none.  Store() always runs just before
+        // that merge, and PARAM_BASE has no other hook in between.
+        if( !ClearUnknownKeys() )
+            const_cast<PARAM_XSIGNALS_JSON*>( this )->SetClearUnknownKeys();
+
+        PARAM_LAMBDA<nlohmann::json>::Store( aSettings );
+    }
+
+private:
+    XSIGNALS_SETTINGS& m_xsignals;
+};
+} // namespace
+
+
 PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
         JSON_SETTINGS( aFullPath, SETTINGS_LOC::PROJECT, projectFileSchemaVersion ),
         m_ErcSettings( nullptr ),
@@ -212,16 +259,7 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
                                               -3600.0, 3600.0 ) );
 
     // kicad-custom xSignals.  A top-level key of its own (like rotated_grid), versioned inside.
-    m_params.emplace_back( new PARAM_LAMBDA<nlohmann::json>( "kicad_custom_xsignals",
-            [&]() -> nlohmann::json
-            {
-                return m_XSignals.ToJson();
-            },
-            [&]( const nlohmann::json& aJson )
-            {
-                m_XSignals.FromJson( aJson );
-            },
-            nlohmann::json::object() ) );
+    m_params.emplace_back( new PARAM_XSIGNALS_JSON( "kicad_custom_xsignals", m_XSignals ) );
 
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );

@@ -21,12 +21,46 @@
 
 #include <lset.h>
 #include <project.h>
+#include <project/project_file.h>
 #include <project/project_local_settings.h>
 #include <settings/layer_settings_utils.h>
 #include <settings/json_settings_internals.h>
 #include <settings/parameters.h>
 
 const int projectLocalSettingsVersion = 5;
+
+
+namespace
+{
+/**
+ * kicad-custom xSignals: a setting only xSignals uses.  It is stored only while the project has
+ * xSignals on, so a project with it off writes what stock KiCad 10 writes (a key already in the
+ * file stays, as stock keeps keys it doesn't know).
+ */
+class PARAM_XSIGNALS_BOOL : public PARAM<bool>
+{
+public:
+    PARAM_XSIGNALS_BOOL( const std::string& aJsonPath, bool* aPtr, bool aDefault,
+                         std::function<bool()> aXSignalsOn ) :
+            PARAM<bool>( aJsonPath, aPtr, aDefault ),
+            m_xsignalsOn( std::move( aXSignalsOn ) )
+    {}
+
+    void Store( JSON_SETTINGS* aSettings ) const override
+    {
+        if( m_xsignalsOn() )
+            PARAM<bool>::Store( aSettings );
+    }
+
+    bool MatchesFile( const JSON_SETTINGS& aSettings ) const override
+    {
+        return !m_xsignalsOn() || PARAM<bool>::MatchesFile( aSettings );
+    }
+
+private:
+    std::function<bool()> m_xsignalsOn;
+};
+} // namespace
 
 
 PROJECT_LOCAL_SETTINGS::PROJECT_LOCAL_SETTINGS( PROJECT* aProject, const wxString& aFilename ) :
@@ -223,8 +257,12 @@ PROJECT_LOCAL_SETTINGS::PROJECT_LOCAL_SETTINGS( PROJECT* aProject, const wxStrin
                                             &m_NetInspectorPanel.filter_by_netclass, true ) );
     m_params.emplace_back( new PARAM<bool>( "net_inspector_panel.group_by_netclass",
                                             &m_NetInspectorPanel.group_by_netclass, false ) );
-    m_params.emplace_back( new PARAM<bool>( "net_inspector_panel.group_by_net_chain",
-                                            &m_NetInspectorPanel.group_by_net_chain, false ) );
+    m_params.emplace_back( new PARAM_XSIGNALS_BOOL( "net_inspector_panel.group_by_net_chain",
+            &m_NetInspectorPanel.group_by_net_chain, false,
+            [&]() -> bool
+            {
+                return m_project && m_project->GetProjectFile().m_XSignals.m_Mode != XSIGNALS_MODE::OFF;
+            } ) );
     m_params.emplace_back( new PARAM<bool>( "net_inspector_panel.group_by_constraint",
                                             &m_NetInspectorPanel.group_by_constraint, false ) );
     m_params.emplace_back( new PARAM_LIST<wxString>( "net_inspector_panel.custom_group_rules",
