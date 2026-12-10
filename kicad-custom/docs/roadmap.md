@@ -8,7 +8,7 @@ plan, Gabriel's OK, build with tests, review, merge into `custom/10.0`, stop.
 | 0 | Rename the build to kicad-custom (+ replaces the flatpak) | `feature/kicad-custom` | — | **done** 2026-12-09, merged into `custom/10.0` |
 | 1 | Rotated routing frame | — | — | **dropped**: already in the build (`rotgrid/10.0`: router runs in the rotated grid's frame, with shove/walkaround/drag) |
 | 2 | Stackup-driven impedance profiles | `feature/impedance-profiles` | 0 | phases 1–4 built 2026-12-09, awaiting Gabriel's review |
-| 3 | Return-path DRC check | `feature/return-path-drc` | 2 (reference layers for layer L) | **built, awaiting review** 2026-12-09 (feature-2 hookup, plan task 7, waits for feature 2) |
+| 3 | Return-path DRC check | `feature/return-path-drc` | 2 (reference layers for layer L) | **built, awaiting review** 2026-12-09 (feature-2 hookup, plan task 7: done 2026-12-10 on `feature/return-path-impedance`) |
 | 4 | xSignals: length/delay through series parts | `feature/xsignals` | 0 | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-xsignals.md`; pushed, not merged) |
 | 5 | Reflection analysis via ngspice | `feature/si-reflection` | 2 (Z0 / delay per segment) | **built, awaiting review** 2026-12-09 (plan `docs/plans/2026-12-09-feature-5-si-reflection.md`; branched from `integration/next`; pushed, not merged; eye diagram not done) |
 | 6 | PDN DC IR drop | `feature/pdn-ir-drop` | 0 | **built, awaiting review** 2026-12-10 (plan `docs/plans/2026-12-09-feature-6-pdn-ir-drop.md`; branched from `integration/next`; pushed, not merged) |

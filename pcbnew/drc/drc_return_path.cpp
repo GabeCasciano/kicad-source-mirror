@@ -27,10 +27,7 @@
 #include <board_connected_item.h>
 #include <board_stackup_manager/board_stackup.h>
 #include <footprint.h>
-#include <netclass.h>
-#include <project.h>
-#include <project/project_file.h>
-#include <project/tuning_profiles.h>
+#include <impedance/board_impedance.h>
 #include <string_utils.h>
 #include <zone.h>
 
@@ -40,47 +37,8 @@ namespace RETURN_PATH
 
 int DielectricGap( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignal, PCB_LAYER_ID aRef )
 {
-    if( aSignal == aRef )
-        return 0;
-
-    const std::vector<BOARD_STACKUP_ITEM*>& list = aStackup.GetList();
-    int                                     sigIdx = -1;
-    int                                     refIdx = -1;
-
-    for( int ii = 0; ii < (int) list.size(); ++ii )
-    {
-        if( list[ii]->GetType() != BS_ITEM_TYPE_COPPER )
-            continue;
-
-        if( list[ii]->GetBrdLayerId() == aSignal )
-            sigIdx = ii;
-        else if( list[ii]->GetBrdLayerId() == aRef )
-            refIdx = ii;
-    }
-
-    if( sigIdx < 0 || refIdx < 0 )
-        return 0;
-
-    if( sigIdx > refIdx )
-        std::swap( sigIdx, refIdx );
-
-    long long total = 0;
-
-    for( int ii = sigIdx + 1; ii < refIdx; ++ii )
-    {
-        const BOARD_STACKUP_ITEM* item = list[ii];
-
-        if( !item->IsEnabled() )
-            continue;
-
-        if( item->GetType() != BS_ITEM_TYPE_COPPER && item->GetType() != BS_ITEM_TYPE_DIELECTRIC )
-            continue;
-
-        for( int sub = 0; sub < item->GetSublayersCount(); ++sub )
-            total += item->GetThickness( sub );
-    }
-
-    return (int) std::min<long long>( total, std::numeric_limits<int>::max() );
+    // The impedance panel's h (kicad-custom feature 2): the two must never disagree.
+    return BOARD_IMPEDANCE::DielectricHeight( aStackup, aSignal, aRef );
 }
 
 
@@ -391,8 +349,9 @@ const ZONE* findZone( const BOARD& aBoard, FUNC aFunc )
 } // namespace
 
 
-std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CONNECTED_ITEM& aItem,
-                                             PCB_LAYER_ID aSignalLayer, const LSET& aExplicit )
+std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD_IMPEDANCE& aImpedance, const BOARD& aBoard,
+                                             const BOARD_CONNECTED_ITEM& aItem, PCB_LAYER_ID aSignalLayer,
+                                             const LSET& aExplicit )
 {
     std::vector<PCB_LAYER_ID> result;
 
@@ -408,40 +367,18 @@ std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CO
         return result;
     }
 
-    // 2. the netclass's tuning-profile row for this layer
-    PROJECT*  project = aBoard.GetProject();
-    NETCLASS* netclass = aItem.GetEffectiveNetClass();
+    // 2. the netclass's tuning-profile row for this layer, as the impedance panel reads it
+    bool                   fromProfile = false;
+    const REFERENCE_LAYERS row = aImpedance.GetReferenceLayers( aItem, aSignalLayer, &fromProfile );
 
-    if( project && netclass && netclass->HasTuningProfile() )
+    if( fromProfile )
     {
-        std::shared_ptr<TUNING_PROFILES> params = project->GetProjectFile().TuningProfileParameters();
-        const wxString                   name = netclass->GetTuningProfile();
-
-        if( params )
+        for( PCB_LAYER_ID ref : { row.first, row.second } )
         {
-            for( const TUNING_PROFILE& profile : params->GetTuningProfiles() )
+            if( IsCopperLayer( ref ) && ref != aSignalLayer
+                && std::find( result.begin(), result.end(), ref ) == result.end() )
             {
-                if( profile.m_ProfileName != name )
-                    continue;
-
-                for( const DELAY_PROFILE_TRACK_PROPAGATION_ENTRY& row : profile.m_TrackPropagationEntries )
-                {
-                    if( row.GetSignalLayer() != aSignalLayer )
-                        continue;
-
-                    for( PCB_LAYER_ID ref : { row.GetTopReferenceLayer(), row.GetBottomReferenceLayer() } )
-                    {
-                        if( IsCopperLayer( ref ) && ref != aSignalLayer
-                            && std::find( result.begin(), result.end(), ref ) == result.end() )
-                        {
-                            result.push_back( ref );
-                        }
-                    }
-
-                    break;
-                }
-
-                break;
+                result.push_back( ref );
             }
         }
 
@@ -492,15 +429,26 @@ std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CO
 }
 
 
-PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
-                               const std::vector<PCB_LAYER_ID>& aRefs )
+std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CONNECTED_ITEM& aItem,
+                                             PCB_LAYER_ID aSignalLayer, const LSET& aExplicit )
+{
+    return ResolveReferences( BOARD_IMPEDANCE( aBoard ), aBoard, aItem, aSignalLayer, aExplicit );
+}
+
+
+namespace
+{
+
+/// The layer of aRefs with the smallest aHeight( layer ); the first one on a tie.
+template <typename HEIGHT>
+PCB_LAYER_ID nearest( const std::vector<PCB_LAYER_ID>& aRefs, HEIGHT aHeight )
 {
     PCB_LAYER_ID best = UNDEFINED_LAYER;
     int          bestGap = std::numeric_limits<int>::max();
 
     for( PCB_LAYER_ID ref : aRefs )
     {
-        int gap = DielectricGap( aStackup, aSignalLayer, ref );
+        int gap = aHeight( ref );
 
         if( gap < bestGap )
         {
@@ -510,6 +458,30 @@ PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSign
     }
 
     return best;
+}
+
+} // namespace
+
+
+PCB_LAYER_ID PrimaryReference( const BOARD_IMPEDANCE& aImpedance, PCB_LAYER_ID aSignalLayer,
+                               const std::vector<PCB_LAYER_ID>& aRefs )
+{
+    return nearest( aRefs,
+                    [&]( PCB_LAYER_ID aRef )
+                    {
+                        return aImpedance.GetDielectricHeight( aSignalLayer, aRef );
+                    } );
+}
+
+
+PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
+                               const std::vector<PCB_LAYER_ID>& aRefs )
+{
+    return nearest( aRefs,
+                    [&]( PCB_LAYER_ID aRef )
+                    {
+                        return DielectricGap( aStackup, aSignalLayer, aRef );
+                    } );
 }
 
 

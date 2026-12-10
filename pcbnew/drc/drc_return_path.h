@@ -31,6 +31,7 @@
 
 class BOARD;
 class BOARD_CONNECTED_ITEM;
+class BOARD_IMPEDANCE;
 class BOARD_STACKUP;
 class ZONE;
 
@@ -49,7 +50,8 @@ constexpr int NOISE_WIDTH = 10000;     // 10 um in IU
 /**
  * Sum of every stackup sublayer strictly between the two copper layers (dielectrics and any
  * copper between them), in IU.  Order-independent; 0 if the layers are equal or either is not
- * in the stackup.
+ * in the stackup.  This is the impedance adapter's BOARD_IMPEDANCE::DielectricHeight(), so the
+ * DRC and the impedance panel use the same h.
  */
 int DielectricGap( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignal, PCB_LAYER_ID aRef );
 
@@ -121,15 +123,26 @@ std::vector<std::vector<int>> GroupTouching( const std::vector<SHAPE_POLY_SET>& 
  * The reference layers of aItem on aSignalLayer, top first.
  *  1. aExplicit, if not empty: those layers minus aSignalLayer (not checked against the board).
  *  2. Else the item's netclass tuning-profile row for aSignalLayer (its defined top and bottom
- *     references).
- *  3. Else, walking the board's copper stack up and down from aSignalLayer, the first layer
- *     each way with a reference zone (any net) whose bounding box meets the item's.
+ *     references), as the impedance panel reads it: aImpedance.GetReferenceLayers().
+ *  3. Else (no row, or a row naming no reference), walking the board's copper stack up and down
+ *     from aSignalLayer, the first layer each way with a reference zone (any net) whose bounding
+ *     box meets the item's.  The adapter's own default, the adjacent copper layers, is not
+ *     used: on 6 layers that is often a signal layer.
  */
+std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD_IMPEDANCE& aImpedance, const BOARD& aBoard,
+                                             const BOARD_CONNECTED_ITEM& aItem, PCB_LAYER_ID aSignalLayer,
+                                             const LSET& aExplicit );
+
+/// As above, with an adapter built for this call (prefer the overload above for many items).
 std::vector<PCB_LAYER_ID> ResolveReferences( const BOARD& aBoard, const BOARD_CONNECTED_ITEM& aItem,
                                              PCB_LAYER_ID aSignalLayer, const LSET& aExplicit );
 
-/// The reference with the smallest DielectricGap (the upper one on a tie); UNDEFINED_LAYER if
-/// aRefs is empty.
+/// The reference with the smallest dielectric height from aSignalLayer, as aImpedance has it
+/// (the upper one on a tie); UNDEFINED_LAYER if aRefs is empty.
+PCB_LAYER_ID PrimaryReference( const BOARD_IMPEDANCE& aImpedance, PCB_LAYER_ID aSignalLayer,
+                               const std::vector<PCB_LAYER_ID>& aRefs );
+
+/// As above, with h = DielectricGap() on aStackup.
 PCB_LAYER_ID PrimaryReference( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aSignalLayer,
                                const std::vector<PCB_LAYER_ID>& aRefs );
 

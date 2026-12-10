@@ -39,6 +39,8 @@
 #include <drc/drc_item.h>
 #include <drc/drc_return_path.h>
 #include <footprint.h>
+#include <impedance/board_impedance.h>
+#include <impedance/impedance_recompute.h>
 #include <netclass.h>
 #include <netinfo.h>
 #include <pad.h>
@@ -641,6 +643,180 @@ BOOST_AUTO_TEST_CASE( ReferenceZoneAtFindsNet )
     BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In1_Cu, pt( 30, 20 ), wxS( "GND" ) ) == gnd );
     BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In1_Cu, pt( 30, 20 ), wxS( "PWR" ) ) == nullptr );
     BOOST_CHECK( RETURN_PATH::ReferenceZoneAt( *m_board, In2_Cu, pt( 30, 20 ), wxEmptyString ) == nullptr );
+}
+
+
+BOOST_AUTO_TEST_SUITE_END()
+
+
+// ---------------------------------------------------------------------------------------------
+// Shared with the impedance panel (feature 2's BOARD_IMPEDANCE adapter)
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+
+/// Netclass HS (net SIG) linked to the single-ended 50 ohm tuning profile HS50, whose one row
+/// is In2.Cu between aTop and aBottom.
+void hsProfile( BOARD& aBoard, PCB_LAYER_ID aTop, PCB_LAYER_ID aBottom )
+{
+    DELAY_PROFILE_TRACK_PROPAGATION_ENTRY row;
+    row.SetSignalLayer( In2_Cu );
+    row.SetTopReferenceLayer( aTop );
+    row.SetBottomReferenceLayer( aBottom );
+
+    TUNING_PROFILE profile;
+    profile.m_ProfileName = wxS( "HS50" );
+    profile.m_Type = TUNING_PROFILE::PROFILE_TYPE::SINGLE;
+    profile.m_TargetImpedance = 50.0;
+    profile.m_EnableTimeDomainTuning = false;
+    profile.m_ViaPropagationDelay = 0;
+    profile.m_TrackPropagationEntries.push_back( row );
+    profile.m_TrackPropagationEntriesMap[In2_Cu] = row;
+    aBoard.GetProject()->GetProjectFile().TuningProfileParameters()->AddTuningProfile( std::move( profile ) );
+
+    std::shared_ptr<NET_SETTINGS>& netSettings = aBoard.GetDesignSettings().m_NetSettings;
+    std::shared_ptr<NETCLASS>      hs = std::make_shared<NETCLASS>( wxS( "HS" ) );
+    hs->SetTuningProfile( wxS( "HS50" ) );
+    netSettings->SetNetclass( wxS( "HS" ), hs );
+    netSettings->SetNetclassPatternAssignment( wxS( "SIG" ), wxS( "HS" ) );
+    aBoard.SynchronizeNetsAndNetClasses( false );
+}
+
+
+int copperThickness( const BOARD_STACKUP& aStackup, PCB_LAYER_ID aLayer )
+{
+    for( const BOARD_STACKUP_ITEM* item : aStackup.GetList() )
+    {
+        if( item->GetType() == BS_ITEM_TYPE_COPPER && item->GetBrdLayerId() == aLayer )
+            return item->GetThickness();
+    }
+
+    return 0;
+}
+
+} // namespace
+
+
+BOOST_FIXTURE_TEST_SUITE( DRCReturnPathImpedance, RETURN_PATH_FIXTURE )
+
+
+// A profile the impedance panel computed (not typed in) gives the DRC its references, and the
+// DRC's h is the height the panel's adapter analysed the row with.
+BOOST_AUTO_TEST_CASE( ProfileFromImpedancePanelDrivesReferences )
+{
+    Stackup( SIX_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In3_Cu, 8, 15, 52, 25, wxS( "GND" ) );     // a local pour: the plane fallback would take it
+    Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( In2_Cu, 10, 20, 50, 20 );
+    hsProfile( *m_board, In1_Cu, In4_Cu );
+
+    PROJECT_FILE& file = m_board->GetProject()->GetProjectFile();
+    file.m_ImpedanceData.Ensure( wxS( "HS50" ), true );
+    BOOST_REQUIRE( !RecomputeImpedanceProfiles( *m_board ).empty() );
+
+    const TUNING_PROFILE& profile = file.TuningProfileParameters()->GetTuningProfile( wxS( "HS50" ) );
+    BOOST_REQUIRE_EQUAL( profile.m_TrackPropagationEntries.size(), 1 );
+    BOOST_CHECK( profile.m_TrackPropagationEntries[0].GetWidth() > 0 );    // solved by the panel
+
+    // The references the panel analyses the row with
+    const IMPEDANCE_RECOMPUTE            recompute( *m_board );
+    const std::vector<IMPEDANCE_ROW_JOB> jobs = recompute.PlanEvaluation( wxS( "HS50" ) );
+    BOOST_REQUIRE_EQUAL( jobs.size(), 1 );
+    BOOST_CHECK( jobs[0].Refs == REFERENCE_LAYERS( In1_Cu, In4_Cu ) );
+
+    const BOARD_IMPEDANCE&          impedance = *recompute.Impedance();
+    const std::vector<PCB_LAYER_ID> resolved =
+            RETURN_PATH::ResolveReferences( impedance, *m_board, *track, In2_Cu, LSET() );
+
+    BOOST_CHECK( resolved == std::vector<PCB_LAYER_ID>( { In1_Cu, In4_Cu } ) );
+    BOOST_CHECK_EQUAL( RETURN_PATH::PrimaryReference( impedance, In2_Cu, resolved ), In1_Cu );
+
+    // h: 0.3 mm up to In1; 0.2 + 0.3 mm and In3's copper down to In4
+    const BOARD_STACKUP stackup = m_board->GetStackupOrDefault();
+    const int           in3Copper = copperThickness( stackup, In3_Cu );
+    BOOST_REQUIRE( in3Copper > 0 );
+
+    BOOST_CHECK_EQUAL( impedance.GetDielectricHeight( In2_Cu, In1_Cu ), mm( 0.3 ) );
+    BOOST_CHECK_EQUAL( impedance.GetDielectricHeight( In2_Cu, In4_Cu ), mm( 0.5 ) + in3Copper );
+    BOOST_CHECK_EQUAL( RETURN_PATH::DielectricGap( stackup, In2_Cu, In1_Cu ), mm( 0.3 ) );
+    BOOST_CHECK_EQUAL( RETURN_PATH::DielectricGap( stackup, In2_Cu, In4_Cu ), mm( 0.5 ) + in3Copper );
+}
+
+
+// A row that names no reference: the panel then models the adjacent copper layers (In1, In3),
+// but In3 has no plane here, so the DRC keeps its nearest-plane fallback (plan, Change 2).
+BOOST_AUTO_TEST_CASE( BlankProfileRowKeepsPlaneFallback )
+{
+    Stackup( SIX_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( In2_Cu, 10, 20, 50, 20 );
+    hsProfile( *m_board, UNDEFINED_LAYER, UNDEFINED_LAYER );
+
+    const BOARD_IMPEDANCE impedance( *m_board );
+    BOOST_REQUIRE( impedance.GetReferenceLayers( *track ) == REFERENCE_LAYERS( In1_Cu, In3_Cu ) );
+
+    BOOST_CHECK( RETURN_PATH::ResolveReferences( impedance, *m_board, *track, In2_Cu, LSET() )
+                 == std::vector<PCB_LAYER_ID>( { In1_Cu, In4_Cu } ) );
+}
+
+
+// The DRC takes the profile rows and h from the adapter it is given (one snapshot per run, as
+// the panel does), not from the board behind it.
+BOOST_AUTO_TEST_CASE( AdapterSnapshotIsTheSource )
+{
+    Stackup( SIX_LAYER );
+    Zone( In1_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In3_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    Zone( In4_Cu, 5, 5, 55, 35, wxS( "GND" ) );
+    PCB_TRACK* track = Track( In2_Cu, 10, 20, 50, 20 );
+    hsProfile( *m_board, In1_Cu, In4_Cu );
+
+    const BOARD_IMPEDANCE impedance( *m_board );
+
+    // Edited after the snapshot: the row now names In3, and In4 becomes the nearer plane
+    TUNING_PROFILE& profile =
+            m_board->GetProject()->GetProjectFile().TuningProfileParameters()->GetTuningProfile( wxS( "HS50" ) );
+    DELAY_PROFILE_TRACK_PROPAGATION_ENTRY row = profile.m_TrackPropagationEntries[0];
+    row.SetBottomReferenceLayer( In3_Cu );
+    SetProfileRow( profile, row );
+    Stackup( { 0.1, 0.5, 0.1, 0.1, 0.1 } );
+
+    BOOST_CHECK( RETURN_PATH::ResolveReferences( impedance, *m_board, *track, In2_Cu, LSET() )
+                 == std::vector<PCB_LAYER_ID>( { In1_Cu, In4_Cu } ) );
+    BOOST_CHECK_EQUAL( RETURN_PATH::PrimaryReference( impedance, In2_Cu, { In1_Cu, In4_Cu } ), In1_Cu );
+
+    // A fresh look at the board sees both edits
+    BOOST_CHECK( refs( *m_board, track ) == std::vector<PCB_LAYER_ID>( { In1_Cu, In3_Cu } ) );
+    BOOST_CHECK_EQUAL( RETURN_PATH::PrimaryReference( m_board->GetStackupOrDefault(), In2_Cu, { In1_Cu, In4_Cu } ),
+                       In4_Cu );
+}
+
+
+// h is the adapter's even for a stackup the impedance calculator has to clean up: a dielectric
+// with a negative thickness (a hand-edited file) counts as 0, as in the panel.
+BOOST_AUTO_TEST_CASE( HeightMatchesAdapterOnMalformedStackup )
+{
+    Stackup( FOUR_LAYER );
+
+    BOARD_STACKUP& stackup = m_board->GetDesignSettings().GetStackupDescriptor();
+    int            dielectric = 0;
+
+    for( BOARD_STACKUP_ITEM* item : stackup.GetList() )
+    {
+        if( item->GetType() == BS_ITEM_TYPE_DIELECTRIC && dielectric++ == 1 )
+            item->SetThickness( -mm( 1.0 ) );       // the core between In1 and In2
+    }
+
+    const int in1Copper = copperThickness( stackup, In1_Cu );
+    BOOST_REQUIRE( in1Copper > 0 );
+
+    // F -> In2: 0.2 mm prepreg + In1's copper + the core counted as 0
+    BOOST_CHECK_EQUAL( BOARD_IMPEDANCE::DielectricHeight( stackup, F_Cu, In2_Cu ), mm( 0.2 ) + in1Copper );
+    BOOST_CHECK_EQUAL( RETURN_PATH::DielectricGap( stackup, F_Cu, In2_Cu ), mm( 0.2 ) + in1Copper );
+    BOOST_CHECK_EQUAL( RETURN_PATH::DielectricGap( stackup, In1_Cu, In2_Cu ), 0 );
 }
 
 

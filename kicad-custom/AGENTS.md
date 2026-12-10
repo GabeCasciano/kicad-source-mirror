@@ -64,10 +64,21 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `pcbnew/drc/drc_test_provider_return_path.cpp`, geometry in
   `drc_return_path.{h,cpp}`, tests `qa_pcbnew -t 'DRCReturnPath*'` (also run
   by `build.sh --tests`). Plan `docs/plans/2026-12-09-return-path-drc.md`.
-  Phase 4 (reference layers from feature 2's adapter) waits for feature 2.
+  Phase 4 / plan Task 7 (share h and references with feature 2's adapter):
+  **done 2026-12-10** on `feature/return-path-impedance` (worktree
+  `worktrees/rp-hookup`, from `integration/next`), pushed, not merged.
+  `RETURN_PATH::DielectricGap` is `BOARD_IMPEDANCE::DielectricHeight`; the
+  provider builds one `BOARD_IMPEDANCE` per run and takes h
+  (`GetDielectricHeight`) and the tuning-profile references
+  (`GetReferenceLayers( item, layer, &fromProfile )`) from it, so the DRC and
+  the impedance panel can't disagree. No number changed (a negative
+  thickness in a hand-edited stackup now counts as 0, as in the panel).
+  Tests `qa_pcbnew -t DRCReturnPathImpedance`.
   Limits: stock KiCad 10 rejects rule files that use `return_path`; without
-  `(layer ..)` or a tuning-profile row the reference is the nearest layer
-  with a zone; stitching looks at each side's primary plane only.
+  `(layer ..)` or a tuning-profile row that names a reference, the reference
+  is the nearest layer with a zone (the impedance panel models the adjacent
+  copper layers for such a row instead: plan Change 2, on purpose);
+  stitching looks at each side's primary plane only.
 - **Feature 4, xSignals: built, awaiting review** (2026-12-09) on
   `feature/xsignals` (worktree `worktrees/xsignals`), pushed, not merged,
   not installed. Plan `docs/plans/2026-12-09-xsignals.md`; see

@@ -25,7 +25,6 @@
 
 #include <board.h>
 #include <board_design_settings.h>
-#include <board_stackup_manager/board_stackup.h>
 #include <connectivity/connectivity_data.h>
 #include <convert_basic_shapes_to_polygon.h>
 #include <drc/drc_engine.h>
@@ -34,6 +33,7 @@
 #include <drc/drc_rule.h>
 #include <drc/drc_test_provider.h>
 #include <footprint.h>
+#include <impedance/board_impedance.h>
 #include <pad.h>
 #include <pcb_marker.h>
 #include <pcb_shape.h>
@@ -67,8 +67,10 @@ public:
     virtual const wxString GetName() const override { return wxT( "return_path" ); };
 
 private:
-    bool checkCoverage();
-    bool checkStitching();
+    /// Both read h and the tuning-profile references through aImpedance, the impedance panel's
+    /// adapter, so the DRC and the panel agree.
+    bool checkCoverage( const BOARD_IMPEDANCE& aImpedance );
+    bool checkStitching( const BOARD_IMPEDANCE& aImpedance );
 
     /// The full return_path constraint (with its options) of the rule that applies to aItem on
     /// aLayer, or nothing if no custom rule applies or its severity is ignore.
@@ -130,22 +132,24 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::Run()
     if( !reportPhase( _( "Checking return paths..." ) ) )
         return false;       // DRC cancelled
 
-    if( !m_drcEngine->IsErrorLimitExceeded( DRCE_RETURN_PATH_GAP ) && !checkCoverage() )
+    // One snapshot of the stackup and the tuning profiles for the whole run
+    const BOARD_IMPEDANCE impedance( *m_board );
+
+    if( !m_drcEngine->IsErrorLimitExceeded( DRCE_RETURN_PATH_GAP ) && !checkCoverage( impedance ) )
         return false;
 
-    if( !m_drcEngine->IsErrorLimitExceeded( DRCE_RETURN_PATH_STITCHING ) && !checkStitching() )
+    if( !m_drcEngine->IsErrorLimitExceeded( DRCE_RETURN_PATH_STITCHING ) && !checkStitching( impedance ) )
         return false;
 
     return !m_drcEngine->IsCancelled();
 }
 
 
-bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage()
+bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage( const BOARD_IMPEDANCE& aImpedance )
 {
     using namespace RETURN_PATH;
 
-    const BOARD_STACKUP stackup = m_board->GetStackupOrDefault();
-    const int           maxError = m_board->GetDesignSettings().m_MaxError;
+    const int maxError = m_board->GetDesignSettings().m_MaxError;
 
     // An own-net via or PTH pad crossing a reference plane: its antipad is not a gap.  The
     // stitching check covers what happens to the return current there.
@@ -262,7 +266,8 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage()
         if( !rc )
             continue;
 
-        std::vector<PCB_LAYER_ID> refs = ResolveReferences( *m_board, *track, layer, rc->m_ReferenceLayers );
+        std::vector<PCB_LAYER_ID> refs = ResolveReferences( aImpedance, *m_board, *track, layer,
+                                                            rc->m_ReferenceLayers );
 
         if( refs.empty() )
         {
@@ -284,7 +289,7 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage()
             job.m_Layer = layer;
             job.m_Ref = ref;
             job.m_Constraint = *rc;
-            job.m_H = DielectricGap( stackup, layer, ref );
+            job.m_H = aImpedance.GetDielectricHeight( layer, ref );
             job.m_Margin = rc->m_ReturnMargin >= 0 ? rc->m_ReturnMargin
                                                    : KiROUND( rc->m_ReturnMarginFactor * job.m_H );
 
@@ -490,11 +495,10 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkCoverage()
 }
 
 
-bool DRC_TEST_PROVIDER_RETURN_PATH::checkStitching()
+bool DRC_TEST_PROVIDER_RETURN_PATH::checkStitching( const BOARD_IMPEDANCE& aImpedance )
 {
     using namespace RETURN_PATH;
 
-    const BOARD_STACKUP                stackup = m_board->GetStackupOrDefault();
     std::shared_ptr<CONNECTIVITY_DATA> connectivity = m_board->GetConnectivity();
 
     // Layer-change sites (vias and PTH pads with a net) and stitch candidates: vias and PTH pads
@@ -634,9 +638,9 @@ bool DRC_TEST_PROVIDER_RETURN_PATH::checkStitching()
                         {
                             LSET explicitRefs = aSide.m_Constraint ? aSide.m_Constraint->m_ReferenceLayers : LSET();
 
-                            return PrimaryReference( stackup, aLayer,
-                                                     ResolveReferences( *m_board, *aSide.m_Track, aLayer,
-                                                                        explicitRefs ) );
+                            return PrimaryReference( aImpedance, aLayer,
+                                                     ResolveReferences( aImpedance, *m_board, *aSide.m_Track,
+                                                                        aLayer, explicitRefs ) );
                         };
 
                 auto pattern =
