@@ -1,0 +1,140 @@
+{
+  "board": {
+    "3dviewports": [],
+    "ipc2581": {
+      "bom_rev": "",
+      "dist": "",
+      "distpn": "",
+      "internal_id": "",
+      "mfg": "",
+      "mpn": "",
+      "sch_revision": ""
+    },
+    "layer_pairs": [],
+    "layer_presets": [],
+    "viewports": []
+  },
+  "boards": [],
+  "component_class_settings": {
+    "assignments": [],
+    "meta": {
+      "version": 0
+    },
+    "sheet_component_classes": {
+      "enabled": false
+    }
+  },
+  "cvpcb": {
+    "equivalence_files": []
+  },
+  "kicad_custom_pdn": {
+    "analyses": [
+      {
+        "mesh_max_edge_mm": 0.5,
+        "name": "3V3",
+        "net": "+3V3",
+        "plating_mm": 0.0,
+        "resistivity_ohm_m": 1.72e-08,
+        "return_net": "",
+        "sinks": [
+          {
+            "amps": 0.5,
+            "pads": [],
+            "ref": "U2",
+            "uuid": "eaa1143e-6dec-4a9e-aeb7-acb1c0a7e25f"
+          },
+          {
+            "amps": 1.0,
+            "pads": [],
+            "ref": "U3",
+            "uuid": "47b18ae3-95bc-4fa9-b7ca-0341b8370daa"
+          },
+          {
+            "amps": 1.5,
+            "pads": [],
+            "ref": "U4",
+            "uuid": "48358efb-616e-4574-b73c-31dbd3e337cc"
+          }
+        ],
+        "sources": [
+          {
+            "pads": [],
+            "ref": "U1",
+            "uuid": "90febd95-4a50-48f7-af40-66929875a606",
+            "volts": 3.3
+          }
+        ],
+        "temperature_c": 20.0
+      }
+    ],
+    "version": 1
+  },
+  "libraries": {
+    "pinned_footprint_libs": [],
+    "pinned_symbol_libs": []
+  },
+  "meta": {
+    "filename": "pdn_demo.kicad_pro",
+    "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Default",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 2147483647,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.2,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 6
+      }
+    ],
+    "meta": {
+      "version": 5
+    },
+    "net_colors": {},
+    "netclass_assignments": {},
+    "netclass_patterns": []
+  },
+  "pcbnew": {
+    "last_paths": {
+      "idf": "",
+      "netlist": "",
+      "plot": "",
+      "specctra_dsn": "",
+      "step": "",
+      "vrml": ""
+    },
+    "page_layout_descr_file": ""
+  },
+  "schematic": {
+    "bus_aliases": {},
+    "legacy_lib_dir": "",
+    "legacy_lib_list": [],
+    "top_level_sheets": [
+      {
+        "filename": "pdn_demo.kicad_sch",
+        "name": "pdn_demo",
+        "uuid": "00000000-0000-0000-0000-000000000000"
+      }
+    ]
+  },
+  "sheets": [],
+  "text_variables": {},
+  "tuning_profiles": {
+    "meta": {
+      "version": 0
+    },
+    "tuning_profiles_impedance_geometric": []
+  }
+}

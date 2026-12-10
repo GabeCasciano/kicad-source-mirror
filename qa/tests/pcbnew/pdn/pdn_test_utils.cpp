@@ -29,6 +29,7 @@
 #include <geometry/geometry_utils.h>
 #include <netinfo.h>
 #include <pad.h>
+#include <pcb_shape.h>
 #include <pcb_track.h>
 #include <zone.h>
 #include <pcbnew_utils/board_test_utils.h>
@@ -383,6 +384,108 @@ std::unique_ptr<BOARD> MakeTwoPadSinkBoard()
     board->BuildConnectivity();
     KI_TEST::FillZones( board.get() );
     return board;
+}
+
+
+static void addVia( BOARD& aBoard, const VECTOR2D& aPosMm, int aNetCode )
+{
+    PCB_VIA* via = new PCB_VIA( &aBoard );
+    via->SetPosition( toIu( aPosMm.x, aPosMm.y ) );
+    via->SetViaType( VIATYPE::THROUGH );
+    via->SetLayerPair( F_Cu, B_Cu );
+    via->SetDrill( pcbIUScale.mmToIU( 0.3 ) );
+    via->SetWidth( PADSTACK::ALL_LAYERS, pcbIUScale.mmToIU( 0.6 ) );
+    via->SetNetCode( aNetCode );
+    aBoard.Add( via );
+}
+
+
+std::unique_ptr<BOARD> MakePlaneBoard()
+{
+    std::unique_ptr<BOARD> board = std::make_unique<BOARD>();
+    SetStackup( *board, STACKUP::S4 );
+
+    const int power = addNet( *board, wxS( "+3V3" ) );
+    const int gnd = addNet( *board, wxS( "GND" ) );
+
+    // F.Cu: two halves and a neck
+    ZONE* front = new ZONE( board.get() );
+    front->SetLayer( F_Cu );
+    SHAPE_POLY_SET* outline = new SHAPE_POLY_SET();
+    outline->NewOutline();
+
+    for( const auto& [x, y] : std::vector<std::pair<double, double>>{ { 0, 0 }, { 18, 0 }, { 18, 13.5 }, { 22, 13.5 },
+                                                                    { 22, 0 }, { 40, 0 }, { 40, 30 }, { 22, 30 },
+                                                                    { 22, 16.5 }, { 18, 16.5 }, { 18, 30 },
+                                                                    { 0, 30 } } )
+    {
+        outline->Append( toIu( x, y ) );
+    }
+
+    front->SetOutline( outline );
+    front->SetNetCode( power );
+    front->SetPadConnection( ZONE_CONNECTION::FULL );
+    board->Add( front );
+
+    AddZone( *board, B_Cu, power, 0, 0, 40, 30 );
+    AddZone( *board, In1_Cu, gnd, 0, 0, 40, 30 );
+
+    for( double x : { 5.0, 13.0, 27.0, 35.0 } )
+    {
+        for( double y : { 4.0, 11.0, 19.0, 26.0 } )
+            addVia( *board, VECTOR2D( x, y ), power );
+    }
+
+    for( double x : { 4.0, 9.0, 14.0, 26.0, 31.0, 36.0 } )
+    {
+        for( double y : { 7.5, 22.5 } )
+            addVia( *board, VECTOR2D( x, y ), gnd );
+    }
+
+    AddSmdPad( *board, wxS( "U1" ), VECTOR2D( 1, 15 ), VECTOR2D( 2, 4 ), F_Cu, power );
+    AddSmdPad( *board, wxS( "U2" ), VECTOR2D( 30, 15 ), VECTOR2D( 2, 2 ), F_Cu, power );
+    AddSmdPad( *board, wxS( "U3" ), VECTOR2D( 38, 15 ), VECTOR2D( 2, 2 ), F_Cu, power );
+    AddSmdPad( *board, wxS( "U4" ), VECTOR2D( 31, 27 ), VECTOR2D( 2, 2 ), F_Cu, power );
+
+    PCB_SHAPE* edge = new PCB_SHAPE( board.get(), SHAPE_T::RECTANGLE );
+    edge->SetStart( toIu( -2, -2 ) );
+    edge->SetEnd( toIu( 42, 32 ) );
+    edge->SetStroke( STROKE_PARAMS( pcbIUScale.mmToIU( 0.1 ) ) );
+    edge->SetLayer( Edge_Cuts );
+    board->Add( edge );
+
+    board->BuildConnectivity();
+    KI_TEST::FillZones( board.get() );
+    return board;
+}
+
+
+PDN_ANALYSIS_SETTINGS PlaneSettings( const BOARD& aBoard )
+{
+    PDN_ANALYSIS_SETTINGS settings;
+    settings.m_Name = wxS( "3V3" );
+    settings.m_Net = wxS( "+3V3" );
+
+    auto part = [&]( const wxString& aRef, double aValue )
+    {
+        PDN_PART_SETTINGS entry;
+        entry.m_Ref = aRef;
+        entry.m_Value = aValue;
+
+        for( const FOOTPRINT* fp : aBoard.Footprints() )
+        {
+            if( fp->GetReference() == aRef )
+                entry.m_Uuid = fp->m_Uuid.AsString();
+        }
+
+        return entry;
+    };
+
+    settings.m_Sources.push_back( part( wxS( "U1" ), 3.3 ) );
+    settings.m_Sinks.push_back( part( wxS( "U2" ), 0.5 ) );
+    settings.m_Sinks.push_back( part( wxS( "U3" ), 1.0 ) );
+    settings.m_Sinks.push_back( part( wxS( "U4" ), 1.5 ) );
+    return settings;
 }
 
 

@@ -18,6 +18,7 @@
  */
 
 #include <pdn/pdn_board_model.h>
+#include <pdn/pdn_point_locator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -207,89 +208,6 @@ namespace
 constexpr double COPPER_ERROR_MM = 0.01;    ///< Chord error for round copper (inside the shape)
 constexpr double ANCHOR_ERROR_MM = 0.002;   ///< Chord error for anchor outlines
 constexpr double PROBE_FACTOR = 0.9;        ///< Landing probes sit this far out on the disc
-
-
-/// Even-odd point location in a (simplified, unfractured) polygon set: edges bucketed into
-/// horizontal bands, so a query walks one band instead of every edge of a zone fill.
-class COPPER_LOCATOR
-{
-public:
-    explicit COPPER_LOCATOR( const SHAPE_POLY_SET& aPoly )
-    {
-        for( int o = 0; o < aPoly.OutlineCount(); ++o )
-        {
-            for( int h = 0; h <= aPoly.HoleCount( o ); ++h )
-            {
-                const SHAPE_LINE_CHAIN& chain = h == 0 ? aPoly.COutline( o ) : aPoly.CHole( o, h - 1 );
-                const int               n = chain.PointCount();
-
-                for( int i = 0; i < n; ++i )
-                {
-                    const VECTOR2I& a = chain.CPoint( i );
-                    const VECTOR2I& b = chain.CPoint( ( i + 1 ) % n );
-
-                    m_y0 = std::min( m_y0, (int64_t) a.y );
-                    m_y1 = std::max( m_y1, (int64_t) a.y );
-
-                    if( a.y != b.y )
-                        m_edges.push_back( { a, b } );
-                }
-            }
-        }
-
-        if( m_edges.empty() )
-            return;
-
-        const size_t bands = std::clamp<size_t>( (size_t) std::sqrt( (double) m_edges.size() ), 1, 4096 );
-        m_bandHeight = std::max<int64_t>( 1, ( m_y1 - m_y0 ) / (int64_t) bands + 1 );
-        m_bands.resize( bands );
-
-        for( size_t e = 0; e < m_edges.size(); ++e )
-        {
-            const auto& [a, b] = m_edges[e];
-            const size_t first = band( std::min( a.y, b.y ) );
-            const size_t last = band( std::max( a.y, b.y ) );
-
-            for( size_t k = first; k <= last; ++k )
-                m_bands[k].push_back( e );
-        }
-    }
-
-    bool Contains( const VECTOR2I& aP ) const
-    {
-        if( m_bands.empty() || aP.y < m_y0 || aP.y > m_y1 )
-            return false;
-
-        bool inside = false;
-
-        for( size_t e : m_bands[band( aP.y )] )
-        {
-            const auto& [a, b] = m_edges[e];
-
-            if( ( a.y > aP.y ) == ( b.y > aP.y ) )
-                continue;
-
-            const double x = a.x + double( aP.y - a.y ) * double( b.x - a.x ) / double( b.y - a.y );
-
-            if( aP.x < x )
-                inside = !inside;
-        }
-
-        return inside;
-    }
-
-private:
-    size_t band( int64_t aY ) const
-    {
-        return std::min( m_bands.size() - 1, (size_t) ( ( aY - m_y0 ) / m_bandHeight ) );
-    }
-
-    std::vector<std::pair<VECTOR2I, VECTOR2I>> m_edges;
-    std::vector<std::vector<size_t>>           m_bands;
-    int64_t                                    m_y0 = std::numeric_limits<int64_t>::max();
-    int64_t                                    m_y1 = std::numeric_limits<int64_t>::min();
-    int64_t                                    m_bandHeight = 1;
-};
 
 
 /// A plated hole's outer plating outline: the hole axis and its radius plus the plating.
@@ -537,14 +455,14 @@ PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<K
         landings.push_back( landing );
     }
 
-    std::map<PCB_LAYER_ID, std::unique_ptr<COPPER_LOCATOR>> locators;
+    std::map<PCB_LAYER_ID, std::unique_ptr<PDN_POINT_LOCATOR>> locators;
 
-    auto locator = [&]( PCB_LAYER_ID aLayer ) -> const COPPER_LOCATOR&
+    auto locator = [&]( PCB_LAYER_ID aLayer ) -> const PDN_POINT_LOCATOR&
     {
-        std::unique_ptr<COPPER_LOCATOR>& entry = locators[aLayer];
+        std::unique_ptr<PDN_POINT_LOCATOR>& entry = locators[aLayer];
 
         if( !entry )
-            entry = std::make_unique<COPPER_LOCATOR>( out.m_Layers[layerIndex.at( aLayer )].m_Copper );
+            entry = std::make_unique<PDN_POINT_LOCATOR>( out.m_Layers[layerIndex.at( aLayer )].m_Copper );
 
         return *entry;
     };
@@ -559,7 +477,7 @@ PDN_EXTRACTED PdnExtractNet( const BOARD& aBoard, int aNetCode, const std::set<K
             if( !landing.m_Span.Contains( layer ) || !layerIndex.count( layer ) )
                 continue;
 
-            const COPPER_LOCATOR& copper = locator( layer );
+            const PDN_POINT_LOCATOR& copper = locator( layer );
 
             if( std::all_of( probes.begin(), probes.end(),
                              [&]( const VECTOR2I& p ) { return copper.Contains( p ); } ) )

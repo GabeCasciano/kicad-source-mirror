@@ -104,6 +104,7 @@ set( QA_PCBNEW_SRCS
     pdn/test_pdn_barrel.cpp
     pdn/test_pdn_extract.cpp
     pdn/test_pdn_analysis.cpp
+    pdn/test_pdn_convergence.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp

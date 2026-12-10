@@ -30,6 +30,7 @@
 #include <geometry/shape_poly_set.h>
 #include <math/vector2d.h>
 #include <zones.h>
+#include <project/pdn_settings.h>
 
 #include <pdn/pdn_mesher.h>
 #include <pdn/pdn_problem.h>
@@ -116,6 +117,18 @@ std::unique_ptr<BOARD> MakeReturnStripBoard();
 /// The +3V3 strip with source U1 pad "1" over x = [0, 1] and sink U2 with pad "1" over
 /// [25.5, 26.5] and pad "2" over [51, 52], all full width.
 std::unique_ptr<BOARD> MakeTwoPadSinkBoard();
+
+/**
+ * S4.  F.Cu +3V3 zone 40 x 30 mm made of two 18 x 30 mm halves joined by a 4 mm long, 3 mm wide
+ * neck; B.Cu +3V3 zone 40 x 30 mm; 16 +3V3 stitching vias (0.3 / 0.6 mm); 12 GND vias through
+ * both zones (clearance holes), tied by a GND zone on In1.Cu.  Source U1: 2 x 4 mm pad at the
+ * left edge; sinks U2 / U3 / U4: 2 x 2 mm pads on the right half.  Edge.Cuts 2 mm outside.
+ * Zones filled.
+ */
+std::unique_ptr<BOARD> MakePlaneBoard();
+
+/// The plane board's analysis "3V3": U1 at 3.3 V, U2 / U3 / U4 at 0.5 / 1.0 / 1.5 A, no return
+PDN_ANALYSIS_SETTINGS PlaneSettings( const BOARD& aBoard );
 
 PAD* FindPad( const BOARD& aBoard, const wxString& aRef, const wxString& aNumber );
 

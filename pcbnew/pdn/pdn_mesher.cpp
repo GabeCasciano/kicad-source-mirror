@@ -18,6 +18,7 @@
  */
 
 #include <pdn/pdn_mesher.h>
+#include <pdn/pdn_point_locator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -316,7 +317,6 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
     std::map<VECTOR2I, CDT::VertInd>     vertexOf;
     std::set<std::pair<CDT::VertInd, CDT::VertInd>> segmentsSeen;
     std::vector<CDT::Edge>               edges;
-    std::vector<bool>                    edgeIsCopper;
 
     auto vertex = [&]( const VECTOR2I& aP ) -> CDT::VertInd
     {
@@ -331,7 +331,7 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         return idx;
     };
 
-    auto addSegment = [&]( const VECTOR2I& aA, const VECTOR2I& aB, double aMaxMm, bool aCopper )
+    auto addSegment = [&]( const VECTOR2I& aA, const VECTOR2I& aB, double aMaxMm )
     {
         CDT::VertInd ia = vertex( aA );
         CDT::VertInd ib = vertex( aB );
@@ -356,7 +356,6 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
             }
 
             edges.emplace_back( prev, next );
-            edgeIsCopper.push_back( aCopper );
             prev = next;
         }
     };
@@ -373,16 +372,16 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         {
             if( p != prev )
             {
-                addSegment( prev, p, hMm, true );
+                addSegment( prev, p, hMm );
                 prev = p;
             }
         }
 
-        addSegment( prev, copperSegs[c].second, hMm, true );
+        addSegment( prev, copperSegs[c].second, hMm );
     }
 
     for( const SEG_IU& seg : anchorSegs )
-        addSegment( seg.first, seg.second, hAnchorMm, false );
+        addSegment( seg.first, seg.second, hAnchorMm );
 
     // Subdivision points of different segments can coincide only on degenerate input; CDT
     // refuses exact duplicates, so merge them
@@ -404,7 +403,6 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         if( kept.size() != pts.size() )
         {
             std::vector<CDT::Edge> remapped;
-            std::vector<bool>      remappedCopper;
 
             for( size_t e = 0; e < edges.size(); ++e )
             {
@@ -412,15 +410,11 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
                 CDT::VertInd b = remap[edges[e].v2()];
 
                 if( a != b )
-                {
                     remapped.emplace_back( a, b );
-                    remappedCopper.push_back( edgeIsCopper[e] );
-                }
             }
 
             pts = std::move( kept );
             edges = std::move( remapped );
-            edgeIsCopper = std::move( remappedCopper );
         }
     }
 
@@ -449,78 +443,37 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         if( cancelled() )
             return mesh;
 
-        // Outside/inside by crossing copper outlines only: anchor outlines are constraints too,
-        // so CDT's own depth peeling would take an anchor for a hole
-        CDT::EdgeUSet copperEdges;
+        // Inside/outside by each triangle's centroid in the copper itself.  (Not by flooding
+        // across constraint edges: on real fills CDT merges near-coincident vertices and splits
+        // overlapping edges, and one lost crossing turns a whole region inside out.)  Done before
+        // refinement, so only copper is refined, and again after it, because refinement flips
+        // edges between kept and erased triangles and its bookkeeping of the erased set can drop
+        // a copper triangle.
+        const PDN_POINT_LOCATOR locator( copper );
 
-        for( size_t e = 0; e < edges.size(); ++e )
+        auto classify = [&]()
         {
-            if( edgeIsCopper[e] )
-                copperEdges.insert( CDT::Edge( edges[e].v1() + superVerts, edges[e].v2() + superVerts ) );
-        }
+            toErase.clear();
 
-        auto isCopperEdge = [&]( const CDT::Edge& aEdge ) -> bool
-        {
-            if( !cdt.fixedEdges.count( aEdge ) )
-                return false;
-
-            if( copperEdges.count( aEdge ) )
-                return true;
-
-            auto it = cdt.pieceToOriginals.find( aEdge );
-
-            if( it != cdt.pieceToOriginals.end() )
+            for( CDT::TriInd t = 0; t < (CDT::TriInd) cdt.triangles.size(); ++t )
             {
-                for( const CDT::Edge& orig : it->second )
-                {
-                    if( copperEdges.count( orig ) )
-                        return true;
-                }
-            }
+                const CDT::VerticesArr3& vv = cdt.triangles[t].vertices;
 
-            return false;
+                if( vv[0] < superVerts || vv[1] < superVerts || vv[2] < superVerts )
+                {
+                    toErase.insert( t );
+                    continue;
+                }
+
+                const double cx = ( cdt.vertices[vv[0]].x + cdt.vertices[vv[1]].x + cdt.vertices[vv[2]].x ) / 3.0;
+                const double cy = ( cdt.vertices[vv[0]].y + cdt.vertices[vv[1]].y + cdt.vertices[vv[2]].y ) / 3.0;
+
+                if( !locator.Contains( VECTOR2D( origin.x + cx / iuToMm, origin.y + cy / iuToMm ) ) )
+                    toErase.insert( t );
+            }
         };
 
-        const size_t              nTris = cdt.triangles.size();
-        std::vector<signed char>  inside( nTris, -1 );
-        std::vector<CDT::TriInd>  queue;
-
-        for( CDT::TriInd t = 0; t < (CDT::TriInd) nTris; ++t )
-        {
-            const CDT::VerticesArr3& vv = cdt.triangles[t].vertices;
-
-            if( vv[0] < superVerts || vv[1] < superVerts || vv[2] < superVerts )
-            {
-                inside[t] = 0;
-                queue.push_back( t );
-            }
-        }
-
-        while( !queue.empty() )
-        {
-            CDT::TriInd t = queue.back();
-            queue.pop_back();
-
-            const CDT::Triangle& tri = cdt.triangles[t];
-
-            for( int k = 0; k < 3; ++k )
-            {
-                CDT::TriInd n = tri.neighbors[k];
-
-                if( n == CDT::noNeighbor || inside[n] >= 0 )
-                    continue;
-
-                const bool cross = isCopperEdge( CDT::Edge( tri.vertices[k], tri.vertices[( k + 1 ) % 3] ) );
-                inside[n] = inside[t] ^ ( cross ? 1 : 0 );
-                queue.push_back( n );
-            }
-        }
-
-        for( CDT::TriInd t = 0; t < (CDT::TriInd) nTris; ++t )
-        {
-            if( inside[t] != 1 )
-                toErase.insert( t );
-        }
+        classify();
 
         if( cancelled() )
             return mesh;
@@ -580,6 +533,7 @@ PDN_MESH PdnMeshLayer( const PDN_LAYER_GEOMETRY& aLayer, const PDN_MESH_OPTIONS&
         if( inserted != 0 )
             budgetLeftOver = false;
 
+        classify();
         cdt.finalizeTriangulation( toErase );
     }
     catch( const std::exception& e )
