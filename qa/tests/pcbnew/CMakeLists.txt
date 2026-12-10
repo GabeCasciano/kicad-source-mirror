@@ -95,6 +95,7 @@ set( QA_PCBNEW_SRCS
     si/test_si_circuit_builder.cpp
     si/test_si_golden.cpp
     si/test_si_chain.cpp
+    si/test_si_settings.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
     test_pad_size_setters.cpp

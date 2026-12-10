@@ -30,6 +30,7 @@
 #include <set>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
 #include <wx/string.h>
 
 class BOARD;
@@ -118,5 +119,16 @@ std::set<int> SiSideNets( const BOARD& aBoard, const SI_CHAIN& aChain, const wxS
  */
 SI_SETUP SiDefaultSetup( const BOARD& aBoard, const SI_TOPOLOGY& aTopology, const SI_CHAIN& aChain,
                          const wxString& aNet, bool aDiffPair );
+
+/**
+ * The project file's "kicad_custom_si" section:
+ * {"version": 1, "setups": [{"net", "diff_pair", "rising", "v_high", "tr", "copper_loss",
+ *  "series": {ref: value}, "endpoints": [{"pad", "role", "model", "rs", "c_in", "r_term"|null,
+ *  "v_term", "r_diff"|null, "ibis": {"file", "component", "model", "corner"}}]}]}
+ */
+nlohmann::json SiSetupsToJson( const std::vector<SI_SETUP>& aSetups );
+
+/// The setups in a "kicad_custom_si" section; none (and *aWarning) for a newer version
+std::vector<SI_SETUP> SiSetupsFromJson( const nlohmann::json& aJson, wxString* aWarning );
 
 #endif // PCBNEW_SI_SI_SETUP_H

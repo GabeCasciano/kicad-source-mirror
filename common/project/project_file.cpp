@@ -296,6 +296,22 @@ PROJECT_FILE::PROJECT_FILE( const wxString& aFullPath ) :
     // kicad-custom xSignals.  A top-level key of its own (like rotated_grid), versioned inside.
     m_params.emplace_back( new PARAM_XSIGNALS_JSON( "kicad_custom_xsignals", m_XSignals ) );
 
+    // kicad-custom SI reflection analysis: kept as text here (pcbnew owns its shape), written only
+    // once a setup has been saved; a newer version's section is kept as it is.
+    m_params.emplace_back( new PARAM_JSON_SECTION( "kicad_custom_si",
+            [this]() -> nlohmann::json
+            {
+                if( m_SiSetups.empty() )
+                    return nlohmann::json();
+
+                nlohmann::json js = nlohmann::json::parse( m_SiSetups, nullptr, false );
+                return js.is_discarded() ? nlohmann::json() : js;
+            },
+            [this]( const nlohmann::json& aJson )
+            {
+                m_SiSetups = aJson.is_null() ? std::string() : aJson.dump();
+            } ) );
+
 
     registerMigration( 1, 2, std::bind( &PROJECT_FILE::migrateSchema1To2, this ) );
     registerMigration( 2, 3, std::bind( &PROJECT_FILE::migrateSchema2To3, this ) );

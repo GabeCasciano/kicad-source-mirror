@@ -270,6 +270,10 @@ public:
     /// kicad-custom xSignals (chains through series parts). Stored under its own top-level key
     /// ("kicad_custom_xsignals"), which stock KiCad keeps untouched; {} when unused.
     XSIGNALS_SETTINGS             m_XSignals;
+    /// kicad-custom SI reflection analysis: the setups saved per net, as the JSON text of the
+    /// top-level key "kicad_custom_si" (pcbnew reads and writes it); "" when unused, and then
+    /// the key isn't written.
+    std::string                   m_SiSetups;
 
 private:
     /**
