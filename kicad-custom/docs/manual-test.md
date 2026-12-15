@@ -93,3 +93,31 @@ Open `qa/data/pcbnew/any_angle/hug_obstacles.kicad_pcb`.
 9. Reset Angle → 0°, origin unchanged.
 10. Drag the pane taller, hide it (View ▸ Panels ▸ Grid Angle), quit. Start and quit without
     showing it. Start, show it → it has the height you gave it.
+
+## Feature 8b: Track Widths panel
+Open `qa/data/pcbnew/track_widths/track_widths.kicad_pcb` (pads left to right: SIG, PWR,
+USB_D+, USB_D-, RF, NOOPT; a rule area covers the board).
+1. View ▸ Panels ▸ Track Widths → the pane docks under Properties / Grid Angle with
+   "Highlight a net to see its track widths."
+2. Hover the PWR pad, press ` → Net: PWR, Net class: Power, From: netclass 'Power'; 0.5000 on
+   F.Cu, In1.Cu, In2.Cu, B.Cu; ▶ on F.Cu; "Widths in mm". Not 0.09 (the rule-area rule).
+3. Highlight RF → outer layers 0.2000 (1: netclass 'Default'), inner 0.1500 / min 0.1000
+   (2: rule 'inner_rf').
+4. PgDn / PgUp → ▶ moves to B.Cu / F.Cu. Ctrl+U → values in mils (0.2 mm = 7.87).
+5. Escape (clears the highlight) → the hint. Click the RF pad (choose the pad if asked) →
+   the RF table from the selection; Escape → the hint.
+6. Route (X) from the USB_D+ pad → USB_D+, 0.1800, From: netclass 'USB' (diff pair). PgDn
+   mid-route → ▶ on B.Cu. Esc Esc → the hint.
+7. File ▸ Board Setup ▸ Net Classes: Power track width 0.6 mm, OK → PWR reads 0.6000 when
+   highlighted (and at once if it already was).
+8. Board Setup ▸ Custom Rules: break the syntax, OK → no crash; the panel shows the net class
+   values. Fix it again.
+9. File ▸ Revert (and File ▸ Open of another board) with a net shown → no crash; highlight a
+   net → the panel follows the reloaded board.
+9a. Inspect ▸ Design Rules Checker ▸ Run DRC with a net shown → the values stay (not "—").
+9b. Search pane (Ctrl+G) ▸ Nets, click RF → the panel shows RF. Appearance ▸ Nets, right-click
+    the USB net class ▸ Highlight Nets → Nets: USB_D+, USB_D- (one table, 0.1800).
+10. Close the pane with its ✕, highlight PWR, reopen it → PWR is shown. Quit and start →
+    the pane is back with the height you gave it.
+11. Route on a big board with the pane open → no noticeable slowdown.
+

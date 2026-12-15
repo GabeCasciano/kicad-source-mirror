@@ -258,3 +258,18 @@ The panel follows the Net Inspector's pattern:
   by default, View ▸ Panels ▸ Track Widths.
 - Branch `feature/track-widths-panel` from `custom/10.0`, worktree
   `worktrees/track-widths`, per `kicad-custom/AGENTS.md`.
+
+## Notes from implementation (2026-12-15)
+
+- `EvalRules` layers every matching rule, each overriding only the values it sets, so a custom
+  rule with just a min keeps the net class's recommended value (and "From" names the custom
+  rule). The panel shows that merged result — it is what DRC and the router use. The
+  Default net class always has a track width, so "—" under Recommended is rare; "—" under Max
+  is common.
+- The narrow pane forced two layout changes: values without unit labels plus one "Widths in
+  <units>" line, and "From" shown once under the net class when every layer shares the rule,
+  otherwise numbered in the table and named under it.
+- More highlight paths needed a notification than the table above lists:
+  `BOARD_INSPECTION_TOOL`'s net-code, toggle, net-chain and clear paths (clear signals the
+  board before it clears the view) and cross-probing.
+

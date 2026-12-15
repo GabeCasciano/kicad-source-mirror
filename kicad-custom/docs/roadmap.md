@@ -14,6 +14,7 @@ plan, Gabriel's OK, build with tests, review, merge into `custom/10.0`, stop.
 | 6 | PDN DC IR drop | `feature/pdn-ir-drop` | 0 | **built, awaiting review** 2026-12-10 (plan `docs/plans/2026-12-09-feature-6-pdn-ir-drop.md`; branched from `integration/next`; pushed, not merged) |
 | 7 | Any-angle routing with obstacle hugging | `feature/any-angle-routing` | 0; architecture approved first | **built, in review** 2026-12-10 (plan `docs/plans/2026-12-09-feature-7-any-angle-routing.md`; branched from `integration/next`; pushed, not merged) |
 | 8a | Grid Angle panel | `feature/grid-angle-panel` | 0 | **installed** 2026-12-10 (plan `docs/plans/2026-12-10-grid-angle-panel.md`; reviewed; `custom/10.0` fast-forwarded to c6d5055721 and installed) |
+| 8b | Track Widths panel (recommended width of the highlighted net, per layer) | `feature/track-widths-panel` | 0 | **built** 2026-12-15 (plan `docs/plans/2026-12-15-track-widths-panel.md`) |
 
 ## Feature notes from the spec
 

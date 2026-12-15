@@ -121,6 +121,27 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `pcbnew/widgets/grid_angle_panel.cpp` + `pcbnew/pcb_edit_frame_grid_angle.cpp`
   (View ▸ Panels ▸ Grid Angle). Tests: `qa_common -t GridAnglePresets:ProjectFile`,
   `qa_pcbnew -t GridAnglePanelModel`.
+- **Feature 8b, Track Widths panel: built** (2026-12-15) on
+  `feature/track-widths-panel` (worktree `worktrees/track-widths`, from `custom/10.0` @
+  c7ec99da53). Spec `docs/plans/2026-12-15-track-widths-panel-design.md`, plan
+  `docs/plans/2026-12-15-track-widths-panel.md`. View ▸ Panels ▸ Track Widths: for the
+  highlighted net(s) (else the selection's one net) the track width rule on every copper
+  layer — recommended (opt), min, max, rule — active layer ▶. Code: `pcbnew/track_widths/`
+  (`net_track_widths.*`: `ComputeNetTrackWidths` = `EvalRules( TRACK_WIDTH_CONSTRAINT )` per
+  layer on a transient track outside the board; `track_widths_panel_model.*`: which nets,
+  grouping, cap 8, text), pane `pcbnew/widgets/track_widths_panel.*` (HTML_WINDOW, a
+  BOARD_LISTENER, idle while hidden) + `pcbnew/pcb_edit_frame_track_widths.cpp`; hook
+  `PCB_BASE_FRAME::OnHighlightOrSelectionChanged()` called from `PNS::TOOL_BASE::highlightNets`,
+  `BOARD_INSPECTION_TOOL` (HighlightNet / HighlightNetChain / ClearHighlight), the net
+  inspector, the search pane, the appearance panel's net-class highlight, cross-probing and
+  `PCB_CONTROL::UpdateMessagePanel`; layer in `SetActiveLayer`, rules in
+  `CommonSettingsChanged`. The panel never keeps a `BOARD*` (a replaced board is deleted
+  before `OnBoardLoaded`) and notifications only start a 30 ms one-shot timer
+  (`InitEngine` notifies listeners before its rules are compiled). Tests: `qa_pcbnew -t 'TrackWidths*'`, board
+  `qa/data/pcbnew/track_widths/`. Limits: the router does not highlight on hover, so the
+  panel follows a route from its first click, not before; rule-area (`insideArea`) rules never
+  show; a min-only custom rule keeps the net class's recommended value (that is what DRC and
+  the router use).
 
 ## What the rename changed (every place)
 
