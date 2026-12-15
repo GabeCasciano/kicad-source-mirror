@@ -109,6 +109,7 @@ set( QA_PCBNEW_SRCS
     pdn/test_pdn_panel_model.cpp
     grid_angle/test_grid_angle_panel_model.cpp     # kicad-custom Grid Angle panel
     track_widths/test_net_track_widths.cpp         # kicad-custom Track Widths panel
+    track_widths/test_track_widths_panel_model.cpp # kicad-custom Track Widths panel
     pdn/test_pdn_ui.cpp
     test_pad_flashing.cpp
     test_pad_numbering.cpp
