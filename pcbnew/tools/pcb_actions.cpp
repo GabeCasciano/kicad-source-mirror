@@ -1725,6 +1725,15 @@ TOOL_ACTION PCB_ACTIONS::showGridAnglePanel( TOOL_ACTION_ARGS()
         .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Icon( BITMAPS::grid ) );
 
+// kicad-custom Track Widths panel
+TOOL_ACTION PCB_ACTIONS::showTrackWidthsPanel( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.Control.showTrackWidthsPanel" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Widths" ) )
+        .Tooltip( _( "Show or hide the track widths panel" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::width_track ) );
+
 TOOL_ACTION PCB_ACTIONS::zonesManager( TOOL_ACTION_ARGS()
         .Name( "pcbnew.Control.zonesManager" )
         .Scope( AS_GLOBAL )

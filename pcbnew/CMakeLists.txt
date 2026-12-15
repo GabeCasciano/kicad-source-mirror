@@ -435,6 +435,7 @@ set( PCBNEW_CLASS_SRCS
     pcb_edit_frame_impedance.cpp
     pcb_edit_frame_pdn.cpp
     pcb_edit_frame_grid_angle.cpp              # kicad-custom Grid Angle panel
+    pcb_edit_frame_track_widths.cpp            # kicad-custom Track Widths panel
     pcb_plotter.cpp
     pcbnew_config.cpp
     pcbnew_jobs_handler.cpp
@@ -515,6 +516,7 @@ set( PCBNEW_CLASS_SRCS
     widgets/pcb_impedance_panel.cpp
     widgets/pdn_panel.cpp
     widgets/grid_angle_panel.cpp               # kicad-custom Grid Angle panel
+    widgets/track_widths_panel.cpp             # kicad-custom Track Widths panel
     widgets/vertex_editor_pane.cpp
 
     component_classes/component_class.cpp

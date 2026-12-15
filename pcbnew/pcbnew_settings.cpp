@@ -138,6 +138,13 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS()
     m_params.emplace_back( new PARAM<int>( "aui.grid_angle_panel_height",
             &m_AuiPanels.grid_angle_panel_height, -1 ) );
 
+    // kicad-custom Track Widths panel
+    m_params.emplace_back( new PARAM<bool>( "aui.show_track_widths_panel",
+            &m_AuiPanels.show_track_widths_panel, false ) );
+
+    m_params.emplace_back( new PARAM<int>( "aui.track_widths_panel_height",
+            &m_AuiPanels.track_widths_panel_height, -1 ) );
+
     m_params.emplace_back( new PARAM<bool>( "impedance.show_routing_meter",
             &m_Impedance.show_routing_meter, true ) );
 

@@ -1007,6 +1007,14 @@ int BOARD_EDITOR_CONTROL::ToggleGridAnglePanel( const TOOL_EVENT& aEvent )
 }
 
 
+// kicad-custom Track Widths panel
+int BOARD_EDITOR_CONTROL::ToggleTrackWidthsPanel( const TOOL_EVENT& aEvent )
+{
+    getEditFrame<PCB_EDIT_FRAME>()->ToggleTrackWidthsPanel();
+    return 0;
+}
+
+
 int BOARD_EDITOR_CONTROL::ToggleLibraryTree( const TOOL_EVENT& aEvent )
 {
     getEditFrame<PCB_EDIT_FRAME>()->ToggleLibraryTree();
@@ -2393,6 +2401,7 @@ void BOARD_EDITOR_CONTROL::setTransitions()
     Go( &BOARD_EDITOR_CONTROL::ToggleNetInspector,     PCB_ACTIONS::showNetInspector.MakeEvent() );
     Go( &BOARD_EDITOR_CONTROL::TogglePdnPanel,         PCB_ACTIONS::showPdnPanel.MakeEvent() );
     Go( &BOARD_EDITOR_CONTROL::ToggleGridAnglePanel,   PCB_ACTIONS::showGridAnglePanel.MakeEvent() );   // kicad-custom
+    Go( &BOARD_EDITOR_CONTROL::ToggleTrackWidthsPanel, PCB_ACTIONS::showTrackWidthsPanel.MakeEvent() );   // kicad-custom Track Widths panel
     Go( &BOARD_EDITOR_CONTROL::ToggleLibraryTree,      PCB_ACTIONS::showDesignBlockPanel.MakeEvent() );
     Go( &BOARD_EDITOR_CONTROL::ToggleSearch,           PCB_ACTIONS::showSearch.MakeEvent() );
     Go( &BOARD_EDITOR_CONTROL::TogglePythonConsole,    PCB_ACTIONS::showPythonConsole.MakeEvent() );

@@ -68,6 +68,7 @@ class WX_INFOBAR;
 class PCB_IMPEDANCE_PANEL;
 class PDN_PANEL;
 class GRID_ANGLE_PANEL;
+class TRACK_WIDTHS_PANEL;   // kicad-custom Track Widths panel
 
 #ifdef KICAD_IPC_API
 class KICAD_API_SERVER;
@@ -155,6 +156,7 @@ public:
     static const wxString ImpedancePanelName() { return wxT( "Impedance" ); }   ///< kicad-custom
     static const wxString PdnPanelName() { return wxT( "PdnIrDrop" ); }         ///< kicad-custom IR drop
     static const wxString GridAnglePanelName() { return wxT( "GridAngle" ); }   ///< kicad-custom Grid Angle panel
+    static const wxString TrackWidthsPanelName() { return wxT( "TrackWidths" ); }   ///< kicad-custom Track Widths panel
 
     /**
      * Show the Find dialog.
@@ -375,6 +377,11 @@ public:
     /// The grid angle or origin changed (or the board, project or units did): refresh the
     /// Grid Angle panel
     void OnGridFrameChanged() override;
+
+    // kicad-custom Track Widths panel
+    void                ToggleTrackWidthsPanel();
+    bool                TrackWidthsPanelShown();
+    TRACK_WIDTHS_PANEL* GetTrackWidthsPanel() const { return m_trackWidthsPanel; }
 
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
@@ -952,6 +959,7 @@ private:
     PCB_IMPEDANCE_PANEL*                   m_impedancePanel = nullptr;
     PDN_PANEL*                             m_pdnPanel = nullptr;         ///< kicad-custom IR drop
     GRID_ANGLE_PANEL*                      m_gridAnglePanel = nullptr;   ///< kicad-custom Grid Angle panel
+    TRACK_WIDTHS_PANEL*                    m_trackWidthsPanel = nullptr; ///< kicad-custom Track Widths panel
     IMPEDANCE_CACHE                        m_impedanceCache;
     std::atomic<bool>                      m_impedanceRefreshPending = false;
 

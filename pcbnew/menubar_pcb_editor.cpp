@@ -223,6 +223,7 @@ void PCB_EDIT_FRAME::doReCreateMenuBar()
     showHidePanels->Add( PCB_ACTIONS::showImpedancePanel,         ACTION_MENU::CHECK );
     showHidePanels->Add( PCB_ACTIONS::showPdnPanel,               ACTION_MENU::CHECK );
     showHidePanels->Add( PCB_ACTIONS::showGridAnglePanel,         ACTION_MENU::CHECK );   // kicad-custom
+    showHidePanels->Add( PCB_ACTIONS::showTrackWidthsPanel,       ACTION_MENU::CHECK );   // kicad-custom Track Widths panel
 
     if( ADVANCED_CFG::GetCfg().m_EnablePcbDesignBlocks )
         showHidePanels->Add( PCB_ACTIONS::showDesignBlockPanel, ACTION_MENU::CHECK, _( "Design Blocks" ) );

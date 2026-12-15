@@ -96,6 +96,7 @@ public:
     int ToggleNetInspector( const TOOL_EVENT& aEvent );
     int TogglePdnPanel( const TOOL_EVENT& aEvent );    ///< kicad-custom IR drop
     int ToggleGridAnglePanel( const TOOL_EVENT& aEvent );   ///< kicad-custom Grid Angle panel
+    int ToggleTrackWidthsPanel( const TOOL_EVENT& aEvent ); ///< kicad-custom Track Widths panel
     int ToggleSearch( const TOOL_EVENT& aEvent );
     int TogglePythonConsole( const TOOL_EVENT& aEvent );
     int ToggleLibraryTree( const TOOL_EVENT& aEvent );

@@ -133,6 +133,7 @@
 #include <widgets/pcb_impedance_panel.h>
 #include <widgets/pdn_panel.h>
 #include <widgets/grid_angle_panel.h>   // kicad-custom
+#include <widgets/track_widths_panel.h> // kicad-custom Track Widths panel
 #include <tools/impedance_tool.h>
 #include <tools/si_tool.h>
 #include <widgets/wx_aui_utils.h>
@@ -311,6 +312,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_impedancePanel = new PCB_IMPEDANCE_PANEL( this, this );
     m_pdnPanel = new PDN_PANEL( this, this );
     m_gridAnglePanel = new GRID_ANGLE_PANEL( this, this );   // kicad-custom
+    m_trackWidthsPanel = new TRACK_WIDTHS_PANEL( this, this );   // kicad-custom Track Widths panel
     m_designBlocksPane = new PCB_DESIGN_BLOCK_PANE( this, nullptr, m_designBlockHistoryList );
 
     m_auimgr.SetManagedWindow( this );
@@ -444,6 +446,17 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
                       .CloseButton( true )
                       .Show( false ) );
 
+    // kicad-custom Track Widths panel: under Grid Angle, in the Properties column
+    m_auimgr.AddPane( m_trackWidthsPanel, EDA_PANE().Name( TrackWidthsPanelName() )
+                      .Left().Layer( 5 ).Position( 2 )
+                      .Caption( _( "Track Widths" ) )
+                      .PaneBorder( false )
+                      .MinSize( FromDIP( wxSize( 240, 120 ) ) )
+                      .BestSize( FromDIP( wxSize( 300, 220 ) ) )
+                      .FloatingSize( FromDIP( wxSize( 360, 260 ) ) )
+                      .CloseButton( true )
+                      .Show( false ) );
+
     m_auimgr.AddPane( m_searchPane, EDA_PANE().Name( SearchPaneName() )
                       .Bottom()
                       .Caption( _( "Search" ) ).PaneBorder( false )
@@ -463,6 +476,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_auimgr.GetPane( PdnPanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_pdn_panel );
     // kicad-custom Grid Angle panel
     m_auimgr.GetPane( GridAnglePanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_grid_angle_panel );
+    m_auimgr.GetPane( TrackWidthsPanelName() ).Show( GetPcbNewSettings()->m_AuiPanels.show_track_widths_panel );   // kicad-custom Track Widths panel
     m_auimgr.GetPane( SearchPaneName() ).Show( m_ShowSearch );
     m_auimgr.GetPane( DesignBlocksPaneName() ).Show( GetPcbNewSettings()->m_AuiPanels.design_blocks_show );
 
@@ -503,6 +517,10 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     // kicad-custom Grid Angle panel
     if( aui_cfg.grid_angle_panel_height > 0 && m_gridAnglePanel )
         SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( GridAnglePanelName() ), -1, aui_cfg.grid_angle_panel_height );
+
+    // kicad-custom Track Widths panel
+    if( aui_cfg.track_widths_panel_height > 0 && m_trackWidthsPanel )
+        SetAuiPaneSize( m_auimgr, m_auimgr.GetPane( TrackWidthsPanelName() ), -1, aui_cfg.track_widths_panel_height );
 
     if( aui_cfg.properties_panel_width > 0 && m_propertiesPanel )
     {
@@ -1268,6 +1286,8 @@ void PCB_EDIT_FRAME::setupUIConditions()
     // kicad-custom Grid Angle panel
     mgr->SetConditions( PCB_ACTIONS::showGridAnglePanel,
                         CHECK( [this]( const SELECTION& ) { return GridAnglePanelShown(); } ) );
+    mgr->SetConditions( PCB_ACTIONS::showTrackWidthsPanel,   // kicad-custom Track Widths panel
+                        CHECK( [this]( const SELECTION& ) { return TrackWidthsPanelShown(); } ) );
     mgr->SetConditions( PCB_ACTIONS::showSearch,           CHECK( searchPaneCond ) );
     mgr->SetConditions( PCB_ACTIONS::showDesignBlockPanel, CHECK( designBlockCond ) );
 
@@ -1877,6 +1897,17 @@ void PCB_EDIT_FRAME::SaveSettings( APP_SETTINGS_BASE* aCfg )
                 cfg->m_AuiPanels.grid_angle_panel_height = m_gridAnglePanel->GetSize().y;
         }
 
+        // kicad-custom Track Widths panel (same rule for the height as Grid Angle)
+        if( m_trackWidthsPanel )
+        {
+            bool shown = m_auimgr.GetPane( TrackWidthsPanelName() ).IsShown();
+
+            cfg->m_AuiPanels.show_track_widths_panel = shown;
+
+            if( shown )
+                cfg->m_AuiPanels.track_widths_panel_height = m_trackWidthsPanel->GetSize().y;
+        }
+
         if( m_netInspectorPanel )
         {
             wxAuiPaneInfo& netInspectorhPaneInfo = m_auimgr.GetPane( NetInspectorPanelName() );
@@ -2109,6 +2140,9 @@ void PCB_EDIT_FRAME::OnBoardLoaded()
     if( m_netInspectorPanel )
         m_netInspectorPanel->OnBoardChanged();
 
+    if( m_trackWidthsPanel )   // kicad-custom Track Widths panel
+        m_trackWidthsPanel->OnBoardChanged();
+
     // kicad-custom PDN IR drop: the new project's setup, no results
     if( m_pdnPanel )
         m_pdnPanel->OnBoardChanged();
@@ -2164,6 +2198,7 @@ void PCB_EDIT_FRAME::ShowChangedLanguage()
     m_auimgr.GetPane( m_impedancePanel ).Caption( _( "Impedance" ) );
     m_auimgr.GetPane( m_pdnPanel ).Caption( _( "IR Drop" ) );
     m_auimgr.GetPane( m_gridAnglePanel ).Caption( _( "Grid Angle" ) );   // kicad-custom
+    m_auimgr.GetPane( m_trackWidthsPanel ).Caption( _( "Track Widths" ) );   // kicad-custom Track Widths panel
     m_auimgr.Update();
 
     UpdateTitle();

@@ -483,6 +483,7 @@ public:
     static TOOL_ACTION showImpedancePanel;     ///< kicad-custom
     static TOOL_ACTION showPdnPanel;           ///< kicad-custom IR drop
     static TOOL_ACTION showGridAnglePanel;     ///< kicad-custom Grid Angle panel
+    static TOOL_ACTION showTrackWidthsPanel;   ///< kicad-custom Track Widths panel
     static TOOL_ACTION showPythonConsole;
     static TOOL_ACTION zonesManager;
 
