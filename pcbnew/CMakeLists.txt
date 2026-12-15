@@ -562,6 +562,7 @@ set( PCBNEW_PDN_SRCS
     pdn/pdn_heatmap_item.cpp
     pdn/pdn_mesher.cpp
     grid_angle/grid_angle_panel_model.cpp      # kicad-custom Grid Angle panel
+    track_widths/net_track_widths.cpp          # kicad-custom Track Widths panel
     pdn/pdn_panel_model.cpp
     pdn/pdn_solver.cpp
     )

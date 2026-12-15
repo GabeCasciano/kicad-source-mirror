@@ -1,0 +1,15 @@
+(version 1)
+
+(rule "inner_rf"
+	(layer inner)
+	(condition "A.NetName == 'RF'")
+	(constraint track_width (min 0.1mm) (opt 0.15mm))
+)
+(rule "noopt"
+	(condition "A.NetName == 'NOOPT'")
+	(constraint track_width (min 0.25mm))
+)
+(rule "neck"
+	(condition "A.insideArea('NECK_AREA')")
+	(constraint track_width (min 0.08mm) (opt 0.09mm))
+)
