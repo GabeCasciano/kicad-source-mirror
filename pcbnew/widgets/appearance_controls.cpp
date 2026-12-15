@@ -3557,6 +3557,7 @@ void APPEARANCE_CONTROLS::onNetclassContextMenu( wxCommandEvent& aEvent )
 
                 view->UpdateAllLayersColor();
                 board->HighLightON();
+                m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
             }
 
             break;

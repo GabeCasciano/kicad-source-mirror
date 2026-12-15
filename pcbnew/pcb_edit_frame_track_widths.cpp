@@ -45,7 +45,7 @@ void PCB_EDIT_FRAME::ToggleTrackWidthsPanel()
         m_auimgr.Update();
 
     if( show && m_trackWidthsPanel )
-        m_trackWidthsPanel->Recompute();
+        m_trackWidthsPanel->ScheduleRecompute();   // coalesces with the pane's own show event
 }
 
 

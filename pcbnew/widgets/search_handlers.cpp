@@ -523,6 +523,7 @@ void NETS_SEARCH_HANDLER::SelectItems( std::vector<long>& aItemRows )
 
     m_frame->GetCanvas()->GetView()->UpdateAllLayersColor();
     m_frame->GetCanvas()->Refresh();
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 }
 
 
@@ -614,6 +615,7 @@ void RATSNEST_SEARCH_HANDLER::SelectItems( std::vector<long>& aItemRows )
 
     m_frame->GetCanvas()->GetView()->UpdateAllLayersColor();
     m_frame->GetCanvas()->Refresh();
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 }
 
 

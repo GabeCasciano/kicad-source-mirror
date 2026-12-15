@@ -45,7 +45,8 @@
 
 TRACK_WIDTHS_PANEL::TRACK_WIDTHS_PANEL( wxWindow* aParent, PCB_EDIT_FRAME* aFrame ) :
         wxPanel( aParent ),
-        m_frame( aFrame )
+        m_frame( aFrame ),
+        m_updateTimer( this )
 {
     wxBoxSizer* sizer = new wxBoxSizer( wxVERTICAL );
 
@@ -53,8 +54,13 @@ TRACK_WIDTHS_PANEL::TRACK_WIDTHS_PANEL( wxWindow* aParent, PCB_EDIT_FRAME* aFram
     sizer->Add( m_html, 1, wxEXPAND, 0 );
     SetSizer( sizer );
 
+    if( BOARD* brd = board() )
+        brd->AddListener( this );
+
     m_frame->Bind( EDA_EVT_UNITS_CHANGED, &TRACK_WIDTHS_PANEL::onUnitsChanged, this );
+    m_frame->Bind( EDA_EVT_BOARD_CHANGED, &TRACK_WIDTHS_PANEL::onFrameBoardChanged, this );
     Bind( wxEVT_SHOW, &TRACK_WIDTHS_PANEL::onShow, this );
+    Bind( wxEVT_TIMER, &TRACK_WIDTHS_PANEL::onUpdateTimer, this, m_updateTimer.GetId() );
 }
 
 
@@ -64,19 +70,24 @@ TRACK_WIDTHS_PANEL::~TRACK_WIDTHS_PANEL()
     // (~PCB_EDIT_FRAME), and a replaced board is deleted with its listeners (as for the net
     // inspector).
     m_frame->Unbind( EDA_EVT_UNITS_CHANGED, &TRACK_WIDTHS_PANEL::onUnitsChanged, this );
+    m_frame->Unbind( EDA_EVT_BOARD_CHANGED, &TRACK_WIDTHS_PANEL::onFrameBoardChanged, this );
+}
+
+
+BOARD* TRACK_WIDTHS_PANEL::board() const
+{
+    return m_frame->GetBoard();
 }
 
 
 void TRACK_WIDTHS_PANEL::OnBoardChanged()
 {
-    m_board = m_frame->GetBoard();
-
-    if( m_board )
-        m_board->AddListener( this );   // ignores a listener it already has
+    if( BOARD* brd = board() )
+        brd->AddListener( this );   // ignores a listener it already has
 
     m_netCodes.clear();
     m_nets.clear();
-    Recompute();
+    ScheduleRecompute();
 }
 
 
@@ -89,10 +100,16 @@ void TRACK_WIDTHS_PANEL::Recompute()
     }
 
     m_netCodes = currentNets();
-    m_nets = CollectTrackWidthsNets( m_board, m_netCodes );
+    m_nets = CollectTrackWidthsNets( board(), m_netCodes );
     m_stale = false;
 
     Redisplay();
+}
+
+
+void TRACK_WIDTHS_PANEL::ScheduleRecompute()
+{
+    requestUpdate( true );
 }
 
 
@@ -104,7 +121,30 @@ void TRACK_WIDTHS_PANEL::OnNetsMayHaveChanged()
         return;
     }
 
-    if( m_stale || currentNets() != m_netCodes )
+    requestUpdate( false );
+}
+
+
+void TRACK_WIDTHS_PANEL::requestUpdate( bool aForce )
+{
+    if( aForce )
+        m_stale = true;
+
+    // After the current event: the highlight, the selection and the rules are then complete
+    // (InitEngine notifies board listeners before it has compiled the rules; some callers
+    // signal the board before they set the view's highlight).  A timer rather than CallAfter:
+    // pending calls wait for the app to go idle, which can take seconds.  The timer dies with
+    // the panel.
+    if( !m_updateTimer.IsRunning() )
+        m_updateTimer.StartOnce( 30 );
+}
+
+
+void TRACK_WIDTHS_PANEL::onUpdateTimer( wxTimerEvent& aEvent )
+{
+    if( !IsShownOnScreen() )
+        m_stale = true;
+    else if( m_stale || currentNets() != m_netCodes )
         Recompute();
 }
 
@@ -116,14 +156,16 @@ void TRACK_WIDTHS_PANEL::Redisplay()
 
     if( m_stale )
     {
-        Recompute();   // clears m_stale before it comes back here
+        ScheduleRecompute();
         return;
     }
 
+    BOARD* brd = board();
+
     auto layerName =
-            [this]( PCB_LAYER_ID aLayer )
+            [brd]( PCB_LAYER_ID aLayer )
             {
-                return m_board ? m_board->GetLayerName( aLayer ) : LSET::Name( aLayer );
+                return brd ? brd->GetLayerName( aLayer ) : LSET::Name( aLayer );
             };
 
     auto format =
@@ -146,7 +188,8 @@ void TRACK_WIDTHS_PANEL::OnBoardHighlightNetChanged( BOARD& aBoard )
 
 void TRACK_WIDTHS_PANEL::OnBoardNetSettingsChanged( BOARD& aBoard )
 {
-    Recompute();
+    // Also sent from inside DRC_ENGINE::InitEngine, before the rules are compiled
+    ScheduleRecompute();
 }
 
 
@@ -168,7 +211,9 @@ std::vector<int> TRACK_WIDTHS_PANEL::currentNets() const
 
 wxString TRACK_WIDTHS_PANEL::renderHtml( const TRACK_WIDTHS_VIEW& aView ) const
 {
-    if( !m_board || !m_board->GetDesignSettings().m_DRCEngine )
+    BOARD* brd = board();
+
+    if( !brd || !brd->GetDesignSettings().m_DRCEngine )
         return wxString::Format( wxS( "<p>%s</p>" ), _( "Design rules unavailable." ) );
 
     if( aView.m_Sections.empty() )
@@ -285,12 +330,27 @@ void TRACK_WIDTHS_PANEL::onUnitsChanged( wxCommandEvent& aEvent )
 }
 
 
+void TRACK_WIDTHS_PANEL::onFrameBoardChanged( wxCommandEvent& aEvent )
+{
+    // The previous board is already deleted and the new one's rules are not loaded yet: forget
+    // what was shown and evaluate nothing until OnBoardChanged (or the next notification).
+    m_netCodes.clear();
+    m_nets.clear();
+    m_stale = true;
+
+    if( BOARD* brd = board() )
+        brd->AddListener( this );
+
+    aEvent.Skip();
+}
+
+
 void TRACK_WIDTHS_PANEL::onShow( wxShowEvent& aEvent )
 {
     // The pane can be reopened by AUI (its close button, a saved layout) as well as by the
     // View menu: catch up once it is really on screen
     if( aEvent.IsShown() )
-        CallAfter( [this]() { Recompute(); } );
+        ScheduleRecompute();
 
     aEvent.Skip();
 }
