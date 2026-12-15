@@ -121,9 +121,10 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
   `pcbnew/widgets/grid_angle_panel.cpp` + `pcbnew/pcb_edit_frame_grid_angle.cpp`
   (View ▸ Panels ▸ Grid Angle). Tests: `qa_common -t GridAnglePresets:ProjectFile`,
   `qa_pcbnew -t GridAnglePanelModel`.
-- **Feature 8b, Track Widths panel: built** (2026-12-15) on
+- **Feature 8b, Track Widths panel: installed** (2026-12-15) from
   `feature/track-widths-panel` (worktree `worktrees/track-widths`, from `custom/10.0` @
-  c7ec99da53). Spec `docs/plans/2026-12-15-track-widths-panel-design.md`, plan
+  c7ec99da53); final review fixes in 634f07d87e; `custom/10.0` fast-forwarded and installed
+  as 10.0.8-168-g57810a8f5e-custom. Spec `docs/plans/2026-12-15-track-widths-panel-design.md`, plan
   `docs/plans/2026-12-15-track-widths-panel.md`. View ▸ Panels ▸ Track Widths: for the
   highlighted net(s) (else the selection's one net) the track width rule on every copper
   layer — recommended (opt), min, max, rule — active layer ▶. Code: `pcbnew/track_widths/`
