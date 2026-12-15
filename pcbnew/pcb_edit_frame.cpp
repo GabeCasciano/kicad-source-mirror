@@ -1972,6 +1972,9 @@ void PCB_EDIT_FRAME::SetActiveLayer( PCB_LAYER_ID aLayer, bool aForceRedraw )
 
     m_appearancePanel->OnLayerChanged();
 
+    if( m_trackWidthsPanel )   // kicad-custom Track Widths panel: move the active-layer marker
+        m_trackWidthsPanel->Redisplay();
+
     if( m_pdnPanel )
         m_pdnPanel->OnActiveLayerChanged();
 
@@ -3266,6 +3269,10 @@ void PCB_EDIT_FRAME::CommonSettingsChanged( int aFlags )
         infobar->ShowMessage( _( "Could not compile custom design rules." ), wxICON_ERROR,
                               WX_INFOBAR::MESSAGE_TYPE::DRC_RULES_ERROR );
     }
+
+    // kicad-custom Track Widths panel: net classes or rules may have changed
+    if( m_trackWidthsPanel )
+        m_trackWidthsPanel->Recompute();
 
     GetCanvas()->GetView()->MarkTargetDirty( KIGFX::TARGET_NONCACHED );
     GetCanvas()->ForceRefresh();

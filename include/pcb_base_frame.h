@@ -265,6 +265,10 @@ public:
     /// units did.  Frames with a Grid Angle panel bring it up to date.
     virtual void OnGridFrameChanged() {}
 
+    /// kicad-custom Track Widths panel: the highlighted nets or the selection may have
+    /// changed.  Only the board editor does anything with it.
+    virtual void OnHighlightOrSelectionChanged() {}
+
     /**
      * Create a new footprint at position 0,0.
      *

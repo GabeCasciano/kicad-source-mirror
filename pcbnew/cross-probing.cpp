@@ -132,6 +132,7 @@ void PCB_EDIT_FRAME::ExecuteRemoteCommand( const char* cmdline )
             SetMsgPanel( pcb );
         }
 
+        OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
         GetCanvas()->Refresh();
         return;
     }
@@ -247,6 +248,7 @@ void PCB_EDIT_FRAME::ExecuteRemoteCommand( const char* cmdline )
     }
 
     view->UpdateAllLayersColor();
+    OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 
     // Ensure the display is refreshed, because in some installs the refresh is done only
     // when the gal canvas has the focus, and that is not the case when crossprobing from

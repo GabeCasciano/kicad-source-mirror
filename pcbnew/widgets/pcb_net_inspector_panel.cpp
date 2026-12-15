@@ -1340,6 +1340,7 @@ void PCB_NET_INSPECTOR_PANEL::onClearHighlighting()
     m_frame->GetCanvas()->GetView()->GetPainter()->GetSettings()->SetHighlight( false );
     m_frame->GetCanvas()->GetView()->UpdateAllLayersColor();
     m_frame->GetCanvas()->Refresh();
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 
     m_highlightingNets = false;
 }
@@ -1763,6 +1764,7 @@ void PCB_NET_INSPECTOR_PANEL::highlightSelectedNets()
 
     m_frame->GetCanvas()->GetView()->UpdateAllLayersColor();
     m_frame->GetCanvas()->Refresh();
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 
     m_highlightingNets = false;
 }

@@ -383,6 +383,9 @@ public:
     bool                TrackWidthsPanelShown();
     TRACK_WIDTHS_PANEL* GetTrackWidthsPanel() const { return m_trackWidthsPanel; }
 
+    /// Tell the Track Widths panel the highlighted nets or the selection may have changed
+    void OnHighlightOrSelectionChanged() override;
+
     void PrepareLayerIndicator( bool aForceRebuild = false );
 
     void ToggleLayersManager();

@@ -2336,6 +2336,7 @@ int BOARD_INSPECTION_TOOL::HighlightNet( const TOOL_EVENT& aEvent )
         highlightNet( getViewControls()->GetMousePosition(), false );
     }
 
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
     return 0;
 }
 
@@ -2382,6 +2383,7 @@ int BOARD_INSPECTION_TOOL::HighlightNetChain( const TOOL_EVENT& aEvent )
         m_toolMgr->GetView()->UpdateAllLayersColor();
     if( auto pcbSettings = dynamic_cast<KIGFX::PCB_RENDER_SETTINGS*>( settings ) )
             pcbSettings->SetHighlightedNetChain( wxString() );
+        m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
         return 0;
     }
 
@@ -2394,6 +2396,7 @@ int BOARD_INSPECTION_TOOL::HighlightNetChain( const TOOL_EVENT& aEvent )
         m_toolMgr->GetView()->UpdateAllLayersColor();
     if( auto pcbSettings = dynamic_cast<KIGFX::PCB_RENDER_SETTINGS*>( settings ) )
             pcbSettings->SetHighlightedNetChain( wxString() );
+        m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
         return 0;
     }
 
@@ -2427,6 +2430,7 @@ int BOARD_INSPECTION_TOOL::HighlightNetChain( const TOOL_EVENT& aEvent )
     m_toolMgr->GetView()->UpdateAllLayersColor();
     m_currentlyHighlighted = codes;
 
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
     return 0;
 }
 
@@ -2447,6 +2451,7 @@ int BOARD_INSPECTION_TOOL::ClearHighlight( const TOOL_EVENT& aEvent )
     m_toolMgr->GetView()->UpdateAllLayersColor();
     m_frame->SetMsgPanel( board );
     m_frame->SendCrossProbeNetName( "" );
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
     return 0;
 }
 

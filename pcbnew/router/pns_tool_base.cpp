@@ -341,6 +341,8 @@ void TOOL_BASE::highlightNets( bool aEnabled, std::set<NET_HANDLE> aNets )
     // Do not remove this call.  This is required to update the layers when we highlight a net.
     // In this case, highlighting a net dims all other elements, so the colors need to update
     getView()->UpdateAllLayersColor();
+
+    frame()->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
 }
 
 

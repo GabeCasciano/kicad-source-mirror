@@ -2498,6 +2498,8 @@ int PCB_CONTROL::SnapModeFeedback( const TOOL_EVENT& aEvent )
 
 int PCB_CONTROL::UpdateMessagePanel( const TOOL_EVENT& aEvent )
 {
+    m_frame->OnHighlightOrSelectionChanged();   // kicad-custom Track Widths panel
+
     PCB_SELECTION_TOOL*         selTool = m_toolMgr->GetTool<PCB_SELECTION_TOOL>();
     ROUTER_TOOL*                routerTool = m_toolMgr->GetTool<ROUTER_TOOL>();
     PCB_SELECTION&              selection = selTool->GetSelection();

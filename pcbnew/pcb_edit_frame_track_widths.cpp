@@ -19,7 +19,7 @@
 
 /**
  * @file pcb_edit_frame_track_widths.cpp
- * kicad-custom Track Widths panel: showing and hiding it.
+ * kicad-custom Track Widths panel: showing and hiding it, and telling it what changed.
  */
 
 #include <pcb_edit_frame.h>
@@ -52,4 +52,11 @@ void PCB_EDIT_FRAME::ToggleTrackWidthsPanel()
 bool PCB_EDIT_FRAME::TrackWidthsPanelShown()
 {
     return m_auimgr.GetPane( TrackWidthsPanelName() ).IsShown();
+}
+
+
+void PCB_EDIT_FRAME::OnHighlightOrSelectionChanged()
+{
+    if( m_trackWidthsPanel )
+        m_trackWidthsPanel->OnNetsMayHaveChanged();
 }
