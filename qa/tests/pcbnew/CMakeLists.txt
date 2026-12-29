@@ -107,6 +107,7 @@ set( QA_PCBNEW_SRCS
     pdn/test_pdn_convergence.cpp
     pdn/test_pdn_field.cpp
     pdn/test_pdn_panel_model.cpp
+    adjust_shape/test_adjust_shape_geometry.cpp    # kicad-custom Adjust Shape
     grid_angle/test_grid_angle_panel_model.cpp     # kicad-custom Grid Angle panel
     track_widths/test_net_track_widths.cpp         # kicad-custom Track Widths panel
     track_widths/test_track_widths_panel_model.cpp # kicad-custom Track Widths panel
