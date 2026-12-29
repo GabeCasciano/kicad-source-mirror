@@ -121,3 +121,24 @@ USB_D+, USB_D-, RF, NOOPT; a rule area covers the board).
     the pane is back with the height you gave it.
 11. Route on a big board with the pane open → no noticeable slowdown.
 
+## Feature 8c: Adjust Shape
+Any scratch board with a copper zone and a graphic polygon. No hotkey by default; one can be
+set in Preferences ▸ Hotkeys ("Adjust Shape").
+1. Select the zone, right-click ▸ Shape Modification ▸ Adjust Shape. Click the edge, click out
+   a path outside the zone, move back to the edge → the whole new outline is previewed; click →
+   the zone has the bump and is selected. Ctrl+Z once undoes it. Net and layers are unchanged.
+2. The same with a path inside the zone → a notch.
+3. Start on one side and finish on the next one, around the corner.
+4. The same on a rule area and on a graphic polygon.
+5. Zone with a cutout: start on the cutout's edge → the cutout grows. A notch that crosses the
+   cutout → "The path crosses another edge of this shape."
+6. Zone made from a rounded outline (arcs) → the corners the path doesn't touch stay round.
+7. A path that crosses itself → "The new outline would cross itself."; Backspace removes points,
+   the message goes, and the path can be finished.
+8. Hold Shift and click close to the edge → a point is placed there, the path isn't finished.
+9. Esc once drops the path, twice leaves the tool; the item is selected again.
+10. Start the tool, press Ctrl+Z before the first click → the last change is undone, no crash.
+11. Locked zone → the usual locked-item message.
+12. Grid Angle 30° → the path follows the rotated grid.
+13. Footprint editor: works on a graphic polygon.
+14. Save and reopen → the shape is unchanged.

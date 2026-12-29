@@ -11,14 +11,14 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
 - `rotgrid/10.0` — the rotated-grid build Gabriel is **running** from
   `~/opt/kicad-rotgrid` (launcher `kicad-rotgrid`, still in the KiCAD-Plugins
   repo's `kicad-build/`). Main checkout:
-  `~/Documents/Project/KiCAD-Mods/kicad-source-mirror` (build dir `build/`).
+  `~/Documents/Projects/KiCAD-Mods/kicad-source-mirror` (build dir `build/`).
   **Never install over `~/opt/kicad-rotgrid` or stop it.**
 - `custom/10.0` — integration branch (created when the rename merges).
   Every feature branches from it as `feature/<name>` and merges back after
   Gabriel's review.
 - One git worktree + build dir per feature:
-  `~/Documents/Project/KiCAD-Mods/worktrees/<name>` (build dir `build/`).
-  ccache is shared across worktrees (base dir `~/Documents/Project/KiCAD-Mods`).
+  `~/Documents/Projects/KiCAD-Mods/worktrees/<name>` (build dir `build/`).
+  ccache is shared across worktrees (base dir `~/Documents/Projects/KiCAD-Mods`).
 - Push straight to the fork (Gabriel's personal account).
 
 ## Working rules (from Gabriel's feature spec, 2026-12-09)
@@ -186,7 +186,7 @@ works in that frame. θ saved per board in `.kicad_pro`. θ = 0 = stock.
   libraries via `KICAD10_*_DIR`), `kicad-build/kicad-rotgrid.desktop.in`.
 - Build deps installed on **gabe-deb-desk** (2026-12-09; `sudo` there works
   without a password). Source on that machine: the sibling checkout
-  `~/Documents/Project/KiCAD-Mods/kicad-source-mirror` (build dir `build/`);
+  `~/Documents/Projects/KiCAD-Mods/kicad-source-mirror` (build dir `build/`);
   `build.sh` and the launcher find it automatically.
 - Progress log (newest last; keep it current so work can resume):
   - 2026-12-09 02:30 — fork created; partial clone of `10.0`; branch

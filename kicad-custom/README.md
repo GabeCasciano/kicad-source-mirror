@@ -13,6 +13,10 @@ What's in it so far:
   router (shove, walkaround, drag, 45°/90° corners) work square to the grid's
   angle. The angle is saved per board in the `.kicad_pro`. Details and history:
   `docs/plans/2026-12-09-rotated-grid.md`.
+- **Adjust Shape** (PCB and footprint editors, right-click a zone, rule area or
+  graphic polygon ▸ Shape Modification). Click a point on the edge, click out a
+  path, click the edge again: the path becomes the new edge. Outside adds, inside
+  cuts a notch. Details: `docs/plans/2026-12-29-adjust-shape-design.md`.
 - Planned features, in order: `docs/roadmap.md`.
 
 ## Names and folders
@@ -74,7 +78,7 @@ kicad-custom/scripts/build.sh --desktop-only           # redo desktop entries / 
 
 - `custom/10.0` — the integration branch; installs come from its checkout.
 - `feature/<name>` — one per feature, each in its own git worktree with its
-  own build folder (`~/Documents/Project/KiCAD-Mods/worktrees/<name>`); the
+  own build folder (`~/Documents/Projects/KiCAD-Mods/worktrees/<name>`); the
   compile cache is shared between them.
 - `rotgrid/10.0` — the earlier rotated-grid build (installed as
   `~/opt/kicad-rotgrid`, launcher `kicad-rotgrid` from the KiCAD-Plugins
