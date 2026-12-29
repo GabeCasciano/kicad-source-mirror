@@ -43,6 +43,7 @@
 #include <tools/zone_filler_tool.h>
 #include <view/view.h>
 #include <view/view_controls.h>
+#include <widgets/wx_infobar.h>
 #include <zone.h>
 
 
@@ -200,6 +201,7 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
     KIGFX::PREVIEW::POLYGON_ITEM        preview;
     std::optional<ADJUST_SHAPE::CONTOUR> contour;    // the edge being changed, once started
     bool                                reselect = true;
+    bool                                refused = false;    // a refusal is on the infobar
 
     preview.SetStrokeColor( COLOR4D::WHITE );
     preview.SetFillColor( color.WithAlpha( 0.2 ) );
@@ -208,9 +210,19 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
 
     m_frame->PushTool( aEvent );
 
+    auto clearRefusal =
+            [&]()
+            {
+                if( refused )
+                    m_frame->GetInfoBar()->Dismiss();
+
+                refused = false;
+            };
+
     auto cleanup =
             [&]()
             {
+                clearRefusal();
                 path.Reset();
                 contour.reset();
                 grid.ClearSkipPoint();
@@ -344,9 +356,11 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
                 }
 
                 m_frame->ShowInfoBarError( refusal( result ), true );
+                refused = true;
             }
             else
             {
+                clearRefusal();
                 path.AddPoint( cursorPos );
             }
         }
@@ -355,6 +369,7 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
                       || evt->IsAction( &ACTIONS::doDelete )
                       || evt->IsAction( &ACTIONS::undo ) ) )
         {
+            clearRefusal();
             grid.FullReset();
 
             std::optional<VECTOR2I> last = path.DeleteLastCorner();
