@@ -161,6 +161,7 @@ public:
     static TOOL_ACTION extendLines;
     /// Simplify polygon outlines
     static TOOL_ACTION simplifyPolygons;
+    static TOOL_ACTION adjustShape;    // kicad-custom Adjust Shape
     /// Edit polygon vertices in a table
     static TOOL_ACTION editVertices;
     /// Create outset items from selection

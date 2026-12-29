@@ -289,6 +289,7 @@ static std::shared_ptr<CONDITIONAL_MENU> makeShapeModificationMenu( TOOL_INTERAC
     menu->AddItem( PCB_ACTIONS::pointEditorAddCorner,     SELECTION_CONDITIONS::Count( 1 ) && canAddCornerCondition );
     menu->AddItem( PCB_ACTIONS::pointEditorRemoveCorner,  SELECTION_CONDITIONS::Count( 1 ) && canRemoveCornerCondition );
     menu->AddItem( PCB_ACTIONS::pointEditorChamferCorner, SELECTION_CONDITIONS::Count( 1 ) && canChamferCornerCondition );
+    menu->AddItem( PCB_ACTIONS::adjustShape,              selectionHasEditableCorners );    // kicad-custom Adjust Shape
     menu->AddItem( PCB_ACTIONS::editVertices,             selectionHasEditableCorners );
 
     menu->AddSeparator( SELECTION_CONDITIONS::OnlyTypes( polygonBooleanTypes )

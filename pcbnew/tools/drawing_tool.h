@@ -85,7 +85,8 @@ public:
         VIA,
         TUNING,
         TABLE,
-        BARCODE
+        BARCODE,
+        ADJUST_SHAPE    // kicad-custom Adjust Shape
     };
 
     /**
@@ -202,6 +203,12 @@ public:
     int DrawZone(  const TOOL_EVENT& aEvent );
 
     int DrawVia( const TOOL_EVENT& aEvent );
+
+    /**
+     * kicad-custom Adjust Shape: replace part of the edge of the selected zone or graphic
+     * polygon with a path drawn from one point of the edge to another.
+     */
+    int AdjustShape( const TOOL_EVENT& aEvent );
 
     /**
      * Place a drawing imported from a DXF or SVG file.

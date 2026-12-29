@@ -786,6 +786,15 @@ TOOL_ACTION PCB_ACTIONS::dogboneCorners( TOOL_ACTION_ARGS()
         .FriendlyName( _( "Dogbone Corners..." ) )
         .Tooltip( _( "Add dogbone corners to selected lines" ) ) );
 
+// kicad-custom Adjust Shape
+TOOL_ACTION PCB_ACTIONS::adjustShape( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveDrawing.adjustShape" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Adjust Shape" ) )
+        .Tooltip( _( "Draw a new edge for a polygon, from one point on its edge to another" ) )
+        .Icon( BITMAPS::add_graphical_polygon )
+        .Flags( AF_ACTIVATE ) );
+
 TOOL_ACTION PCB_ACTIONS::simplifyPolygons( TOOL_ACTION_ARGS()
         .Name( "pcbnew.InteractiveEdit.simplifyPolygons" )
         .Scope( AS_GLOBAL )

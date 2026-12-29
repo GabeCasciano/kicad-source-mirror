@@ -224,6 +224,7 @@ bool DRAWING_TOOL::Init()
                         || m_mode == MODE::KEEPOUT
                         || m_mode == MODE::GRAPHIC_POLYGON
                         || m_mode == MODE::BEZIER
+                        || m_mode == MODE::ADJUST_SHAPE    // kicad-custom Adjust Shape
                         || m_mode == MODE::LINE );
             };
 
@@ -4445,6 +4446,7 @@ void DRAWING_TOOL::setTransitions()
     Go( &DRAWING_TOOL::DrawZone,              PCB_ACTIONS::drawZone.MakeEvent() );
     Go( &DRAWING_TOOL::DrawZone,              PCB_ACTIONS::drawRuleArea.MakeEvent() );
     Go( &DRAWING_TOOL::DrawZone,              PCB_ACTIONS::drawZoneCutout.MakeEvent() );
+    Go( &DRAWING_TOOL::AdjustShape,           PCB_ACTIONS::adjustShape.MakeEvent() );    // kicad-custom Adjust Shape
     Go( &DRAWING_TOOL::DrawZone,              PCB_ACTIONS::drawSimilarZone.MakeEvent() );
     Go( &DRAWING_TOOL::DrawVia,               PCB_ACTIONS::drawVia.MakeEvent() );
     Go( &DRAWING_TOOL::PlacePoint,            PCB_ACTIONS::placePoint.MakeEvent() );
