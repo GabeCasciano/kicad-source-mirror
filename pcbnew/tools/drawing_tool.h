@@ -210,6 +210,9 @@ public:
      */
     int AdjustShape( const TOOL_EVENT& aEvent );
 
+    /// True while a double-click can still be the one whose first click finished AdjustShape().
+    bool AdjustShapeJustFinished() const;
+
     /**
      * Place a drawing imported from a DXF or SVG file.
      */
@@ -414,6 +417,7 @@ private:
     PCB_SELECTION             m_preview;
     BOARD_CONNECTED_ITEM*     m_pickerItem;
     PCB_TUNING_PATTERN*       m_tuningPattern;
+    wxLongLong                m_adjustShapeFinished = 0;    // kicad-custom Adjust Shape
 
     static const unsigned int WIDTH_STEP;          // Amount of width change for one -/+ key press
     static const unsigned int COORDS_PADDING;      // Padding from coordinates limits for this tool

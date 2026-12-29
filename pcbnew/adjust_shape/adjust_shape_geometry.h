@@ -57,13 +57,15 @@ enum class RESULT
     NOT_ON_EDGE,           ///< an end of the path is not on the contour
     CROSSES_ITSELF,        ///< the new contour would cross itself
     CROSSES_OTHER_EDGE,    ///< the new contour would cross another contour of the set
-    CUTS_TOO_MUCH          ///< less than half of the contour's area would remain
+    CUTS_TOO_MUCH,         ///< less than half of the contour's area would remain
+    NO_CHANGE              ///< the path only follows the contour
 };
 
 
 /**
  * The polygon set to edit.  Holes that are joined to the outer edge by a slit (as graphic
- * polygons store them) become real holes; any other polygon set is returned unchanged.
+ * polygons store them) become real holes.  Any other polygon set is returned unchanged,
+ * including one with an edge that crosses itself.
  */
 SHAPE_POLY_SET PrepareForEdit( const SHAPE_POLY_SET& aPoly );
 

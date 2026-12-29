@@ -130,25 +130,61 @@ SHAPE_LINE_CHAIN joinPathChecked( const SHAPE_LINE_CHAIN& aContour, const SHAPE_
     return std::abs( joined.Area() - flat.Area() ) > tolerance ? flat : joined;
 }
 
+
+/// The area that is inside both closed contours.
+double commonArea( const SHAPE_LINE_CHAIN& aA, const SHAPE_LINE_CHAIN& aB )
+{
+    SHAPE_POLY_SET a( aA );
+    SHAPE_POLY_SET b( aB );
+
+    a.ClearArcs();
+    b.ClearArcs();
+    a.BooleanIntersection( b );
+
+    return a.Area();
+}
+
+
+/// True if aPath runs along aContour, to within the accuracy of an arc's segments.
+bool followsContour( const SHAPE_LINE_CHAIN& aPath, const SHAPE_LINE_CHAIN& aContour,
+                     double aChangedArea )
+{
+    const double accuracy = pcbIUScale.mmToIU( 0.005 );
+
+    for( const VECTOR2I& pt : aPath.CPoints() )
+    {
+        if( ( VECTOR2D( aContour.NearestPoint( pt ) ) - VECTOR2D( pt ) ).EuclideanNorm() > accuracy )
+            return false;
+    }
+
+    return aChangedArea <= accuracy * aPath.Length();
+}
+
 } // namespace
 
 
 SHAPE_POLY_SET PrepareForEdit( const SHAPE_POLY_SET& aPoly )
 {
-    SHAPE_POLY_SET poly( aPoly );
-    bool           fractured = false;
+    bool fractured = false;
+    bool hasHoles = false;
 
-    forEachContour( poly,
-                    [&]( const CONTOUR&, const SHAPE_LINE_CHAIN& aChain )
+    forEachContour( aPoly,
+                    [&]( const CONTOUR& aContour, const SHAPE_LINE_CHAIN& aChain )
                     {
+                        hasHoles |= aContour.m_Hole >= 0;
                         fractured |= aChain.SelfIntersecting().has_value();
                     } );
 
-    // Only when needed: this drops arcs
-    if( fractured )
-        poly.Unfracture();
+    // Unfracture() drops arcs, and any real holes
+    if( !fractured || hasHoles )
+        return aPoly;
 
-    return poly;
+    SHAPE_POLY_SET poly( aPoly );
+    poly.Unfracture();
+
+    // More outlines: the edge crossed itself rather than following a slit.  Zones and graphic
+    // polygons are saved with one outline, so the others would be lost.
+    return poly.OutlineCount() == aPoly.OutlineCount() ? poly : aPoly;
 }
 
 
@@ -230,8 +266,15 @@ RESULT AdjustPolygon( SHAPE_POLY_SET& aPoly, const CONTOUR& aContour, const SHAP
     if( !best )
         return RESULT::CROSSES_ITSELF;
 
-    if( best->Area() < oldArea / 2 )
+    // What is kept of the old shape, not the new area: a path that also adds a lot could
+    // otherwise replace the shape with a different one
+    const double kept = commonArea( contour, *best );
+
+    if( kept < oldArea / 2 )
         return RESULT::CUTS_TOO_MUCH;
+
+    if( followsContour( aPath, contour, oldArea + best->Area() - 2 * kept ) )
+        return RESULT::NO_CHANGE;
 
     bool             crosses = false;
     std::vector<int> coveredHoles;

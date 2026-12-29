@@ -247,6 +247,30 @@ BOOST_AUTO_TEST_CASE( FragmentRefused )
 }
 
 
+// The new outline is much bigger than the square, but has little of the square in it.
+BOOST_AUTO_TEST_CASE( LosingMostOfTheOriginalRefused )
+{
+    checkRefused( square(), OUTER,
+                  { { 10, 2 }, { 40, 2 }, { 40, 40 }, { 5, 40 }, { 5, 5 }, { 10, 6 } },
+                  RESULT::CUTS_TOO_MUCH );
+}
+
+
+BOOST_AUTO_TEST_CASE( PathAlongEdgeIsNoChange )
+{
+    checkRefused( square(), OUTER, { { 10, 2 }, { 10, 2.1 } }, RESULT::NO_CHANGE );
+    checkRefused( square(), OUTER, { { 10, 8 }, { 10, 10 }, { 7, 10 } }, RESULT::NO_CHANGE );
+}
+
+
+// A small notch at the end of a long run along the edge is still a change.
+BOOST_AUTO_TEST_CASE( SmallNotchIsAChange )
+{
+    SHAPE_POLY_SET poly = square();
+    checkOk( poly, OUTER, { { 10, 1 }, { 10, 8 }, { 9.8, 8 }, { 9.8, 8.2 }, { 10, 8.2 } }, 99.96 );
+}
+
+
 BOOST_AUTO_TEST_CASE( SamePointRefused )
 {
     checkRefused( square(), OUTER, { { 10, 2 }, { 14, 2 }, { 14, 6 }, { 10, 2 } },
@@ -360,6 +384,28 @@ BOOST_AUTO_TEST_CASE( FracturedPolygonIsEditable )
     BOOST_REQUIRE_EQUAL( poly.OutlineCount(), 1 );
     BOOST_CHECK_EQUAL( poly.HoleCount( 0 ), 1 );
     checkOk( poly, OUTER, OUTSIDE, 112 );
+}
+
+
+// A zone whose edge touches or crosses itself somewhere must not lose its cutouts.
+BOOST_AUTO_TEST_CASE( PrepareKeepsHolesOfSelfCrossingOutline )
+{
+    SHAPE_POLY_SET poly( chain( { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0.2, 10 }, { 0, 9.8 },
+                                  { 0.2, 9.8 }, { 0, 10 } }, true ) );
+    poly.AddHole( chain( { { 4, 4 }, { 6, 4 }, { 6, 6 }, { 4, 6 } }, true ) );
+    BOOST_REQUIRE( poly.COutline( 0 ).SelfIntersecting() );
+
+    SHAPE_POLY_SET prepared = PrepareForEdit( poly );
+    BOOST_REQUIRE_EQUAL( prepared.OutlineCount(), 1 );
+    BOOST_CHECK_EQUAL( prepared.HoleCount( 0 ), 1 );
+}
+
+
+// Only the first outline of a zone or polygon is saved, so splitting one would lose the rest.
+BOOST_AUTO_TEST_CASE( PrepareNeverSplitsAnOutline )
+{
+    SHAPE_POLY_SET bowTie( chain( { { 0, 0 }, { 10, 10 }, { 10, 0 }, { 0, 10 } }, true ) );
+    BOOST_CHECK_EQUAL( PrepareForEdit( bowTie ).OutlineCount(), 1 );
 }
 
 

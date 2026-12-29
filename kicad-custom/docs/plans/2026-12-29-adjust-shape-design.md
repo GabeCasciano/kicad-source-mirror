@@ -31,8 +31,8 @@ The polygon keeps its net, layers and settings. One undo reverts the change.
 - **The path becomes the new edge.** It splits the outline into two candidate
   shapes and the larger one is kept. An outside path adds; an inside path cuts
   a notch. On a cutout's edge the same rule applies to the cutout.
-- **Never cuts away more than half.** If the only valid result is under half the
-  original area, the path is refused. **(call)** This also stops a stray path
+- **Never cuts away more than half.** If less than half of the original shape would
+  be left in the result, the path is refused, however much it adds elsewhere. **(call)** This also stops a stray path
   from replacing a whole zone with a small piece.
 - **Refused paths** leave the polygon alone, show a message, and keep the path so
   the last points can be removed: the outline would cross itself; the path starts

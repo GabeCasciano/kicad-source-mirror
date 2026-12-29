@@ -53,6 +53,9 @@ namespace
 /// A click this close to the edge ends the path there.
 constexpr double FINISH_DISTANCE_PX = 10.0;
 
+/// The longest time between the clicks of a double-click.
+constexpr int DOUBLE_CLICK_MS = 500;
+
 
 /// AdjustShape() reads the path from the geometry manager after each event.
 class PATH_CLIENT : public POLYGON_GEOM_MANAGER::CLIENT
@@ -138,6 +141,14 @@ SHAPE_LINE_CHAIN previewLine( const SHAPE_LINE_CHAIN& aContour )
 }
 
 } // namespace
+
+
+bool DRAWING_TOOL::AdjustShapeJustFinished() const
+{
+    const wxLongLong elapsed = wxGetLocalTimeMillis() - m_adjustShapeFinished;
+
+    return elapsed >= 0 && elapsed < DOUBLE_CLICK_MS;
+}
 
 
 int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
@@ -300,10 +311,9 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
             // Leave the selection to the tool that takes over
             reselect = false;
 
-            // The move tool comes back to the tool on the stack
-            if( !evt->IsMoveTool() )
-                m_frame->PopTool( aEvent );
-
+            // Also for the move tool, which would otherwise restart this one afterwards, on
+            // whatever polygon is under the cursor then
+            m_frame->PopTool( aEvent );
             break;
         }
         else if( evt->IsClick( BUT_RIGHT ) )
@@ -351,9 +361,14 @@ int DRAWING_TOOL::AdjustShape( const TOOL_EVENT& aEvent )
                     }
 
                     cleanup();
+                    m_adjustShapeFinished = wxGetLocalTimeMillis();
                     m_frame->PopTool( aEvent );
                     break;
                 }
+
+                // Still on the edge near the start: the path hasn't gone anywhere yet
+                if( result == ADJUST_SHAPE::RESULT::NO_CHANGE )
+                    continue;
 
                 m_frame->ShowInfoBarError( refusal( result ), true );
                 refused = true;

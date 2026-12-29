@@ -57,6 +57,7 @@ using namespace std::placeholders;
 #include <tools/tool_event_utils.h>
 #include <tools/pcb_point_editor.h>
 #include <tools/pcb_selection_tool.h>
+#include <tools/drawing_tool.h>    // kicad-custom Adjust Shape
 #include <tools/pcb_actions.h>
 #include <tools/board_inspection_tool.h>
 #include <ratsnest/ratsnest_data.h>
@@ -450,6 +451,13 @@ int PCB_SELECTION_TOOL::Main( const TOOL_EVENT& aEvent )
             if( frame && frame->IsType( FRAME_FOOTPRINT_VIEWER ) )
             {
                 evt->SetPassEvent();
+                continue;
+            }
+
+            // kicad-custom Adjust Shape: a double-click that finished the path isn't for the item
+            if( DRAWING_TOOL* drawingTool = m_toolMgr->GetTool<DRAWING_TOOL>();
+                drawingTool && drawingTool->AdjustShapeJustFinished() )
+            {
                 continue;
             }
 
