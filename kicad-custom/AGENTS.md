@@ -8,17 +8,17 @@ build/launch scripts, packaging tests — lives in this `kicad-custom/` folder
 
 ## Branches and checkouts (gabe-deb-desk)
 
-- `rotgrid/10.0` — the rotated-grid build Gabriel is **running** from
-  `~/opt/kicad-rotgrid` (launcher `kicad-rotgrid`, still in the KiCAD-Plugins
-  repo's `kicad-build/`). Main checkout:
-  `~/Documents/Projects/KiCAD-Mods/kicad-source-mirror` (build dir `build/`).
-  **Never install over `~/opt/kicad-rotgrid` or stop it.**
-- `custom/10.0` — integration branch (created when the rename merges).
-  Every feature branches from it as `feature/<name>` and merges back after
-  Gabriel's review.
-- One git worktree + build dir per feature:
-  `~/Documents/Projects/KiCAD-Mods/worktrees/<name>` (build dir `build/`).
-  ccache is shared across worktrees (base dir `~/Documents/Projects/KiCAD-Mods`).
+- `custom/10.0` — integration branch, and the only checkout:
+  `KiCAD-Mods/kicad-source-mirror` (build dir `build/`). Every feature branches
+  from it as `feature/<name>` and merges back after Gabriel's review.
+- One git worktree + build dir per feature while it is worked on:
+  `KiCAD-Mods/worktrees/<name>` (build dir `build/`); remove both once it is
+  merged. ccache is shared across worktrees (base dir `KiCAD-Mods`).
+- **Installed (since 2027-01-02): `/opt/kicad-custom`, system-wide**, owned by
+  root, libraries in `/opt/kicad-libraries/10.0`, commands in `/usr/local/bin`;
+  by `build.sh` → `install-system.sh`. Where notes below say `~/opt/…`, that is
+  how it was before. `rotgrid/10.0` and its install (`~/opt/kicad-rotgrid`) are
+  retired: all its features are in `custom/10.0`.
 - Push straight to the fork (Gabriel's personal account).
 
 ## Working rules (from Gabriel's feature spec, 2026-12-09)

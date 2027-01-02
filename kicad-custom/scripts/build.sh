@@ -2,7 +2,8 @@
 # Build (and install) kicad-custom from the checkout this script lives in.
 # See ../README.md and ../AGENTS.md.
 #
-#   build.sh                  configure (first time), build, install to ~/opt/kicad-custom
+#   build.sh                  configure (first time), build, install to /opt/kicad-custom for the
+#                             whole system (install-system.sh, asks for sudo)
 #   build.sh --no-install     build only (run with kicad-custom --build-tree)
 #   build.sh --target T       build one target, no install (e.g. pcbnew_kiface, qa_common)
 #   build.sh --tests          also build and run the router/DRC/rotated-grid/identity tests
@@ -12,17 +13,19 @@
 #                             running)
 #   build.sh --force          install (or --desktop-only) from a checkout not on custom/10.0
 #
-# Installs come from custom/10.0 only: an install replaces the daily kicad-custom in the prefix
-# and points ~/.local/bin/kicad-custom at this checkout's launcher.
+# Installs come from custom/10.0 only: an install replaces the daily kicad-custom in the prefix.
+# With a KICAD_PREFIX other than /opt/kicad-custom it is installed as this user, and
+# ~/.local/bin/kicad-custom then points at this checkout's launcher.
 # Overrides: KICAD_SRC (default: this checkout), KICAD_BUILD (default $KICAD_SRC/build),
-# KICAD_PREFIX (default ~/opt/kicad-custom), JOBS, KICAD_SPICE_QA (ON builds qa_spice; applies when
+# KICAD_PREFIX (default /opt/kicad-custom), JOBS, KICAD_SPICE_QA (ON builds qa_spice; applies when
 # configuring, so pass --reconfigure).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 SRC="${KICAD_SRC:-$(git -C "$HERE" rev-parse --show-toplevel)}"
 BUILD="${KICAD_BUILD:-$SRC/build}"
-PREFIX="${KICAD_PREFIX:-$HOME/opt/kicad-custom}"
+SYSTEM=/opt/kicad-custom
+PREFIX="${KICAD_PREFIX:-$SYSTEM}"
 JOBS="${JOBS:-$(nproc)}"
 
 # One compile cache shared by every worktree under KiCAD-Mods (paths made relative).
@@ -49,7 +52,7 @@ while [[ $# -gt 0 ]]; do
     --desktop-only) DESKTOP_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -176,6 +179,9 @@ if [[ $CHECK_ONLY == 1 ]]; then
   exit 0
 fi
 
+if [[ $DESKTOP_ONLY == 1 && "$PREFIX" == "$SYSTEM" ]]; then
+  echo "the menu entries of $SYSTEM come with its install (install-system.sh)" >&2; exit 2
+fi
 if [[ $DESKTOP_ONLY == 1 ]]; then
   on_install_branch || exit 1
   desktop_install
@@ -240,6 +246,10 @@ fi
 if [[ $INSTALL == 1 ]]; then
   not_running  # again: it may have been started during the build
   echo "== installing to $PREFIX"
+  if [[ "$PREFIX" == "$SYSTEM" ]]; then
+    KICAD_SRC="$SRC" KICAD_BUILD="$BUILD" "$HERE/install-system.sh"
+    exit
+  fi
   ninja -C "$BUILD" install >/dev/null
   "$HERE/install-libraries.sh"
   desktop_install
