@@ -29,13 +29,15 @@ make_stage() {  # make_stage <dir>
   chmod 755 "$1$OPT/libexec/kicad-custom"
 }
 
+ours() { [[ -L "$1" && "$(readlink "$1")" == *kicad-custom* ]] || grep -q kicad-custom "$1" 2>/dev/null; }
+
 as_root() {  # as_root <stage>
   local stage="$1" n f share=/usr/local/share
   [[ -x "$stage$OPT/bin/kicad" && -x "$stage$OPT/libexec/kicad-custom" ]] || { echo "no build in $stage" >&2; return 1; }
   if pgrep -f "^$OPT/bin/" >/dev/null; then echo "KiCad is running from $OPT; close it first." >&2; return 1; fi
   for n in kicad kicad-custom "${APPS[@]}"; do  # only commands of ours are written over
     f="/usr/local/bin/$n"
-    if [[ -e "$f" || -L "$f" ]] && ! { readlink "$f"; cat "$f"; } 2>/dev/null | grep -q kicad-custom; then
+    if [[ -e "$f" || -L "$f" ]] && ! ours "$f"; then
       echo "$f is there already and is not kicad-custom's" >&2; return 1
     fi
   done
